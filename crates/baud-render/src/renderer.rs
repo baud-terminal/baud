@@ -5810,7 +5810,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
     /// the layout's joins ([`crate::bidi::Joins::Seen`]) before it is laid
     /// out, so the frame that first draws one draws it joined, as the same
     /// text written is, on every path.
-    pub fn set_composition(&mut self, c: Option<Composition>) {
+    pub fn set_composition(&mut self, c: Option<&Composition>) {
+        let c = c.cloned();
         if c.as_ref().is_some_and(Composition::joins) {
             self.joins_seen = crate::bidi::Joins::Seen;
         }

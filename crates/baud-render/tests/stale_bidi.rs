@@ -305,7 +305,7 @@ impl Step {
 }
 
 fn apply_composition(r: &mut Renderer<'_, '_>, c: Option<(Row, Col, &'static str)>) {
-    r.set_composition(composition_of(c));
+    r.set_composition(composition_of(c).as_ref());
 }
 
 /// The composition a case's setting shows, as the app hands it over.

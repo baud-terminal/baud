@@ -391,7 +391,7 @@ fn every_set_reads_strings_joins_links_and_the_status_line_as_one_table_does() {
     );
     let (mut rb, mut rs) = (renderer(&faces), renderer(&faces));
     for r in [&mut rb, &mut rs] {
-        r.set_composition(Some(baud_render::Composition {
+        r.set_composition(Some(&baud_render::Composition {
             row: baud_domain::Row::from_index(8),
             col: baud_domain::Col::ZERO,
             text: "\u{628}\u{628}"

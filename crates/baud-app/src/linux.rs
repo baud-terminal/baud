@@ -4722,7 +4722,7 @@ impl Driver {
         let m = self.renderer.metrics();
         let rect = frame.ime.map(|r| plan::ime_px(r, m.cell_w, m.cell_h));
         self.renderer
-            .set_composition(self.plan_text.preedit.clone());
+            .set_composition(self.plan_text.preedit.as_ref());
         // In the surface's points, "surface local coordinates": the grid
         // begins at the frame's origin past the exit-status strip, and the
         // frame's pixels are the scale's a point (`surface.rs`).

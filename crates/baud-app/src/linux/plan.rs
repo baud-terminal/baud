@@ -178,7 +178,7 @@ mod tests {
             )
             .expect("a renderer");
             r.fit(&*t);
-            r.set_composition(composed.cloned());
+            r.set_composition(composed);
             let mut paint = |phase: CursorPhase| {
                 r.set_cursor_blink(phase);
                 let (w, h) = r.pixel_size();

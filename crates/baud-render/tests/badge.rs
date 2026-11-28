@@ -456,7 +456,7 @@ fn the_badge_leaves_the_cursor_and_a_composition_alone() {
         for badge in [None, Some(look("MMMMMMMMMMMMMMMM"))] {
             let mut r = renderer(&faces);
             r.set_badge(badge);
-            r.set_composition(comp.clone());
+            r.set_composition(comp.as_ref());
             let mut pixels = Vec::new();
             paint(&mut r, &mut t, &mut pixels, Damage::Full);
             frames.push(pixels);
@@ -497,7 +497,7 @@ fn the_badge_leaves_the_cursor_and_a_composition_alone() {
         for badge in [None, Some(look("MMMMMMMMMMMMMMMM"))] {
             let mut r = renderer(&faces);
             r.set_badge(badge);
-            r.set_composition(Some(composition.clone()));
+            r.set_composition(Some(&composition));
             let mut pixels = Vec::new();
             paint(&mut r, &mut t, &mut pixels, Damage::Full);
             frames.push(pixels);

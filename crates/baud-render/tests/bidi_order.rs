@@ -628,14 +628,18 @@ fn a_composition_on_a_right_to_left_row_draws_as_the_text_written() {
         let mut t = Term::new(owned.storage(), &support::WS);
         feed(&mut t, bytes);
         let (row, col) = t.cursor();
-        r.set_composition(composed.then(|| Composition {
-            row,
-            col,
-            text: "cd".chars().map(Codepoint::from_char).collect(),
-            measure: baud_render::Measure::default(),
-            hints: Vec::new(),
-            caret: Caret::End,
-        }));
+        r.set_composition(
+            composed
+                .then(|| Composition {
+                    row,
+                    col,
+                    text: "cd".chars().map(Codepoint::from_char).collect(),
+                    measure: baud_render::Measure::default(),
+                    hints: Vec::new(),
+                    caret: Caret::End,
+                })
+                .as_ref(),
+        );
         let mut c = support::Canvas::for_renderer(r);
         support::paint(r, &mut t, &mut c, Damage::Full);
         let reordered = r.bidi().reordered(row);

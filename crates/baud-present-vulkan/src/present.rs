@@ -325,7 +325,7 @@ impl CellState {
     ) -> Result<Built<'f>, Failed> {
         renderer.fit(term);
         renderer.set_highlight(inputs.highlight);
-        renderer.set_composition(inputs.composition.clone());
+        renderer.set_composition(inputs.composition.as_ref());
         renderer.set_image_places(term, inputs.back);
         if !renderer.image_placements().is_empty() {
             return Ok(Built::Cpu(Cpu::Images));

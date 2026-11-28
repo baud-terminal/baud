@@ -45,14 +45,18 @@ fn frame(r: &mut Renderer<'_, '_>, bytes: &[u8], composition: Option<&str>) -> V
     feed(&mut t, bytes);
     let (row, col) = t.cursor();
     let measure = Measure::of(&t);
-    r.set_composition(composition.map(|s| Composition {
-        row,
-        col,
-        text: cps(s),
-        measure,
-        hints: Vec::new(),
-        caret: Caret::End,
-    }));
+    r.set_composition(
+        composition
+            .map(|s| Composition {
+                row,
+                col,
+                text: cps(s),
+                measure,
+                hints: Vec::new(),
+                caret: Caret::End,
+            })
+            .as_ref(),
+    );
     let mut c = Canvas::for_renderer(r);
     support::paint(r, &mut t, &mut c, Damage::Full);
     r.set_composition(None);
@@ -140,7 +144,7 @@ fn an_ended_composition_repaints_the_cells_under_it() {
     feed(&mut t, base);
     let (row, col) = t.cursor();
     let mut c = Canvas::for_renderer(&r);
-    r.set_composition(Some(Composition {
+    r.set_composition(Some(&Composition {
         row,
         col,
         text: cps("xyz"),
@@ -163,7 +167,7 @@ fn an_ended_composition_repaints_the_cells_under_it() {
     let mut c = Canvas::for_renderer(&r);
     let headed = Composition::at_cursor(&t, &cps("\u{93f}"), &[], Caret::End);
     assert_eq!(headed.col.index(), 2, "its head");
-    r.set_composition(Some(headed));
+    r.set_composition(Some(&headed));
     support::paint(&mut r, &mut t, &mut c, Damage::Full);
     assert!(c.pixels != plain, "the head is drawn");
     r.set_composition(None);
@@ -186,7 +190,7 @@ fn a_changed_composition_repaints_even_over_the_same_text() {
     let (row, col) = t.cursor();
     let mut c = Canvas::for_renderer(&r);
     support::paint(&mut r, &mut t, &mut c, Damage::Full);
-    r.set_composition(Some(Composition {
+    r.set_composition(Some(&Composition {
         row,
         col,
         text: cps("xyz"),
@@ -216,7 +220,7 @@ fn over_blank_cells_it_appears_and_goes_on_incremental_frames() {
     let (row, col) = t.cursor();
     let mut c = Canvas::for_renderer(&r);
     support::paint(&mut r, &mut t, &mut c, Damage::Full);
-    r.set_composition(Some(Composition {
+    r.set_composition(Some(&Composition {
         row,
         col,
         text: cps("xyz"),
@@ -516,7 +520,10 @@ fn a_continuation_composed_draws_on_the_cell_before_it() {
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
         feed(&mut t, bytes.as_bytes());
-        r.set_composition(text.map(|s| Composition::at_cursor(&t, &cps(s), &[], Caret::End)));
+        r.set_composition(
+            text.map(|s| Composition::at_cursor(&t, &cps(s), &[], Caret::End))
+                .as_ref(),
+        );
         let mut c = Canvas::for_renderer(r);
         support::paint(r, &mut t, &mut c, Damage::Full);
         r.set_composition(None);
@@ -616,14 +623,17 @@ fn mirrored_as_written(faces: &[Face<'_>], joins: baud_render::Joins) {
         t.set_ambiguous_width(AmbiguousWidth::Wide);
         feed(&mut t, bytes.as_bytes());
         let (row, col) = t.cursor();
-        r.set_composition(text.map(|s| Composition {
-            row,
-            col,
-            text: cps(s),
-            measure: Measure::of(&t),
-            hints: Vec::new(),
-            caret: Caret::End,
-        }));
+        r.set_composition(
+            text.map(|s| Composition {
+                row,
+                col,
+                text: cps(s),
+                measure: Measure::of(&t),
+                hints: Vec::new(),
+                caret: Caret::End,
+            })
+            .as_ref(),
+        );
         let mut c = Canvas::for_renderer(r);
         support::paint(r, &mut t, &mut c, Damage::Full);
         r.set_composition(None);
@@ -688,14 +698,17 @@ fn hinted(
     let mut t = Term::new(owned.storage(), &WS);
     feed(&mut t, bytes);
     let (row, col) = t.cursor();
-    r.set_composition(text.map(|(s, hints)| Composition {
-        row,
-        col,
-        text: cps(s),
-        measure: Measure::default(),
-        hints,
-        caret: Caret::End,
-    }));
+    r.set_composition(
+        text.map(|(s, hints)| Composition {
+            row,
+            col,
+            text: cps(s),
+            measure: Measure::default(),
+            hints,
+            caret: Caret::End,
+        })
+        .as_ref(),
+    );
     r.set_highlight(
         selected
             .map(|(a, b)| {
@@ -873,14 +886,17 @@ fn with_caret(
     let mut t = Term::new(owned.storage(), &WS);
     feed(&mut t, bytes);
     let (row, col) = t.cursor();
-    r.set_composition(text.map(|(s, caret)| Composition {
-        row,
-        col,
-        text: cps(s),
-        measure: Measure::default(),
-        hints: Vec::new(),
-        caret,
-    }));
+    r.set_composition(
+        text.map(|(s, caret)| Composition {
+            row,
+            col,
+            text: cps(s),
+            measure: Measure::default(),
+            hints: Vec::new(),
+            caret,
+        })
+        .as_ref(),
+    );
     r.set_highlight(
         selected
             .map(|(a, b)| {
@@ -990,20 +1006,20 @@ fn a_moved_input_method_cursor_repaints_on_an_incremental_frame() {
         caret,
     };
     let mut c = Canvas::for_renderer(&r);
-    r.set_composition(Some(comp(Caret::At(0))));
+    r.set_composition(Some(&comp(Caret::At(0))));
     support::paint(&mut r, &mut t, &mut c, Damage::Full);
     assert_ne!(c.pixels, want, "the control: the cursor on x");
-    r.set_composition(Some(comp(Caret::At(2))));
+    r.set_composition(Some(&comp(Caret::At(2))));
     support::paint(&mut r, &mut t, &mut c, Damage::Incremental);
     assert_eq!(c.pixels, want, "the cursor moved to z");
     // A range moved, with no cursor before or after: only the composition
     // can say the row changed.
     r.set_composition(None);
     let ranged = with_caret(&mut r, base, Some(("xyz", Caret::Range(1, 3))), None);
-    r.set_composition(Some(comp(Caret::Range(0, 1))));
+    r.set_composition(Some(&comp(Caret::Range(0, 1))));
     support::paint(&mut r, &mut t, &mut c, Damage::Incremental);
     assert_ne!(c.pixels, ranged, "the control: x selected");
-    r.set_composition(Some(comp(Caret::Range(1, 3))));
+    r.set_composition(Some(&comp(Caret::Range(1, 3))));
     support::paint(&mut r, &mut t, &mut c, Damage::Incremental);
     r.set_composition(None);
     assert_eq!(c.pixels, ranged, "y and z selected");
@@ -1269,7 +1285,7 @@ fn ink_over_the_input_methods_block_takes_the_cursors_text_colour() {
     let mut t = Term::new(owned.storage(), &WS);
     feed(&mut t, b"ab ");
     let (row, col) = t.cursor();
-    r.set_composition(Some(Composition {
+    r.set_composition(Some(&Composition {
         row,
         col,
         text: cps("\u{915}\u{92e}\u{932}"),

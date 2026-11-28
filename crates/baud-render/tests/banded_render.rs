@@ -318,7 +318,7 @@ fn strings_joins_links_and_the_status_line_paint_as_one_table_does() {
         let mut r = renderer(&faces);
         // A composition holding a joining letter opens the joins, whatever
         // the faces draw.
-        r.set_composition(Some(baud_render::Composition {
+        r.set_composition(Some(&baud_render::Composition {
             row: Row::from_index(8),
             col: Col::ZERO,
             text: "\u{628}\u{628}"

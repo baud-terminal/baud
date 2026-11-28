@@ -469,14 +469,17 @@ enum Over {
 /// `over` drawn on `r`'s next frames, or not.
 fn set_over(r: &mut Renderer<'_, '_>, t: &Term<'_>, over: Over, on: bool) {
     match over {
-        Over::Composition => r.set_composition(on.then(|| Composition {
-            row: Row::from_index(2),
-            col: Col::at_index(3),
-            text: text("nihao"),
-            measure: Measure::default(),
-            hints: Vec::new(),
-            caret: Caret::End,
-        })),
+        Over::Composition => r.set_composition(
+            on.then(|| Composition {
+                row: Row::from_index(2),
+                col: Col::at_index(3),
+                text: text("nihao"),
+                measure: Measure::default(),
+                hints: Vec::new(),
+                caret: Caret::End,
+            })
+            .as_ref(),
+        ),
         Over::Find => r.set_find(
             t,
             on.then(|| FindLook {

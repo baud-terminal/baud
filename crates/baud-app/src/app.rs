@@ -2817,7 +2817,7 @@ impl App {
                 baud_render::Caret::End,
             ),
         };
-        self.renderer.set_composition(composition.clone());
+        self.renderer.set_composition(composition.as_ref());
         // The frame -- the grid, and a legacy scroller's gutter beside it --
         // and the whole surface it is centred in; the letterbox margin
         // between them is the gap.
