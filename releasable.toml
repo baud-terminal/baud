@@ -1,0 +1,36 @@
+# Release policy: releasable reads this file and never writes it. The version
+# lives in Cargo.toml's [workspace.package].
+
+[project]
+kind = "rust"
+
+[release]
+# The branch releases happen from.
+branch = "master"
+# The version the 1.0.0 line is cut toward; pre-releases before it are
+# 1.0.0-unstable.
+target = "1.0.0"
+# Release tags are not signed.
+sign = false
+# A `wip(<piece>):` commit is a step of a piece of work, not a release note.
+not-in-notes = ["wip"]
+
+[release.pre-release]
+branch = "unstable"
+identifier = "unstable"
+from = "master"
+
+[release.bump.types]
+wip = "none"
+
+# A release is cut only from a tree the publish check passes.
+[[watch.check]]
+name = "publish"
+on = "tree"
+command = "cargo xtask publish --release"
+
+# The badges releasable writes. No licence badge: each member declares baud's
+# licence with those of the files it carries, and one badge cannot state them all.
+[badges]
+enable = true
+include = ["version", "targets", "targets-table", "tests"]
