@@ -210,3 +210,101 @@ fn a_lent_frame_painted_by_rows_is_the_whole_frame() {
     }
     assert_eq!(i, 15, "the control: every event drawn");
 }
+
+const MARKED: WinSize = WinSize {
+    ws_col: 10,
+    ws_row: 12,
+};
+
+/// One frame into `px`, the whole frame of `r`, its marks placed first.
+fn marked_frame(r: &mut Renderer<'_, '_>, t: &mut Term<'_>, px: &mut [u32], d: Damage) {
+    r.fit(t);
+    r.place_marks(t, Rows::ZERO, baud_render::Leaving::None, Px::of(0));
+    let (w, h) = r.whole_size();
+    let mut target = Target::new(px, w, w, h).unwrap();
+    let seal = t.seal_writes();
+    r.render_at(t, seal, Rows::ZERO, &mut target, d);
+}
+
+/// **Into the kept frame, with the margins and the strip**: a strip mark
+/// arriving, moving from row 9 to row 5, and a margin mark arriving, each
+/// frame drawn by the rows it names equals the frame drawn whole.
+#[test]
+fn a_kept_frame_with_marks_painted_by_rows_is_the_whole_frame() {
+    let data = font("JetBrainsMono-Regular.ttf");
+    let faces = [Face::parse(&data).unwrap()];
+    let mut owned = Owned::new(&MARKED);
+    let mut t = Term::new(owned.storage(), &MARKED);
+    feed(
+        &mut t,
+        b"h0\r\nh1\r\nh2\r\nh3\r\nh4\r\nh5\r\nh6\r\nh7\r\nh8\r\n\x1b]133;A\x07$ \x1b]133;B\x07ls\x1b]133;C\x07\r\nout\r\n",
+    );
+    let made = |faces| {
+        let mut r = Renderer::new(
+            Stack::new(faces).unwrap(),
+            PxSize::of(PX).unwrap(),
+            Theme::dark(),
+            Blend::Native,
+            Cols::of_index(usize::from(MARKED.ws_col)),
+            Rows::of_index(usize::from(MARKED.ws_row)),
+        )
+        .unwrap();
+        r.set_margins(Px::of(16));
+        r.set_status_marks(baud_render::StatusMarks::On);
+        r
+    };
+    let (mut r, mut whole) = (made(&faces), made(&faces));
+    r.fit(&t);
+    let (w, h) = r.whole_size();
+    let size = usize::try_from(w.value() * h.value()).unwrap();
+    let (mut kept, mut full) = (vec![0u32; size], vec![0u32; size]);
+    let ch = i32::try_from(r.metrics().cell_h.value()).unwrap();
+    let rows = |recs: &[baud_render::Instance]| -> Vec<i32> {
+        recs.iter()
+            .map(|i| i32::from(i.y.0).div_euclid(ch))
+            .collect()
+    };
+    let events: [(&str, &[u8]); 4] = [
+        ("the first frame", b""),
+        ("a strip mark arrived", b"\x1b]133;D;1\x07"),
+        ("a strip mark moved", b"\r\n\r\n\r\n\r\n"),
+        ("a margin mark arrived", b"aaaa bbbbb cc\r\n\x1b]133;A\x07"),
+    ];
+    for (i, (what, bytes)) in events.iter().enumerate() {
+        let was = rows(r.strip_records());
+        feed(&mut t, bytes);
+        marked_frame(&mut r, &mut t, &mut kept, Damage::Incremental);
+        let before = full.clone();
+        marked_frame(&mut whole, &mut t, &mut full, Damage::Full);
+        assert!(
+            i == 0 || full != before,
+            "the control: {what} changes the frame"
+        );
+        if i == 2 {
+            assert_eq!(
+                (was, rows(r.strip_records())),
+                (vec![9], vec![5]),
+                "the control"
+            );
+            let bands: Vec<_> = r.painted().collect();
+            for y in [5u32, 9] {
+                let px = y * r.metrics().cell_h.value();
+                assert!(
+                    bands
+                        .iter()
+                        .any(|b| b.top.value() <= px && px < b.bottom.value()),
+                    "{what}: row {y} painted, {bands:?}"
+                );
+            }
+        }
+        if i == 3 {
+            assert!(!r.margin_records().is_empty(), "the control: a margin mark");
+        }
+        let wrong = kept.iter().zip(&full).filter(|(a, b)| a != b);
+        assert_eq!(
+            wrong.count(),
+            0,
+            "{what}: pixels differ from the whole frame"
+        );
+    }
+}

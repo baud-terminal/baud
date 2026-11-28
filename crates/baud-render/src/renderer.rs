@@ -891,11 +891,30 @@ enum HeldTrail {
     No,
 }
 
-/// Whether a CPU frame repainted the exit-status strip.
+/// What a CPU frame repainted of the exit-status strip or the margins in
+/// the kept frame: none, the rows a mark moved on, or every row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum StripFresh {
-    Yes,
+    Whole,
+    Rows(DirtyRows),
     No,
+}
+
+/// Whether the marks `now` changed on the pixel rows `band` since they
+/// were `painted` in the clear colour `clear`: a mark that arrived, left
+/// or moved on them, or every row when the colour changed or nothing was
+/// painted.
+fn marks_moved(
+    painted: &Option<(Argb, Vec<Instance>)>,
+    now: &[Instance],
+    clear: Argb,
+    band: Band,
+) -> bool {
+    match painted {
+        Some((c, was)) if *c == clear && was.as_slice() == now => false,
+        Some((c, was)) if *c == clear => records_meet(was, band) || records_meet(now, band),
+        _ => true,
+    }
 }
 
 /// A filled rectangle `w` by `h` at `(x, y)` in `color`.
@@ -9455,10 +9474,36 @@ impl<'f, 'a> Renderer<'f, 'a> {
         &self.margin_inst
     }
 
+    /// **What of the kept frame marks `now` repaint**, last `painted` as
+    /// the pair held: every row when the frame is new, the damage is whole
+    /// or the clear colour changed; else the rows a mark arrived on, left
+    /// or moved on; none when the marks are the same.
+    fn kept_fresh(
+        &self,
+        painted: &Option<(Argb, Vec<Instance>)>,
+        now: &[Instance],
+        damage: Damage,
+    ) -> StripFresh {
+        let clear = self.clear_color();
+        match painted {
+            Some((c, was)) if damage != Damage::Full && *c == clear => {
+                if was.as_slice() == now {
+                    return StripFresh::No;
+                }
+                let rows = (0..self.rows.index().min(self.work.len()))
+                    .map(Row::from_index)
+                    .filter(|&r| marks_moved(painted, now, clear, self.band(r)))
+                    .fold(DirtyRows::NONE, |s, r| s.with(r).unwrap_or(s));
+                StripFresh::Rows(rows)
+            }
+            _ => StripFresh::Whole,
+        }
+    }
+
     /// Paints the margins into `target`, the whole frame's width over the
     /// grid's rows: the clear colour in each margin, then the marks. Into
-    /// the kept frame, every row when either changed since the last paint
-    /// or the frame is new; into a lent buffer, each row the frame paints.
+    /// the kept frame, the rows [`Renderer::kept_fresh`] names; into a
+    /// lent buffer, each row the frame paints.
     fn paint_margins(&mut self, target: &mut Target<'_>, damage: Damage, buffer: Buffer) {
         if self.margins().value() == 0 {
             return;
@@ -9466,21 +9511,23 @@ impl<'f, 'a> Renderer<'f, 'a> {
         let clear = self.clear_color();
         match buffer {
             Buffer::Kept => {
-                let fresh = match &self.margin_painted {
-                    Some((c, insts)) => {
-                        damage == Damage::Full || *c != clear || *insts != self.margin_inst
+                let fresh = self.kept_fresh(&self.margin_painted, &self.margin_inst, damage);
+                match fresh {
+                    StripFresh::No => return,
+                    StripFresh::Whole => {
+                        let all = Band {
+                            top: Px::of(0),
+                            bottom: self.frame_size().1,
+                        };
+                        self.margins_over(target, all, clear);
                     }
-                    None => true,
-                };
-                if !fresh {
-                    return;
+                    StripFresh::Rows(rows) => {
+                        for r in rows.iter() {
+                            self.margins_over(target, self.band(r), clear);
+                        }
+                    }
                 }
-                self.margin_fresh = StripFresh::Yes;
-                let all = Band {
-                    top: Px::of(0),
-                    bottom: self.frame_size().1,
-                };
-                self.margins_over(target, all, clear);
+                self.margin_fresh = fresh;
             }
             Buffer::Lent(_) => {
                 for r in
@@ -9513,27 +9560,29 @@ impl<'f, 'a> Renderer<'f, 'a> {
 
     /// Paints the strip into `target`, the strip's own columns: the clear
     /// colour the GPU passes clear to, then the marks. Into the kept frame,
-    /// every row when either changed since the last paint or the frame is
-    /// new; into a lent buffer, each row the frame paints.
+    /// the rows [`Renderer::kept_fresh`] names; into a lent buffer, each
+    /// row the frame paints.
     fn paint_strip(&mut self, target: &mut Target<'_>, damage: Damage, buffer: Buffer) {
         let clear = self.clear_color();
         match buffer {
             Buffer::Kept => {
-                let fresh = match &self.strip_painted {
-                    Some((c, insts)) => {
-                        damage == Damage::Full || *c != clear || *insts != self.strip_inst
+                let fresh = self.kept_fresh(&self.strip_painted, &self.strip_inst, damage);
+                match fresh {
+                    StripFresh::No => return,
+                    StripFresh::Whole => {
+                        let all = Band {
+                            top: Px::of(0),
+                            bottom: self.frame_size().1,
+                        };
+                        self.strip_over(target, all, clear);
                     }
-                    None => true,
-                };
-                if !fresh {
-                    return;
+                    StripFresh::Rows(rows) => {
+                        for r in rows.iter() {
+                            self.strip_over(target, self.band(r), clear);
+                        }
+                    }
                 }
-                self.strip_fresh = StripFresh::Yes;
-                let all = Band {
-                    top: Px::of(0),
-                    bottom: self.frame_size().1,
-                };
-                self.strip_over(target, all, clear);
+                self.strip_fresh = fresh;
             }
             Buffer::Lent(_) => {
                 for r in
@@ -9742,13 +9791,22 @@ impl<'f, 'a> Renderer<'f, 'a> {
     pub fn painted(&self) -> impl Iterator<Item = Band> + '_ {
         let h = self.metrics.cell_h.value();
         let rows = self.rows.index().min(self.work.len());
+        // The rows of the margins and the strip a mark moved on, painted
+        // with the rows the grid painted.
+        let marked = [self.strip_fresh, self.margin_fresh]
+            .iter()
+            .fold(DirtyRows::NONE, |s, f| match f {
+                StripFresh::Rows(m) => s.union(*m),
+                StripFresh::Whole | StripFresh::No => s,
+            });
+        let paints = move |r: usize| self.work[r].paints() || marked.contains(Row::from_index(r));
         let mut r = 0;
         let runs = core::iter::from_fn(move || {
-            while r < rows && !self.work[r].paints() {
+            while r < rows && !paints(r) {
                 r += 1;
             }
             let start = r;
-            while r < rows && self.work[r].paints() {
+            while r < rows && paints(r) {
                 r += 1;
             }
             let px = |i: usize| Px::of(u32::try_from(i).unwrap_or(u32::MAX).saturating_mul(h));
@@ -9757,7 +9815,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 bottom: px(r),
             })
         });
-        let strip = (self.strip_fresh == StripFresh::Yes || self.margin_fresh == StripFresh::Yes)
+        let strip = (self.strip_fresh == StripFresh::Whole
+            || self.margin_fresh == StripFresh::Whole)
             .then_some(Band {
                 top: Px::of(0),
                 bottom: self.frame_size().1,
@@ -10270,12 +10329,9 @@ impl<'f, 'a> Renderer<'f, 'a> {
     fn mark_stale(&mut self, stale: crate::SurfaceRows) -> DirtyRows {
         let (rows, main) = (self.rows.index(), self.main.index());
         let clear = self.clear_color();
-        let moved =
-            |painted: &Option<(Argb, Vec<Instance>)>, now: &[Instance], band: Band| match painted {
-                Some((c, was)) if *c == clear && was.as_slice() == now => false,
-                Some((c, was)) if *c == clear => records_meet(was, band) || records_meet(now, band),
-                _ => true,
-            };
+        let moved = |painted: &Option<(Argb, Vec<Instance>)>, now: &[Instance], band: Band| {
+            marks_moved(painted, now, clear, band)
+        };
         let (margins, strip) = (self.margins().value() > 0, self.strip().value() > 0);
         let status = stale.chrome.contains(crate::ChromeBands::STATUS);
         let mut marks = DirtyRows::NONE;
