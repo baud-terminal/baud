@@ -15,7 +15,7 @@
 //! each need at most 48 bits: the zlib header, a block header, a stored
 //! block's lengths, one field of a dynamic block's header, one literal, or one
 //! length with its distance. Before a step the bit accumulator is filled to
-//! more than 56 bits or until the input runs out, and the step runs on a copy
+//! at least 56 bits or until the input runs out, and the step runs on a copy
 //! of it, committed only when the step completes. A step that runs out of bits
 //! therefore leaves the state as it was, every input byte already held in the
 //! accumulator, and resumes on the next feed; and a step is only short of bits
@@ -37,15 +37,24 @@
 //! other format does not use the preset dictionary feature, a compliant
 //! decompressor must reject any stream in which the FDICT flag is set").
 //!
-//! **Huffman decoding is a table, with the canonical walk behind it.** Each
-//! code is assigned as RFC 1951 3.2.2 assigns it, and a symbol is looked up
-//! by the next 10 bits (8 for a distance): a slot holds the symbol whose
-//! code those bits begin with and the code's length, filled for every code
-//! that short. A slot no such code fills -- a longer code, or none -- falls
-//! to the walk 3.2.2 describes, a bit at a time. The fixed codes' tables are
-//! built at compile time and a dynamic block's once, after its lengths pass
-//! the check that refuses an over-subscribed or incomplete set; the walk
-//! stays as the tests' oracle for every slot and every decode.
+//! **Huffman decoding is two levels of table.** Each code is assigned as RFC
+//! 1951 3.2.2 assigns it, and a symbol is looked up by the next 10 bits (8
+//! for a distance, 7 for the code length code): an entry holds what the
+//! code those bits begin decodes to and the code's length, or points to a
+//! subtable indexed by the bits after them for the codes longer than the
+//! root. The fixed codes' tables are built at compile time and read in
+//! place, and a dynamic block's are built once, after its lengths pass the
+//! check that refuses an over-subscribed or incomplete set; the canonical
+//! walk 3.2.2 describes stays as the tests' oracle for every entry and
+//! every decode.
+//!
+//! **A fast loop runs where no step can starve or overrun.** While a feed
+//! holds an 8-byte load and the output room for a pass's writes, a block's
+//! symbols are decoded from a whole-word refill, up to three literals at a
+//! time, and committed at each symbol's end; at the edges, and for every
+//! refusal, the steps above run. Each symbol it decodes is the one a step
+//! would decode from the same bits, so where it runs depends on how the
+//! reads fell and what it writes does not.
 
 /// Why a stream was refused. Every variant is a property of the bytes, or of
 /// the bytes against the caller's declared length.
@@ -121,8 +130,8 @@ struct StoredLeft(usize);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Index(usize);
 
-/// Deflate's bits, least significant first from each byte (3.1.1): up to 64
-/// held, the bits above `count` always zero.
+/// Deflate's bits, least significant first from each byte (3.1.1): up to 63
+/// held, the bits above `count` always zero between steps.
 #[derive(Clone, Copy)]
 struct Bits {
     acc: u64,
@@ -130,11 +139,12 @@ struct Bits {
 }
 
 impl Bits {
-    /// Fills to more than 56 bits, or until `input` is spent: enough for any
-    /// one step when there is input to give it.
+    /// Fills to at least 56 bits, or until `input` is spent: enough for any
+    /// one step when there is input to give it, and never past 63, the most
+    /// the fast loop's refill can shift by.
     #[inline(always)]
     fn refill(&mut self, input: &mut Input<'_>) {
-        while self.count <= 56 {
+        while self.count < 56 {
             let Some(&b) = input.bytes.get(input.at) else {
                 return;
             };
@@ -191,259 +201,315 @@ enum Unused {
     Any,
 }
 
-/// A canonical Huffman code as the specification defines it (3.2.2): how
-/// many codes there are of each length, and the symbols in code order.
-#[derive(Clone, Copy)]
-struct Code<const N: usize> {
+/// How many codes a set of lengths has of each length, and how many codes
+/// of length fifteen it leaves unused: zero for a complete code.
+struct Counts {
     count: [u16; MAX_BITS + 1],
-    symbol: [u16; N],
+    left: i32,
 }
 
-impl<const N: usize> Code<N> {
-    const EMPTY: Code<N> = Code {
-        count: [0; MAX_BITS + 1],
-        symbol: [0; N],
-    };
-
-    /// Builds the code from a length per symbol. An over-subscribed set of
-    /// lengths is refused, and so is an incomplete one that leaves unused
-    /// more than `unused` allows. A `const fn`, so the fixed codes are built
-    /// at compile time; the casts widen a length of at most 15 and narrow a
-    /// symbol of at most 319, so none loses a bit.
-    const fn build(lengths: &[u8], unused: Unused) -> Result<Code<N>, ZlibError> {
-        let mut code = Code::EMPTY;
-        let mut i = 0;
-        while i < lengths.len() {
-            code.count[lengths[i] as usize] += 1;
-            i += 1;
-        }
-        code.count[0] = 0;
-        let mut left = 1i32;
-        let mut len = 1;
-        while len <= MAX_BITS {
-            left <<= 1;
-            left -= code.count[len] as i32;
-            if left < 0 {
-                return Err(ZlibError::Block);
-            }
-            len += 1;
-        }
-        // `left` counts the unused codes of length fifteen: all of them for
-        // a set of no codes, half for a single code of length one.
-        let allowed = match unused {
-            Unused::Nothing => left == 0,
-            Unused::OneBitCode => {
-                left == 0
-                    || left == 1 << MAX_BITS
-                    || (code.count[1] == 1 && left == 1 << (MAX_BITS - 1))
-            }
-            Unused::Any => true,
-        };
-        if !allowed {
-            return Err(ZlibError::Block);
-        }
-        let mut offs = [0u16; MAX_BITS + 1];
-        len = 1;
-        while len < MAX_BITS {
-            offs[len + 1] = offs[len] + code.count[len];
-            len += 1;
-        }
-        i = 0;
-        while i < lengths.len() {
-            let l = lengths[i] as usize;
-            if l != 0 {
-                let slot = offs[l] as usize;
-                if slot >= N {
-                    return Err(ZlibError::Block);
-                }
-                code.symbol[slot] = i as u16;
-                offs[l] += 1;
-            }
-            i += 1;
-        }
-        Ok(code)
-    }
-
-    /// One symbol, a bit at a time out of `bits`: at each length, `first` is
-    /// the first code of that length and `index` where its symbols start.
-    /// `Ok(None)` when the code runs past the bits held, which a step treats
-    /// as running out of input; a walk of fifteen held bits that finds no
-    /// symbol is refused. The code length code is always walked; the other
-    /// two only past their table ([`Huffman::decode`]).
-    #[inline(always)]
-    fn decode(&self, bits: &mut Bits) -> Result<Option<u16>, ZlibError> {
-        let mut acc = bits.acc;
-        let mut code = 0i32;
-        let mut first = 0i32;
-        let mut index = 0i32;
-        for len in 1..=MAX_BITS {
-            code |= i32::from(acc & 1 != 0);
-            acc >>= 1;
-            let count = i32::from(self.count[len]);
-            if code - count < first {
-                let used = u32::try_from(len).map_err(|_| ZlibError::Block)?;
-                if used > bits.count {
-                    return Ok(None);
-                }
-                bits.acc >>= used;
-                bits.count -= used;
-                return self
-                    .symbol
-                    .get(usize::try_from(index + (code - first)).map_err(|_| ZlibError::Block)?)
-                    .copied()
-                    .map(Some)
-                    .ok_or(ZlibError::Block);
-            }
-            index += count;
-            first += count;
-            first <<= 1;
-            code <<= 1;
-        }
-        // Bits past `count` are zero, and in a canonical code the zero
-        // extension of the held bits is the smallest code at each length,
-        // so a walk that fails on them would fail on any continuation too.
-        // Waiting for fifteen bits changes only which feed reports `Block`,
-        // never the verdict: a truncated stream reads `Truncated` instead.
-        if bits.count < 15 {
-            Ok(None)
-        } else {
-            Err(ZlibError::Block)
-        }
-    }
-}
-
-/// Bits a literal/length lookup reads at once: every fixed code, and the
-/// codes a dynamic block gives its common symbols.
-const LIT_FAST: usize = 10;
-/// Bits a distance lookup reads at once.
-const DIST_FAST: usize = 8;
-const LIT_SLOTS: usize = 1 << LIT_FAST;
-const DIST_SLOTS: usize = 1 << DIST_FAST;
-
-/// One slot of a lookup table: the symbol whose code the slot's index
-/// begins with, and that code's length. [`Slot::WALK`], length 0, where no
-/// code of at most the table's bits does -- a longer code's prefix, or no
-/// code at all -- and the canonical walk decides.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Slot(u16);
-
-impl Slot {
-    const WALK: Slot = Slot(0);
-    /// A symbol is below 288 and takes the low nine bits; the length the
-    /// four above them.
-    const SYMBOL_BITS: u32 = 9;
-
-    const fn new(symbol: u16, len: u16) -> Slot {
-        Slot((len << Self::SYMBOL_BITS) | symbol)
-    }
-
-    #[inline(always)]
-    fn len(self) -> u32 {
-        u32::from(self.0 >> Self::SYMBOL_BITS)
-    }
-
-    #[inline(always)]
-    fn symbol(self) -> u16 {
-        self.0 & ((1 << Self::SYMBOL_BITS) - 1)
-    }
-}
-
-/// A canonical code and its lookup table: `S` slots, indexed by the next
-/// `log2(S)` bits of the stream as they arrive.
-#[derive(Clone, Copy)]
-struct Huffman<const N: usize, const S: usize> {
-    code: Code<N>,
-    fast: [Slot; S],
-}
-
-impl<const N: usize, const S: usize> Huffman<N, S> {
-    const EMPTY: Huffman<N, S> = Huffman {
-        code: Code::EMPTY,
-        fast: [Slot::WALK; S],
-    };
-
-    /// The code from a length per symbol, refused as [`Code::build`] refuses
-    /// it, the table built only for a set that passed.
-    const fn build(lengths: &[u8], unused: Unused) -> Result<Huffman<N, S>, ZlibError> {
-        match Code::build(lengths, unused) {
-            Ok(code) => Ok(Huffman {
-                code,
-                fast: fast_table(lengths),
-            }),
-            Err(e) => Err(e),
-        }
-    }
-
-    /// One symbol: the slot the next bits index, else the walk. A slot's
-    /// code is the one the walk would find at that length, since no shorter
-    /// code is its prefix, so the two agree on the symbol, on the bits
-    /// taken, and on `Ok(None)` when the code runs past the bits held; bits
-    /// past `count` are zero for both. The `as` keeps the low bits of the
-    /// accumulator on any target, and those are the index.
-    #[inline(always)]
-    fn decode(&self, bits: &mut Bits) -> Result<Option<u16>, ZlibError> {
-        let slot = self.fast[(bits.acc as usize) & (S - 1)];
-        let len = slot.len();
-        if len == 0 {
-            return self.code.decode(bits);
-        }
-        if len > bits.count {
-            return Ok(None);
-        }
-        bits.acc >>= len;
-        bits.count -= len;
-        Ok(Some(slot.symbol()))
-    }
-}
-
-/// The lookup table for a set of lengths that [`Code::build`] accepted.
-/// Codes are assigned as 3.2.2's steps 2 and 3 assign them, and each code
-/// of at most `log2(S)` bits fills every slot whose low bits are the code
-/// reversed: "Huffman codes are packed starting with the most-significant
-/// bit of the code" (3.1.1), so its first bit is the index's lowest.
-const fn fast_table<const S: usize>(lengths: &[u8]) -> [Slot; S] {
-    let bits = S.trailing_zeros() as usize;
-    let mut count = [0u32; MAX_BITS + 1];
+/// Counts a set of lengths, refusing an over-subscribed one and an
+/// incomplete one that leaves unused more than `unused` allows. A `const
+/// fn`, so the fixed codes are built at compile time; the casts widen a
+/// length of at most 15 and a count of at most 288, so none loses a bit.
+const fn counts(lengths: &[u8], unused: Unused) -> Result<Counts, ZlibError> {
+    let mut count = [0u16; MAX_BITS + 1];
     let mut i = 0;
     while i < lengths.len() {
         count[lengths[i] as usize] += 1;
         i += 1;
     }
     count[0] = 0;
-    // Step 2: the smallest code of each length.
-    let mut next = [0u32; MAX_BITS + 1];
-    let mut code = 0u32;
+    let mut left = 1i32;
     let mut len = 1;
     while len <= MAX_BITS {
-        code = (code + count[len - 1]) << 1;
-        next[len] = code;
+        left <<= 1;
+        left -= count[len] as i32;
+        if left < 0 {
+            return Err(ZlibError::Block);
+        }
         len += 1;
     }
-    // Step 3: consecutive codes of each length in symbol order.
-    let mut table = [Slot::WALK; S];
-    i = 0;
-    while i < lengths.len() {
-        let l = lengths[i] as usize;
-        if l != 0 {
+    // `left` counts the unused codes of length fifteen: all of them for
+    // a set of no codes, half for a single code of length one.
+    let allowed = match unused {
+        Unused::Nothing => left == 0,
+        Unused::OneBitCode => {
+            left == 0 || left == 1 << MAX_BITS || (count[1] == 1 && left == 1 << (MAX_BITS - 1))
+        }
+        Unused::Any => true,
+    };
+    if !allowed {
+        return Err(ZlibError::Block);
+    }
+    Ok(Counts { count, left })
+}
+
+/// What a table entry decodes to: bits 13-15 of an [`Entry`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    /// A literal byte, or a distance or code length symbol.
+    Symbol = 0,
+    /// A length symbol: its index into [`LEN_BASE`] is the value.
+    Length = 1,
+    EndOfBlock = 2,
+    /// A subtable: its offset past the root is the value, and its width in
+    /// bits the length.
+    Subtable = 3,
+    /// No code begins with these bits. The walk's verdict: short of
+    /// fifteen held bits the code may still be arriving, past it the bits
+    /// spell no code.
+    Invalid = 4,
+    /// A code for literal/length 286 or 287, which "will never actually
+    /// occur" (3.2.6): decoded, then refused.
+    Undefined = 5,
+}
+
+/// One table entry: bits 0-3 the code's whole length, 4-12 the value, 13-15
+/// the [`Kind`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Entry(u16);
+
+impl Entry {
+    const INVALID: Entry = Entry::new(Kind::Invalid, 0, 0);
+
+    const fn new(kind: Kind, value: u16, len: u16) -> Entry {
+        Entry(((kind as u16) << 13) | (value << 4) | len)
+    }
+
+    /// A literal or a distance symbol: the test the fast loop branches on.
+    #[inline(always)]
+    fn is_symbol(self) -> bool {
+        self.0 >> 13 == Kind::Symbol as u16
+    }
+
+    #[inline(always)]
+    fn kind(self) -> Kind {
+        match self.0 >> 13 {
+            0 => Kind::Symbol,
+            1 => Kind::Length,
+            2 => Kind::EndOfBlock,
+            3 => Kind::Subtable,
+            5 => Kind::Undefined,
+            _ => Kind::Invalid,
+        }
+    }
+
+    #[inline(always)]
+    fn len(self) -> u32 {
+        u32::from(self.0 & 0xf)
+    }
+
+    #[inline(always)]
+    fn value(self) -> usize {
+        usize::from((self.0 >> 4) & 0x1ff)
+    }
+
+    /// A literal's byte: the value's low eight bits.
+    #[inline(always)]
+    fn byte(self) -> u8 {
+        (self.0 >> 4).to_le_bytes()[0]
+    }
+}
+
+/// Which alphabet a table decodes: a literal/length code's symbols are
+/// sorted into kinds when the table is built.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Alphabet {
+    LitLen,
+    Other,
+}
+
+/// The entry for `symbol`'s code of `len` bits. The casts narrow a symbol
+/// below 288 and a length of at most 15.
+const fn entry_for(alphabet: Alphabet, symbol: usize, len: usize) -> Entry {
+    let len = len as u16;
+    match alphabet {
+        Alphabet::LitLen if symbol < 256 => Entry::new(Kind::Symbol, symbol as u16, len),
+        Alphabet::LitLen if symbol == 256 => Entry::new(Kind::EndOfBlock, 0, len),
+        Alphabet::LitLen if symbol <= 285 => Entry::new(Kind::Length, (symbol - 257) as u16, len),
+        Alphabet::LitLen => Entry::new(Kind::Undefined, symbol as u16, len),
+        Alphabet::Other => Entry::new(Kind::Symbol, symbol as u16, len),
+    }
+}
+
+/// A canonical code's lookup table: a root indexed by the next `ROOT` bits
+/// of the stream, and subtables, indexed by the bits after those, for the
+/// codes longer than the root.
+#[derive(Clone, Copy)]
+struct Table<const ROOT: u32, const LEN: usize> {
+    e: [Entry; LEN],
+}
+
+/// The literal/length table: a 10-bit root and at most 308 subtable entries
+/// for any code a dynamic block can send.
+type Lit = Table<10, 1332>;
+/// The distance table: an 8-bit root and at most 146 subtable entries.
+type Dist = Table<8, 402>;
+/// The code length code's table: its codes are at most seven bits.
+type Pre = Table<7, 128>;
+
+impl<const ROOT: u32, const LEN: usize> Table<ROOT, LEN> {
+    const EMPTY: Self = Table {
+        e: [Entry::INVALID; LEN],
+    };
+    const ROOT_SIZE: usize = 1 << ROOT;
+
+    /// Fills the table from a length per symbol, refused as [`counts`]
+    /// refuses the set. Codes are assigned as 3.2.2's steps 2 and 3 assign
+    /// them; a code of at most `ROOT` bits fills every root slot whose low
+    /// bits are the code reversed ("Huffman codes are packed starting with
+    /// the most-significant bit of the code", 3.1.1, so its first bit is
+    /// the index's lowest), and a longer one its subtable's slots likewise.
+    /// A subtable opens where the root prefix of the codes changes, as wide
+    /// as the codes left fill. Only an incomplete code's slots are written
+    /// [`Entry::INVALID`] first, so a complete code writes each slot once.
+    const fn fill(
+        &mut self,
+        lengths: &[u8],
+        unused: Unused,
+        alphabet: Alphabet,
+    ) -> Result<(), ZlibError> {
+        let Counts { mut count, left } = match counts(lengths, unused) {
+            Ok(c) => c,
+            Err(e) => return Err(e),
+        };
+        // Step 2: the smallest code of each length; and where each
+        // length's symbols start in code order.
+        let mut next = [0u32; MAX_BITS + 1];
+        let mut offs = [0usize; MAX_BITS + 2];
+        let mut code = 0u32;
+        let mut max = 0;
+        let mut len = 1;
+        while len <= MAX_BITS {
+            code = (code + count[len - 1] as u32) << 1;
+            next[len] = code;
+            offs[len + 1] = offs[len] + count[len] as usize;
+            if count[len] != 0 {
+                max = len;
+            }
+            len += 1;
+        }
+        let mut sorted = [0u16; MAX_LIT];
+        let mut i = 0;
+        while i < lengths.len() {
+            let l = lengths[i] as usize;
+            if l != 0 {
+                sorted[offs[l]] = i as u16;
+                offs[l] += 1;
+            }
+            i += 1;
+        }
+        let incomplete = left != 0;
+        if incomplete {
+            self.invalidate(0, Self::ROOT_SIZE);
+        }
+        let root = ROOT as usize;
+        let mut used = Self::ROOT_SIZE;
+        let (mut prefix, mut base, mut width) = (usize::MAX, 0, 0);
+        // Step 3: consecutive codes of each length in symbol order.
+        let mut k = 0;
+        while k < offs[MAX_BITS + 1] {
+            let symbol = sorted[k] as usize;
+            let l = lengths[symbol] as usize;
             let c = next[l];
             next[l] += 1;
-            if l <= bits {
-                let mut rev = 0usize;
-                let mut k = 0;
-                while k < l {
-                    rev |= (((c >> (l - 1 - k)) & 1) as usize) << k;
-                    k += 1;
-                }
-                let slot = Slot::new(i as u16, l as u16);
-                while rev < S {
-                    table[rev] = slot;
+            let mut rev = 0usize;
+            let mut b = 0;
+            while b < l {
+                rev |= (((c >> (l - 1 - b)) & 1) as usize) << b;
+                b += 1;
+            }
+            let entry = entry_for(alphabet, symbol, l);
+            if l <= root {
+                while rev < Self::ROOT_SIZE {
+                    self.e[rev] = entry;
                     rev += 1 << l;
                 }
+            } else {
+                let p = rev & (Self::ROOT_SIZE - 1);
+                if p != prefix {
+                    // As wide as the codes left, from this length on, fill.
+                    let mut w = l - root;
+                    let mut room = 1i32 << w;
+                    loop {
+                        room -= count[root + w] as i32;
+                        if room <= 0 || root + w >= max {
+                            break;
+                        }
+                        w += 1;
+                        room <<= 1;
+                    }
+                    if used + (1 << w) > LEN || used - Self::ROOT_SIZE > 0x1ff {
+                        return Err(ZlibError::Block);
+                    }
+                    if incomplete {
+                        self.invalidate(used, used + (1 << w));
+                    }
+                    self.e[p] =
+                        Entry::new(Kind::Subtable, (used - Self::ROOT_SIZE) as u16, w as u16);
+                    (prefix, base, width) = (p, used, w);
+                    used += 1 << w;
+                }
+                let mut s = rev >> root;
+                while s < 1 << width {
+                    self.e[base + s] = entry;
+                    s += 1 << (l - root);
+                }
             }
+            count[l] -= 1;
+            k += 1;
         }
-        i += 1;
+        Ok(())
     }
-    table
+
+    const fn invalidate(&mut self, from: usize, to: usize) {
+        let mut i = from;
+        while i < to {
+            self.e[i] = Entry::INVALID;
+            i += 1;
+        }
+    }
+
+    /// The entry the next bits index: the root's, or its subtable's. The
+    /// `as` keeps the low bits of the accumulator on any target, and those
+    /// are the index.
+    #[inline(always)]
+    fn entry(&self, acc: u64) -> Entry {
+        let e = self.e[(acc as usize) & (Self::ROOT_SIZE - 1)];
+        if e.0 >> 13 != Kind::Subtable as u16 {
+            return e;
+        }
+        let sub = ((acc >> ROOT) as usize) & ((1 << e.len()) - 1);
+        self.e[Self::ROOT_SIZE + e.value() + sub]
+    }
+
+    /// One code out of `bits`: its entry, `Ok(None)` when the code runs past
+    /// the bits held, which a step treats as running out of input, and the
+    /// walk's verdict where no code begins with the bits. Bits past `count`
+    /// are zero, and in a canonical code the zero extension of the held
+    /// bits is the smallest code at each length, so bits that begin no code
+    /// would begin none with any continuation either. Waiting for fifteen
+    /// bits changes only which feed reports `Block`, never the verdict: a
+    /// truncated stream reads `Truncated` instead.
+    #[inline(always)]
+    fn decode(&self, bits: &mut Bits) -> Result<Option<Entry>, ZlibError> {
+        let e = self.entry(bits.acc);
+        if e.kind() == Kind::Invalid {
+            return if bits.count < 15 {
+                Ok(None)
+            } else {
+                Err(ZlibError::Block)
+            };
+        }
+        let len = e.len();
+        if len > bits.count {
+            return Ok(None);
+        }
+        bits.acc >>= len;
+        bits.count -= len;
+        Ok(Some(e))
+    }
 }
 
 /// The fixed literal/length code's lengths (3.2.6).
@@ -461,16 +527,22 @@ const FIXED_LIT_LENGTHS: [u8; MAX_LIT] = {
     l
 };
 
-/// The fixed codes (3.2.6), built at compile time. Distance codes 30 and 31
-/// "will never actually occur", and are left out, so the walk refuses them.
-const FIXED_LIT: Huffman<MAX_LIT, LIT_SLOTS> =
-    match Huffman::build(&FIXED_LIT_LENGTHS, Unused::Nothing) {
-        Ok(h) => h,
+/// The fixed codes' tables (3.2.6), built at compile time and read in
+/// place. Distance codes 30 and 31 "will never actually occur", and are
+/// left out, so their bits are [`Kind::Invalid`].
+static FIXED_LIT: Lit = {
+    let mut t = Lit::EMPTY;
+    match t.fill(&FIXED_LIT_LENGTHS, Unused::Nothing, Alphabet::LitLen) {
+        Ok(()) => t,
         Err(_) => panic!("the fixed literal/length code is complete"),
-    };
-const FIXED_DIST: Huffman<MAX_DIST, DIST_SLOTS> = match Huffman::build(&[5u8; 30], Unused::Any) {
-    Ok(h) => h,
-    Err(_) => panic!("the fixed distance code is not over-subscribed"),
+    }
+};
+static FIXED_DIST: Dist = {
+    let mut t = Dist::EMPTY;
+    match t.fill(&[5u8; 30], Unused::Any, Alphabet::Other) {
+        Ok(()) => t,
+        Err(_) => panic!("the fixed distance code is not over-subscribed"),
+    }
 };
 
 /// The order the code length code's lengths are sent in (3.2.7).
@@ -502,7 +574,15 @@ struct Dynamic {
     ndist: usize,
     ncode: usize,
     lengths: [u8; MAX_LIT + MAX_DIST],
-    code_lengths: Code<MAX_CODE_LENGTHS>,
+    code_lengths: Pre,
+}
+
+/// Which codes the current compressed block reads: the fixed tables in
+/// place, or the dynamic block's own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Codes {
+    Fixed,
+    Dynamic,
 }
 
 /// What one pass over a compressed block's symbols ended on.
@@ -511,9 +591,28 @@ enum Symbols {
     EndOfBlock,
 }
 
+/// Output bytes it keeps ahead of it: two literals and a longest match, the
+/// most one pass of the loop writes.
+const FAST_OUT: usize = 2 + 258;
+/// Bits a length and its distance take at most: a code, five extra bits, a
+/// code and thirteen.
+const MATCH_BITS: u32 = 15 + 5 + 15 + 13;
+// After a refill at least 56 bits are held: a third literal's code always
+// fits behind two, and a match fits after a refill.
+const _: () = assert!(3 * 15 <= 56 && MATCH_BITS <= 56 && 56 - 2 * 15 >= 15);
+
+#[cfg(test)]
+extern crate std;
+#[cfg(test)]
+std::thread_local! {
+    /// Symbols the fast loop decoded on this thread: the tests' check that
+    /// it ran.
+    static FAST_DECODED: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
 /// A zlib stream part-way through: what [`Inflate::feed`] resumes from.
-/// 3,736 bytes, almost all of it the current block's two codes and their
-/// tables; `Copy`, so a caller keeps it in whatever state outlives its reads.
+/// 3,956 bytes, almost all of it the current dynamic block's tables;
+/// `Copy`, so a caller keeps it in whatever state outlives its reads.
 #[derive(Clone, Copy)]
 pub struct Inflate {
     bits: Bits,
@@ -523,8 +622,9 @@ pub struct Inflate {
     excess: usize,
     phase: Phase,
     last: Last,
-    lit: Huffman<MAX_LIT, LIT_SLOTS>,
-    dist: Huffman<MAX_DIST, DIST_SLOTS>,
+    codes: Codes,
+    lit: Lit,
+    dist: Dist,
     dynamic: Dynamic,
 }
 
@@ -536,16 +636,29 @@ impl Inflate {
         excess: 0,
         phase: Phase::Zlib,
         last: Last::No,
-        lit: Huffman::EMPTY,
-        dist: Huffman::EMPTY,
+        codes: Codes::Fixed,
+        lit: Lit::EMPTY,
+        dist: Dist::EMPTY,
         dynamic: Dynamic {
             nlen: 0,
             ndist: 0,
             ncode: 0,
             lengths: [0; MAX_LIT + MAX_DIST],
-            code_lengths: Code::EMPTY,
+            code_lengths: Pre::EMPTY,
         },
     };
+
+    /// Back to [`Self::NEW`] for the next stream, the tables' storage left
+    /// as it is: every block builds or selects its tables before it reads a
+    /// symbol, so no table of an earlier stream is read.
+    pub fn restart(&mut self) {
+        self.bits = Bits { acc: 0, count: 0 };
+        self.len = 0;
+        self.excess = 0;
+        self.phase = Phase::Zlib;
+        self.last = Last::No;
+        self.codes = Codes::Fixed;
+    }
 
     /// Inflates the next bytes of the stream into `out`, which is the same
     /// buffer on every feed and exactly as long as the inflated stream.
@@ -558,7 +671,23 @@ impl Inflate {
             bytes: input,
             at: 0,
         };
-        match self.steps(&mut input, out) {
+        match self.steps::<true>(&mut input, out) {
+            Ok(done) => Ok(done),
+            Err(e) => {
+                self.phase = Phase::Failed(e);
+                Err(e)
+            }
+        }
+    }
+
+    /// [`Self::feed`] with the step machine alone: the fast loop's oracle.
+    #[cfg(test)]
+    fn feed_steps(&mut self, input: &[u8], out: &mut [u8]) -> Result<Inflated, ZlibError> {
+        let mut input = Input {
+            bytes: input,
+            at: 0,
+        };
+        match self.steps::<false>(&mut input, out) {
             Ok(done) => Ok(done),
             Err(e) => {
                 self.phase = Phase::Failed(e);
@@ -601,7 +730,22 @@ impl Inflate {
         self.len
     }
 
-    fn steps(&mut self, input: &mut Input<'_>, out: &mut [u8]) -> Result<Inflated, ZlibError> {
+    /// The tables the current compressed block reads.
+    #[inline(always)]
+    fn tables(&self) -> (&Lit, &Dist) {
+        match self.codes {
+            Codes::Fixed => (&FIXED_LIT, &FIXED_DIST),
+            Codes::Dynamic => (&self.lit, &self.dist),
+        }
+    }
+
+    /// The step machine, with the fast loop in front of a block's symbols
+    /// where `FAST`.
+    fn steps<const FAST: bool>(
+        &mut self,
+        input: &mut Input<'_>,
+        out: &mut [u8],
+    ) -> Result<Inflated, ZlibError> {
         loop {
             match self.phase {
                 Phase::Failed(e) => return Err(e),
@@ -619,7 +763,7 @@ impl Inflate {
             match self.phase {
                 Phase::Failed(e) => return Err(e),
                 Phase::Done => return Ok(Inflated::Done),
-                Phase::Codes => match self.symbols(input, out)? {
+                Phase::Codes => match self.symbols::<FAST>(input, out)? {
                     Symbols::Starved => return Ok(Inflated::More),
                     Symbols::EndOfBlock => {
                         self.end_block(out)?;
@@ -652,7 +796,7 @@ impl Inflate {
                     self.phase = match kind {
                         0 => Phase::StoredLen,
                         1 => {
-                            (self.lit, self.dist) = (FIXED_LIT, FIXED_DIST);
+                            self.codes = Codes::Fixed;
                             Phase::Codes
                         }
                         2 => Phase::Counts,
@@ -697,8 +841,16 @@ impl Inflate {
                     self.phase = if k + 1 < d.ncode {
                         Phase::CodeLengths(Index(k + 1))
                     } else {
-                        d.code_lengths =
-                            Code::build(&d.lengths[..MAX_CODE_LENGTHS], Unused::Nothing)?;
+                        let Dynamic {
+                            lengths,
+                            code_lengths,
+                            ..
+                        } = d;
+                        code_lengths.fill(
+                            &lengths[..MAX_CODE_LENGTHS],
+                            Unused::Nothing,
+                            Alphabet::Other,
+                        )?;
                         d.lengths[..MAX_CODE_LENGTHS].fill(0);
                         Phase::Lengths(Index(0))
                     };
@@ -715,11 +867,17 @@ impl Inflate {
                         if d.lengths[256] == 0 {
                             return Err(ZlibError::Block);
                         }
-                        self.lit = Huffman::build(&d.lengths[..d.nlen], Unused::OneBitCode)?;
-                        self.dist = Huffman::build(
+                        self.lit.fill(
+                            &d.lengths[..d.nlen],
+                            Unused::OneBitCode,
+                            Alphabet::LitLen,
+                        )?;
+                        self.dist.fill(
                             &d.lengths[d.nlen..d.nlen + d.ndist],
                             Unused::OneBitCode,
+                            Alphabet::Other,
                         )?;
+                        self.codes = Codes::Dynamic;
                         self.phase = Phase::Codes;
                     }
                 }
@@ -750,7 +908,7 @@ impl Inflate {
     fn length(&mut self, b: &mut Bits, i: usize) -> Result<Option<usize>, ZlibError> {
         let d = &mut self.dynamic;
         let total = d.nlen + d.ndist;
-        let Some(sym) = d.code_lengths.decode(b)? else {
+        let Some(sym) = d.code_lengths.decode(b)?.map(Entry::value) else {
             return Ok(None);
         };
         let (n, value) = match sym {
@@ -786,29 +944,36 @@ impl Inflate {
     }
 
     /// A compressed block's symbols until end-of-block, or until the bits
-    /// run out with the input spent (3.2.3).
-    fn symbols(&mut self, input: &mut Input<'_>, out: &mut [u8]) -> Result<Symbols, ZlibError> {
+    /// run out with the input spent (3.2.3): the fast loop first where
+    /// `FAST`, then a step at a time to the end of the feed.
+    fn symbols<const FAST: bool>(
+        &mut self,
+        input: &mut Input<'_>,
+        out: &mut [u8],
+    ) -> Result<Symbols, ZlibError> {
+        if FAST {
+            self.fast(input, out)?;
+        }
         let mut bits = self.bits;
         let mut len = self.len;
-        let (lit, dist) = (&self.lit, &self.dist);
+        let (lit, dist) = self.tables();
         let ended = loop {
             bits.refill(input);
             let mut b = bits;
-            let Some(sym) = lit.decode(&mut b)? else {
+            let Some(e) = lit.decode(&mut b)? else {
                 break Symbols::Starved;
             };
-            match sym {
-                0..=255 => {
-                    *out.get_mut(len).ok_or(ZlibError::Overrun)? =
-                        u8::try_from(sym).map_err(|_| ZlibError::Block)?;
+            match e.kind() {
+                Kind::Symbol => {
+                    *out.get_mut(len).ok_or(ZlibError::Overrun)? = e.byte();
                     len += 1;
                 }
-                256 => {
+                Kind::EndOfBlock => {
                     bits = b;
                     break Symbols::EndOfBlock;
                 }
-                257..=285 => {
-                    let i = usize::from(sym - 257);
+                Kind::Length => {
+                    let i = e.value();
                     let Some(extra) = b.take(u32::from(LEN_EXTRA[i])) else {
                         break Symbols::Starved;
                     };
@@ -816,7 +981,7 @@ impl Inflate {
                     let Some(d) = dist.decode(&mut b)? else {
                         break Symbols::Starved;
                     };
-                    let d = usize::from(d);
+                    let d = d.value();
                     if d >= 30 {
                         return Err(ZlibError::Block);
                     }
@@ -826,7 +991,9 @@ impl Inflate {
                     let back = usize::from(DIST_BASE[d]) + small(extra)?;
                     copy(out, &mut len, Run(run), Back(back))?;
                 }
-                _ => return Err(ZlibError::Block),
+                Kind::Undefined | Kind::Subtable | Kind::Invalid => {
+                    return Err(ZlibError::Block);
+                }
             }
             bits = b;
         };
@@ -835,6 +1002,108 @@ impl Inflate {
         Ok(ended)
     }
 
+    /// Symbols while the input holds an 8-byte load and the output a pass's
+    /// writes, committing the bits, the input and the output at each
+    /// symbol's end: each symbol is the one the step machine would decode
+    /// from the same bits, with the same bytes written. A refill loads
+    /// eight bytes and keeps the whole ones that fit below 64 bits, so at
+    /// least 56 are held after it; the bits above `count` are the stream's
+    /// next or zero, and are cleared on the way out. End-of-block, a code no
+    /// table defines, and a distance past the first byte leave the loop
+    /// before the symbol, for the step machine to decide.
+    #[inline(always)]
+    fn fast(&mut self, input: &mut Input<'_>, out: &mut [u8]) -> Result<(), ZlibError> {
+        let (lit, dist) = self.tables();
+        let bytes = input.bytes;
+        let (mut acc, mut count, mut at, mut len) =
+            (self.bits.acc, self.bits.count, input.at, self.len);
+        #[cfg(test)]
+        let mut decoded = 0usize;
+        while out.len() - len >= FAST_OUT {
+            let Some(word) = bytes.get(at..).and_then(<[u8]>::first_chunk::<8>) else {
+                break;
+            };
+            acc |= u64::from_le_bytes(*word) << count;
+            at += ((63 - count) >> 3) as usize;
+            count |= 56;
+            let mut e = lit.entry(acc);
+            if e.is_symbol() {
+                (acc, count) = (acc >> e.len(), count - e.len());
+                out[len] = e.byte();
+                len += 1;
+                e = lit.entry(acc);
+                if e.is_symbol() {
+                    (acc, count) = (acc >> e.len(), count - e.len());
+                    out[len] = e.byte();
+                    len += 1;
+                    e = lit.entry(acc);
+                    if e.is_symbol() {
+                        (acc, count) = (acc >> e.len(), count - e.len());
+                        out[len] = e.byte();
+                        len += 1;
+                        #[cfg(test)]
+                        {
+                            decoded += 3;
+                        }
+                        continue;
+                    }
+                    #[cfg(test)]
+                    {
+                        decoded += 1;
+                    }
+                }
+                #[cfg(test)]
+                {
+                    decoded += 1;
+                }
+            }
+            if e.kind() != Kind::Length {
+                break;
+            }
+            if count < MATCH_BITS {
+                let Some(word) = bytes.get(at..).and_then(<[u8]>::first_chunk::<8>) else {
+                    break;
+                };
+                acc |= u64::from_le_bytes(*word) << count;
+                at += ((63 - count) >> 3) as usize;
+                count |= 56;
+            }
+            let (acc0, count0) = (acc, count);
+            (acc, count) = (acc >> e.len(), count - e.len());
+            let i = e.value();
+            let n = u32::from(LEN_EXTRA[i]);
+            let run = usize::from(LEN_BASE[i]) + (acc & ((1 << n) - 1)) as usize;
+            (acc, count) = (acc >> n, count - n);
+            let d = dist.entry(acc);
+            let (Some(&extra), Some(&base), true) = (
+                DIST_EXTRA.get(d.value()),
+                DIST_BASE.get(d.value()),
+                d.is_symbol(),
+            ) else {
+                (acc, count) = (acc0, count0);
+                break;
+            };
+            (acc, count) = (acc >> d.len(), count - d.len());
+            let n = u32::from(extra);
+            let back = usize::from(base) + (acc & ((1 << n) - 1)) as usize;
+            (acc, count) = (acc >> n, count - n);
+            if back > len {
+                (acc, count) = (acc0, count0);
+                break;
+            }
+            copy_body(out, len, run, back)?;
+            len += run;
+            #[cfg(test)]
+            {
+                decoded += 1;
+            }
+        }
+        acc &= (1u64 << count) - 1;
+        (self.bits, self.len, input.at) = (Bits { acc, count }, len, at);
+        #[cfg(test)]
+        FAST_DECODED.with(|c| c.set(c.get() + decoded));
+        Ok(())
+    }
     /// A stored block's bytes: first those the accumulator holds, then
     /// straight from the input. Whether the block is complete.
     fn stored(
@@ -900,19 +1169,6 @@ struct Back(usize);
 /// A back-reference: `run` bytes from `back` behind the write position
 /// (3.2.5), the bytes 3.2.3 says it adds: "the referenced string may
 /// overlap the current position", and an overlapping copy repeats.
-///
-/// **Eight bytes a move where the distance allows it.** A move of eight
-/// bytes from `back` behind reads only bytes already written when `back`
-/// is at least eight, so a run of any length -- overlapping its source or
-/// not -- is the byte-at-a-time copy's result, eight at a time, the last
-/// move ending at the run's end. A shorter distance, where a move would
-/// read a byte the same move writes, and a run shorter than a move, go a
-/// byte at a time. The moves are array loads and stores, not
-/// `copy_from_slice` (see [`Inflate::stored`]). On mosaic-blue, moves of
-/// sixteen where the distance allows were no faster, ranges overlapping
-/// (10.68-10.77 ms against 10.73-11.14), and moves of sixteen, then
-/// eight, then a byte tail were slower than no moves at all (13.21-13.28
-/// against 12.84-13.20).
 #[inline(always)]
 fn copy(out: &mut [u8], len: &mut usize, run: Run, back: Back) -> Result<(), ZlibError> {
     if back.0 == 0 || back.0 > *len {
@@ -921,27 +1177,69 @@ fn copy(out: &mut [u8], len: &mut usize, run: Run, back: Back) -> Result<(), Zli
     if run.0 > out.len() - *len {
         return Err(ZlibError::Overrun);
     }
-    let end = *len + run.0;
-    let mut at = *len;
-    if back.0 >= 8 && run.0 >= 8 {
-        while end - at > 8 {
-            move8(out, at, back)?;
-            at += 8;
-        }
-        // The last move ends at `end`. Any bytes it shares with the one
-        // before are written again with the values they already hold:
-        // its source is all before `end - 8`, written by then.
-        move8(out, end - 8, back)?;
-    } else {
-        while at < end {
-            out[at] = out[at - back.0];
-            at += 1;
-        }
-    }
-    *len = end;
+    copy_body(out, *len, run.0, back.0)?;
+    *len += run.0;
     Ok(())
 }
 
+/// The bytes of a back-reference whose distance and length are in range,
+/// written exactly to the run's end and never past it.
+///
+/// **Eight bytes a move where the distance allows it.** A move of eight
+/// bytes from `back` behind reads only bytes already written when `back`
+/// is at least eight, so a run of any length -- overlapping its source or
+/// not -- is the byte-at-a-time copy's result, eight at a time, the last
+/// move ending at the run's end. A distance of one is one byte repeated,
+/// stored eight at a time. A distance `d` from two to seven repeats a
+/// pattern of `d` bytes, and so does a distance `D`, the multiple of `d`
+/// from eight to fourteen, once `D - d` bytes of the run exist: those go a
+/// byte at a time and the rest as moves from `D` behind. A run too short
+/// for a move goes a byte at a time. The moves are array loads and stores,
+/// not `copy_from_slice` (see [`Inflate::stored`]).
+#[inline(always)]
+fn copy_body(out: &mut [u8], start: usize, run: usize, back: usize) -> Result<(), ZlibError> {
+    let end = start + run;
+    let mut at = start;
+    let mut back = back;
+    if back == 1 {
+        let v = [out[start - 1]; 8];
+        while end - at >= 8 {
+            *<&mut [u8; 8]>::try_from(&mut out[at..at + 8]).map_err(|_| ZlibError::Overrun)? = v;
+            at += 8;
+        }
+        while at < end {
+            out[at] = v[0];
+            at += 1;
+        }
+        return Ok(());
+    }
+    if back < 8 {
+        let wide = back * 8usize.div_ceil(back);
+        let lead = (start + wide - back).min(end);
+        while at < lead {
+            out[at] = out[at - back];
+            at += 1;
+        }
+        back = wide;
+    }
+    if end - at >= 8 {
+        while end - at > 8 {
+            move8(out, at, Back(back))?;
+            at += 8;
+        }
+        // The last move ends at `end`. Any bytes it shares with the one
+        // before are written again with the values they already hold: its
+        // source is all before `end - 8`, written by then, and at least
+        // `D - d` bytes into the run.
+        move8(out, end - 8, Back(back))?;
+    } else {
+        while at < end {
+            out[at] = out[at - back];
+            at += 1;
+        }
+    }
+    Ok(())
+}
 /// The eight bytes from `back` behind `at` to `at`; `back` is at least
 /// eight, so they are all written already.
 #[inline(always)]
@@ -1095,50 +1393,173 @@ mod tests {
         }
     }
 
-    /// Every slot of the table holds what the walk finds in the slot's own
-    /// bits: the symbol and its length where a code of at most that many
-    /// bits begins them, [`Slot::WALK`] where none does.
-    fn slots_agree<const N: usize, const S: usize>(lengths: &[u8]) {
-        let h = Huffman::<N, S>::build(lengths, Unused::Any).expect("an accepted set");
-        let n = S.trailing_zeros();
-        for i in 0..S {
+    /// The root widths the sets are drawn to reach past.
+    const LIT_FAST: usize = 10;
+    const DIST_FAST: usize = 8;
+
+    /// A canonical Huffman code as the specification defines it (3.2.2):
+    /// how many codes there are of each length, and the symbols in code
+    /// order. The tables' oracle.
+    struct Code<const N: usize> {
+        count: [u16; MAX_BITS + 1],
+        symbol: [u16; N],
+    }
+
+    impl<const N: usize> Code<N> {
+        /// The code from a length per symbol, refused as [`counts`] refuses
+        /// the set.
+        fn build(lengths: &[u8], unused: Unused) -> Result<Code<N>, ZlibError> {
+            let Counts { count, .. } = counts(lengths, unused)?;
+            let mut code = Code {
+                count,
+                symbol: [0; N],
+            };
+            let mut offs = [0usize; MAX_BITS + 2];
+            for len in 1..=MAX_BITS {
+                offs[len + 1] = offs[len] + usize::from(count[len]);
+            }
+            for (i, &l) in lengths.iter().enumerate() {
+                if l != 0 {
+                    let at = &mut offs[usize::from(l)];
+                    *code.symbol.get_mut(*at).ok_or(ZlibError::Block)? =
+                        u16::try_from(i).expect("small");
+                    *at += 1;
+                }
+            }
+            Ok(code)
+        }
+
+        /// One symbol, a bit at a time out of `bits`: at each length,
+        /// `first` is the first code of that length and `index` where its
+        /// symbols start. `Ok(None)` when the code runs past the bits held;
+        /// a walk of fifteen held bits that finds no symbol is refused.
+        fn decode(&self, bits: &mut Bits) -> Result<Option<u16>, ZlibError> {
+            let mut acc = bits.acc;
+            let mut code = 0i32;
+            let mut first = 0i32;
+            let mut index = 0i32;
+            for len in 1..=MAX_BITS {
+                code |= i32::from(acc & 1 != 0);
+                acc >>= 1;
+                let count = i32::from(self.count[len]);
+                if code - count < first {
+                    let used = u32::try_from(len).expect("small");
+                    if used > bits.count {
+                        return Ok(None);
+                    }
+                    bits.acc >>= used;
+                    bits.count -= used;
+                    let at = usize::try_from(index + (code - first)).expect("in range");
+                    return self
+                        .symbol
+                        .get(at)
+                        .copied()
+                        .map(Some)
+                        .ok_or(ZlibError::Block);
+                }
+                index += count;
+                first += count;
+                first <<= 1;
+                code <<= 1;
+            }
+            if bits.count < 15 {
+                Ok(None)
+            } else {
+                Err(ZlibError::Block)
+            }
+        }
+    }
+
+    /// The symbol an entry decodes to, as the walk names it.
+    fn symbol(e: Entry, alphabet: Alphabet) -> u16 {
+        let v = u16::try_from(e.value()).expect("small");
+        match (alphabet, e.kind()) {
+            (Alphabet::LitLen, Kind::Length) => 257 + v,
+            (Alphabet::LitLen, Kind::EndOfBlock) => 256,
+            _ => v,
+        }
+    }
+
+    /// The table of a set, or `None` where its subtables pass `LEN`, which
+    /// only an incomplete set the fixed distance code's rule accepts can
+    /// do. The sets below are drawn incomplete too, so the walk is checked
+    /// against [`Kind::Invalid`] on wider tables than any block reads.
+    fn table<const ROOT: u32, const LEN: usize>(
+        lengths: &[u8],
+        alphabet: Alphabet,
+    ) -> Option<std::boxed::Box<Table<ROOT, LEN>>> {
+        let mut t = std::boxed::Box::new(Table::<ROOT, LEN>::EMPTY);
+        t.fill(lengths, Unused::Any, alphabet).ok().map(|()| t)
+    }
+
+    /// Every root slot holds what the walk finds in the slot's own bits:
+    /// the symbol and its length where a code of at most the root's width
+    /// begins them, a subtable or [`Kind::Invalid`] where none does.
+    fn slots_agree<const ROOT: u32, const LEN: usize, const N: usize>(
+        lengths: &[u8],
+        alphabet: Alphabet,
+    ) -> usize {
+        let Some(t) = table::<ROOT, LEN>(lengths, alphabet) else {
+            assert!(kraft(lengths) < 1 << 15, "a complete set fits: {lengths:?}");
+            return 0;
+        };
+        let walk = Code::<N>::build(lengths, Unused::Any).expect("an accepted set");
+        for (i, &e) in t.e[..1usize << ROOT].iter().enumerate() {
             let mut b = Bits {
                 acc: u64::try_from(i).expect("small"),
-                count: n,
+                count: ROOT,
             };
-            let expect = match h.code.decode(&mut b) {
-                Ok(Some(sym)) => Slot::new(sym, u16::try_from(n - b.count).expect("small")),
-                Ok(None) => Slot::WALK,
-                Err(e) => panic!("{e:?} on {n} held bits"),
-            };
-            assert_eq!(h.fast[i], expect, "slot {i:#b} of {lengths:?}");
+            match walk.decode(&mut b) {
+                Ok(Some(sym)) => {
+                    assert_eq!(symbol(e, alphabet), sym, "slot {i:#b} of {lengths:?}");
+                    assert_eq!(e.len(), ROOT - b.count, "slot {i:#b} of {lengths:?}");
+                }
+                Ok(None) => assert!(
+                    matches!(e.kind(), Kind::Subtable | Kind::Invalid),
+                    "slot {i:#b} of {lengths:?}"
+                ),
+                Err(e) => panic!("{e:?} on {ROOT} held bits"),
+            }
         }
+        1
     }
 
     /// The bit counts a decode can meet: none, fewer than any code, about a
     /// table's width, fewer than fifteen and more, and a full accumulator.
-    const COUNTS: [u32; 12] = [0, 1, 4, 7, 8, 9, 10, 11, 14, 15, 16, 64];
+    const COUNTS: [u32; 12] = [0, 1, 4, 7, 8, 9, 10, 11, 14, 15, 16, 63];
 
-    /// The lookup's verdict and the bits it leaves equal the walk's for
+    /// The table's verdict and the bits it leaves equal the walk's for
     /// every pattern of the next fifteen bits at every count: the symbol,
     /// `Ok(None)` short of bits, and `Err(Block)` on fifteen bits that
     /// spell no code.
-    fn decodes_agree<const N: usize, const S: usize>(lengths: &[u8]) {
-        let h = Huffman::<N, S>::build(lengths, Unused::Any).expect("an accepted set");
+    fn decodes_agree<const ROOT: u32, const LEN: usize, const N: usize>(
+        lengths: &[u8],
+        alphabet: Alphabet,
+    ) -> usize {
+        let Some(t) = table::<ROOT, LEN>(lengths, alphabet) else {
+            assert!(kraft(lengths) < 1 << 15, "a complete set fits: {lengths:?}");
+            return 0;
+        };
+        let walk = Code::<N>::build(lengths, Unused::Any).expect("an accepted set");
         for count in COUNTS {
             let held = count.min(15);
             for p in 0..1u64 << held {
-                let acc = if count == 64 {
-                    p | (p.wrapping_mul(0x9e37_79b9_7f4a_7c15) << 15)
+                let acc = if count == 63 {
+                    p | ((p.wrapping_mul(0x9e37_79b9_7f4a_7c15) << 15) >> 1)
                 } else {
                     p
                 };
                 let (mut a, mut b) = (Bits { acc, count }, Bits { acc, count });
-                let (fast, walk) = (h.decode(&mut a), h.code.decode(&mut b));
-                assert_eq!(fast, walk, "{p:#b} at {count} of {lengths:?}");
+                let mine = t.decode(&mut a).map(|o| o.map(|e| symbol(e, alphabet)));
+                assert_eq!(
+                    mine,
+                    walk.decode(&mut b),
+                    "{p:#b} at {count} of {lengths:?}"
+                );
                 assert_eq!((a.acc, a.count), (b.acc, b.count), "{p:#b} at {count}");
             }
         }
+        1
     }
 
     /// The sets: the fixed codes, a single one-bit distance code and none
@@ -1218,25 +1639,30 @@ mod tests {
 
     #[test]
     fn every_slot_holds_what_the_canonical_walk_finds() {
+        let mut checked = 0;
         each_set(|lit, dist| {
-            slots_agree::<MAX_LIT, LIT_SLOTS>(lit);
-            slots_agree::<MAX_DIST, DIST_SLOTS>(dist);
+            checked += slots_agree::<10, 1567, MAX_LIT>(lit, Alphabet::LitLen);
+            checked += slots_agree::<8, 799, MAX_DIST>(dist, Alphabet::Other);
         });
+        // The control: the drawn sets reach the tables, not only the skip.
+        assert!(checked >= 90, "{checked} sets checked");
     }
 
     #[test]
     fn the_lookup_decodes_as_the_walk_at_every_bit_count() {
+        let mut checked = 0;
         each_set(|lit, dist| {
-            decodes_agree::<MAX_LIT, LIT_SLOTS>(lit);
-            decodes_agree::<MAX_DIST, DIST_SLOTS>(dist);
+            checked += decodes_agree::<10, 1567, MAX_LIT>(lit, Alphabet::LitLen);
+            checked += decodes_agree::<8, 799, MAX_DIST>(dist, Alphabet::Other);
         });
+        assert!(checked >= 90, "{checked} sets checked");
     }
 
     #[test]
     fn the_fixed_tables_are_the_fixed_codes() {
         // 3.2.6's own rows: literal 0 is 00110000, 144 is 110010000, 256
         // is 0000000 and 280 is 11000000, each read from its first bit.
-        let rows: [(u16, u16, u16); 4] = [
+        let rows: [(usize, u16, usize); 4] = [
             (0, 0b0011_0000, 8),
             (144, 0b1_1001_0000, 9),
             (256, 0, 7),
@@ -1247,10 +1673,226 @@ mod tests {
             for k in 0..len {
                 rev |= usize::from((code >> (len - 1 - k)) & 1) << k;
             }
-            assert_eq!(FIXED_LIT.fast[rev], Slot::new(sym, len), "{sym}");
+            assert_eq!(
+                FIXED_LIT.e[rev],
+                entry_for(Alphabet::LitLen, sym, len),
+                "{sym}"
+            );
         }
-        assert_eq!(FIXED_DIST.fast[0b11111], Slot::WALK);
-        assert_eq!(FIXED_DIST.fast[0b10000], Slot::new(1, 5));
+        assert_eq!(FIXED_DIST.e[0b11111].kind(), Kind::Invalid);
+        assert_eq!(FIXED_DIST.e[0b10000], Entry::new(Kind::Symbol, 1, 5));
+        // 286 and 287 have codes, refused once read: 11000110 and 11000111.
+        assert_eq!(FIXED_LIT.e[0b0110_0011].kind(), Kind::Undefined);
+        assert_eq!(FIXED_LIT.e[0b1110_0011].value(), 287);
+    }
+
+    /// The state is the dynamic tables and a few words: a restart writes
+    /// the words alone.
+    #[test]
+    fn the_state_is_its_tables_and_a_few_words() {
+        assert_eq!(core::mem::size_of::<Inflate>(), 4120);
+    }
+
+    /// Complete codes of every alphabet size with codes to fifteen bits,
+    /// drawn and built shapes, fit the product's tables: the subtable
+    /// bounds are met by every code a dynamic block can send.
+    #[test]
+    fn the_subtables_fit_their_bounds_on_the_largest_shapes() {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        let mut deep = 0;
+        for k in 0..240 {
+            let mut lit = [0u8; 286];
+            let mut dist = [0u8; 30];
+            let nlit = 257 + k % 30;
+            let ndist = 2 + k % 29;
+            draw(&mut rng, &mut lit[..nlit], Fill::Complete);
+            draw(&mut rng, &mut dist[..ndist], Fill::Complete);
+            let mut t = std::boxed::Box::new(Lit::EMPTY);
+            t.fill(&lit[..nlit], Unused::OneBitCode, Alphabet::LitLen)
+                .expect("a complete code fits");
+            let mut t = std::boxed::Box::new(Dist::EMPTY);
+            t.fill(&dist[..ndist], Unused::OneBitCode, Alphabet::Other)
+                .expect("a complete code fits");
+            deep += usize::from(lit.iter().any(|&l| l > 10));
+        }
+        // Built shapes: one code of each length from one to fourteen and
+        // the rest of the space in fifteen-bit codes, spread over the most
+        // roots, at every alphabet size.
+        for n in [30usize, 286] {
+            for top in 11..=15u8 {
+                let mut l = std::vec![0u8; n];
+                let mut i = 0;
+                for len in 1..top {
+                    if i + 2 < n && kraft(&l) + (1 << (15 - u32::from(len))) < 1 << 15 {
+                        l[i] = len;
+                        i += 1;
+                    }
+                }
+                while i < n && kraft(&l) < 1 << 15 {
+                    l[i] = 15;
+                    i += 1;
+                }
+                if kraft(&l) != 1 << 15 {
+                    continue;
+                }
+                if n == 30 {
+                    let mut t = std::boxed::Box::new(Dist::EMPTY);
+                    t.fill(&l, Unused::OneBitCode, Alphabet::Other)
+                        .expect("fits");
+                } else {
+                    let mut t = std::boxed::Box::new(Lit::EMPTY);
+                    t.fill(&l, Unused::OneBitCode, Alphabet::LitLen)
+                        .expect("fits");
+                }
+                deep += 1;
+            }
+        }
+        assert!(deep >= 200, "{deep} shapes past the root");
+    }
+
+    /// Bytes deflate finds every kind of match in: runs, short periods of
+    /// one to seven, text, and stretches repeated from far back.
+    fn stream_data(len: usize, seed: u64) -> std::vec::Vec<u8> {
+        let mut rng = Rng(seed | 1);
+        let mut v = std::vec::Vec::with_capacity(len);
+        while v.len() < len {
+            match rng.below(5) {
+                0 => v.push(rng.next().to_le_bytes()[2]),
+                1 => {
+                    let b = rng.next().to_le_bytes()[3];
+                    v.extend(std::iter::repeat_n(b, rng.below(300)));
+                }
+                2 if !v.is_empty() => {
+                    let d = 1 + rng.below(7.min(v.len()));
+                    for _ in 0..rng.below(200) {
+                        v.push(v[v.len() - d]);
+                    }
+                }
+                3 if v.len() > 40 => {
+                    let back = 1 + rng.below(v.len().min(32_768));
+                    let start = v.len() - back;
+                    for i in 0..rng.below(258) {
+                        v.push(v[start + i]);
+                    }
+                }
+                _ => v.extend_from_slice(b"the quick brown fox "),
+            }
+        }
+        v.truncate(len);
+        v
+    }
+
+    /// The icat recording's `o=z` streams, decoded from its untouched bytes
+    /// by baud's own base64, each with the bytes it inflates to.
+    fn icat_streams() -> std::vec::Vec<(std::vec::Vec<u8>, usize)> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tools/tests/recordings/kitty/icat-logo-dark-140.raw");
+        let raw = std::fs::read(path).expect("the recording");
+        let find = |hay: &[u8], n: &[u8]| hay.windows(n.len()).position(|w| w == n);
+        let mut v = std::vec::Vec::new();
+        let mut at = 0;
+        while let Some(s) = find(&raw[at..], b"\x1b_G") {
+            let body = at + s + 3;
+            let end = body + find(&raw[body..], b"\x1b\\").expect("a terminator");
+            at = end + 2;
+            let cmd = &raw[body..end];
+            let Some(semi) = cmd.iter().position(|&b| b == b';') else {
+                continue;
+            };
+            let keys = core::str::from_utf8(&cmd[..semi]).expect("ASCII");
+            if !keys.split(',').any(|kv| kv == "o=z") {
+                continue;
+            }
+            let key = |k: &str| -> usize {
+                keys.split(',')
+                    .find_map(|kv| kv.strip_prefix(k)?.strip_prefix('='))
+                    .map_or(0, |v| v.parse().expect("a number"))
+            };
+            let px = if key("f") == 24 { 3 } else { 4 };
+            let mut z = std::vec![0u8; cmd.len()];
+            let mut b64 = crate::Base64::NEW;
+            let fed = b64.feed(&cmd[semi + 1..], &mut z).expect("base64");
+            z.truncate(fed.wrote);
+            z.extend_from_slice(b64.finish().expect("whole").as_slice());
+            v.push((z, key("s") * key("v") * px));
+        }
+        v
+    }
+
+    /// A stream fed in reads of `read` bytes, through the fast loop or the
+    /// step machine alone: the verdict, the bytes and the excess.
+    fn inflate_by(
+        z: &[u8],
+        n: usize,
+        read: usize,
+        fast: Fast,
+    ) -> (Result<(), ZlibError>, std::vec::Vec<u8>, usize) {
+        let mut inflate = Inflate::NEW;
+        let mut out = std::vec![0u8; n];
+        for chunk in z.chunks(read) {
+            let r = match fast {
+                Fast::On => inflate.feed(chunk, &mut out),
+                Fast::Off => inflate.feed_steps(chunk, &mut out),
+            };
+            if r.is_err() {
+                break;
+            }
+        }
+        (inflate.finish(), out, inflate.excess())
+    }
+
+    /// Whether a feed runs the fast loop.
+    #[derive(Clone, Copy)]
+    enum Fast {
+        On,
+        Off,
+    }
+
+    /// The fast loop and the step machine agree on every verdict, every
+    /// byte and every excess: the icat streams at one read and at 1536,
+    /// every eighth one damaged at every 97th bit and cut at ten points,
+    /// and generated streams at every level, with and without trailing
+    /// bytes. The control: the fast loop decoded the symbols.
+    #[test]
+    fn the_fast_loop_and_the_step_machine_agree_on_every_stream() {
+        let mut cases: std::vec::Vec<(std::vec::Vec<u8>, usize)> = std::vec::Vec::new();
+        let icat = icat_streams();
+        assert_eq!(icat.len(), 320);
+        for (i, (z, n)) in icat.iter().enumerate() {
+            cases.push((z.clone(), *n));
+            if i % 8 == 0 {
+                for bit in (0..z.len() * 8).step_by(97) {
+                    let mut d = z.clone();
+                    d[bit / 8] ^= 1 << (bit % 8);
+                    cases.push((d, *n));
+                }
+                for k in 0..10 {
+                    cases.push((z[..z.len() * k / 10].to_vec(), *n));
+                }
+            }
+        }
+        for level in 0..=10u8 {
+            for (len, seed) in [(0, 1), (1, 2), (300, 3), (5000, 4), (70_000, 5)] {
+                let data = stream_data(len, seed + u64::from(level));
+                let mut z = miniz_oxide::deflate::compress_to_vec_zlib(&data, level);
+                cases.push((z.clone(), len));
+                z.extend_from_slice(b"after");
+                cases.push((z, len));
+            }
+        }
+        let before = FAST_DECODED.with(core::cell::Cell::get);
+        for (z, n) in &cases {
+            for read in [z.len().max(1), 1536] {
+                assert_eq!(
+                    inflate_by(z, *n, read, Fast::On),
+                    inflate_by(z, *n, read, Fast::Off),
+                    "{} bytes at reads of {read}",
+                    z.len()
+                );
+            }
+        }
+        let decoded = FAST_DECODED.with(core::cell::Cell::get) - before;
+        assert!(decoded > 500_000, "the fast loop decoded {decoded} symbols");
     }
     /// Adler-32 as 8.2 defines it, both sums reduced at every byte, from
     /// any pair of sums: the oracle for [`adler_update`].

@@ -1708,3 +1708,64 @@ fn an_undefined_code_is_refused_inside_the_fast_loop() {
     );
     assert_eq!(verdict_mid_stream(&z, n, "dist 30"), Err(ZlibError::Block));
 }
+
+/// A stream fed in one read into an `Inflate` already in some state:
+/// `finish`'s verdict, the buffer, the excess, and `written`.
+fn inflate_from(mut inflate: Inflate, z: &[u8], n: usize) -> (End, usize) {
+    let mut out = vec![0u8; n];
+    let _ = inflate.feed(z, &mut out);
+    let end = End {
+        verdict: inflate.finish(),
+        out,
+        excess: Excess(inflate.excess()),
+    };
+    (end, inflate.written())
+}
+
+/// A restarted `Inflate` is a fresh one: after a dynamic stream, a fixed
+/// stream, a stored stream and a stream refused mid-block, every icat
+/// stream and every corpus stream inflates through it as through
+/// [`Inflate::NEW`], verdict, bytes, excess and `written` alike.
+#[test]
+fn a_restarted_inflate_inflates_as_a_fresh_one() {
+    let data = sample(5000, 600, 9);
+    let shape = |level, strategy| Shape {
+        level: Level(level),
+        strategy,
+        flushes: vec![],
+    };
+    let dynamic = compress(&data, &shape(6, CompressionStrategy::Default));
+    let fixed = compress(&data, &shape(1, CompressionStrategy::Fixed));
+    let stored = compress(&data, &shape(0, CompressionStrategy::Default));
+    assert_eq!(first_block_kind(&dynamic), 2);
+    assert_eq!(first_block_kind(&fixed), 1);
+    assert_eq!(first_block_kind(&stored), 0);
+    let mut refused = dynamic.clone();
+    // A flipped byte mid-block: the block runs past the buffer.
+    refused[dynamic.len() / 2] ^= 0x55;
+    let mut targets: Vec<(Vec<u8>, usize)> = icat_streams()
+        .into_iter()
+        .step_by(4)
+        .map(|(_, z, n)| (z, n))
+        .collect();
+    targets.extend(corpus().into_iter().map(|(_, d, z)| (z, d.len())));
+    for (what, before, verdict) in [
+        ("dynamic", &dynamic, Ok(())),
+        ("fixed", &fixed, Ok(())),
+        ("stored", &stored, Ok(())),
+        ("refused", &refused, Err(ZlibError::Overrun)),
+    ] {
+        let mut used = Inflate::NEW;
+        let mut out = vec![0u8; data.len()];
+        let _ = used.feed(before, &mut out);
+        assert_eq!(used.finish(), verdict, "{what}");
+        used.restart();
+        for (z, n) in &targets {
+            assert_eq!(
+                inflate_from(used, z, *n),
+                inflate_from(Inflate::NEW, z, *n),
+                "after {what}"
+            );
+        }
+    }
+}
