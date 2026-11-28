@@ -107,7 +107,7 @@ These keys go at the top of the file, before any `[section]`.
 
 | key | values | default | what it changes |
 |---|---|---|---|
-| `font_size` | number, points | `13` | The text size. On macOS a point is a pixel at the display's backing scale; on Linux it is 96 dots to the inch times the desktop's text scaling, by `[font] dpi`. |
+| `font_size` | number, points, 6 to 72 | `13` | The text size, from the zoom's smallest to its largest; a size outside that, or not a number, keeps the default with a notice. On macOS a point is a pixel at the display's backing scale; on Linux it is 96 dots to the inch times the desktop's text scaling, by `[font] dpi`. |
 | `padding` | number, points | `8` | The space between the text and the window's edges. `0` removes it. |
 | `theme` | `"auto"`, `"dark"`, `"light"` | `"auto"` | Which colours to use. `"auto"` follows System Settings > Appearance and switches with it; on Linux it follows the desktop's light or dark setting, and uses light where the desktop states no preference. |
 | `colorspace` | `"srgb"`, `"display-p3"` | `"srgb"` | How colours are read. Leave it at `"srgb"` unless you want a theme's colours shown in the wider Display P3 range. |

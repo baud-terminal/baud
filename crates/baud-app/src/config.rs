@@ -1855,11 +1855,16 @@ impl Config {
         };
         for (section, key, value) in fields(text) {
             match (section.as_str(), key.as_str()) {
-                ("", "font_size") => match value.trim().parse::<f32>() {
-                    Ok(v) => self.font_size = v,
-                    Err(_) => said.push(format!(
+                ("", "font_size") => match FontPoints::parse(value.trim()) {
+                    Ok(p) => self.font_size = p.0,
+                    Err(PointsRefused::NotANumber) => said.push(format!(
                         "config: font_size {:?} is not a number; keeping the default",
                         value.trim()
+                    )),
+                    Err(PointsRefused::Outside(v)) => said.push(format!(
+                        "config: font_size {v} is outside {} to {} points; keeping the default",
+                        crate::fonts::SIZE_MIN,
+                        crate::fonts::SIZE_MAX
                     )),
                 },
                 // Recognised only to say it is gone. Dropping it to the
@@ -3284,21 +3289,22 @@ impl SelectionPick {
 /// silently changed is the same defect as a key silently ignored.
 fn unit(value: &str, name: &str, said: &mut Vec<String>) -> f32 {
     let raw = value.trim();
-    let Ok(v) = raw.parse::<f32>() else {
-        let d = fallback(name);
-        said.push(format!(
-            "config: glass {name} {raw:?} is not a number; using {d}"
-        ));
-        return d;
-    };
-    if !(0.0..=1.0).contains(&v) {
-        let c = v.clamp(0.0, 1.0);
-        said.push(format!(
-            "config: glass {name} {v} is outside 0..1; using {c}"
-        ));
-        return c;
+    match Unit::parse(raw) {
+        Unit::Within(v) => v,
+        Unit::Clamped { from, to } => {
+            said.push(format!(
+                "config: glass {name} {from} is outside 0..1; using {to}"
+            ));
+            to
+        }
+        Unit::NotANumber => {
+            let d = fallback(name);
+            said.push(format!(
+                "config: glass {name} {raw:?} is not a number; using {d}"
+            ));
+            d
+        }
     }
-    v
 }
 
 /// **`[window] activity_lights_glow` as written**: a fraction 0 to 1,
@@ -3307,20 +3313,68 @@ fn unit(value: &str, name: &str, said: &mut Vec<String>) -> f32 {
 fn glow(value: &str, said: &mut Vec<String>) -> f32 {
     let raw = value.trim();
     let d = baud_render::DEFAULT_GLOW;
-    let Ok(v) = raw.parse::<f32>() else {
-        said.push(format!(
-            "config: [window] activity_lights_glow {raw:?} is not a number; using {d}"
-        ));
-        return d;
-    };
-    if !(0.0..=1.0).contains(&v) {
-        let c = v.clamp(0.0, 1.0);
-        said.push(format!(
-            "config: [window] activity_lights_glow {v} is outside 0..1; using {c}"
-        ));
-        return c;
+    match Unit::parse(raw) {
+        Unit::Within(v) => v,
+        Unit::Clamped { from, to } => {
+            said.push(format!(
+                "config: [window] activity_lights_glow {from} is outside 0..1; using {to}"
+            ));
+            to
+        }
+        Unit::NotANumber => {
+            said.push(format!(
+                "config: [window] activity_lights_glow {raw:?} is not a number; using {d}"
+            ));
+            d
+        }
     }
-    v
+}
+
+/// **A fraction as a config writes it**: within 0..=1, clamped into it, or
+/// not a number. `nan` parses as an `f32` and is not a number here: it is
+/// in no range and clamps to itself, so it would pass both tests.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Unit {
+    Within(f32),
+    Clamped { from: f32, to: f32 },
+    NotANumber,
+}
+
+impl Unit {
+    fn parse(raw: &str) -> Unit {
+        match raw.parse::<f32>() {
+            Ok(v) if (0.0..=1.0).contains(&v) => Unit::Within(v),
+            Ok(v) if !v.is_nan() => Unit::Clamped {
+                from: v,
+                to: v.clamp(0.0, 1.0),
+            },
+            _ => Unit::NotANumber,
+        }
+    }
+}
+
+/// **A font size, in points, that baud draws**: a finite number from the
+/// zoom's smallest to its largest (`fonts::SIZE_MIN` to `fonts::SIZE_MAX`),
+/// so the size a config names is one the zoom could reach.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FontPoints(f32);
+
+/// Why a written font size was refused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PointsRefused {
+    NotANumber,
+    Outside(f32),
+}
+
+impl FontPoints {
+    fn parse(raw: &str) -> Result<FontPoints, PointsRefused> {
+        use crate::fonts::{SIZE_MAX, SIZE_MIN};
+        match raw.parse::<f32>() {
+            Ok(v) if (SIZE_MIN..=SIZE_MAX).contains(&v) => Ok(FontPoints(v)),
+            Ok(v) if !v.is_nan() => Err(PointsRefused::Outside(v)),
+            _ => Err(PointsRefused::NotANumber),
+        }
+    }
 }
 
 /// Said when a `[images]` size does not parse: the knob keeps its default,
@@ -4022,6 +4076,72 @@ mod named {
         let said = c.apply(text);
         assert!(said.is_empty(), "{said:?}");
         c
+    }
+
+    /// **A font size baud can't draw keeps the default, with a notice**:
+    /// 0, -1, nan, inf and 10000 each leave 13 points and say so, and 6 and
+    /// 72, the zoom's ends, are taken. A size that keeps the default always
+    /// draws: 13 points at a point's most pixels is a `PxSize`.
+    #[test]
+    fn a_font_size_baud_cannot_draw_keeps_the_default_with_a_notice() {
+        let default = Config::defaults().font_size;
+        for bad in ["0", "-1", "nan", "inf", "-inf", "10000"] {
+            let mut c = Config::defaults();
+            let said = c.apply(&format!("font_size = {bad}\n"));
+            assert_eq!(c.font_size, default, "font_size = {bad}");
+            assert!(
+                said.len() == 1 && said[0].contains("font_size"),
+                "font_size = {bad}: {said:?}"
+            );
+        }
+        for (good, points) in [("6", 6.0), ("72", 72.0), ("13.5", 13.5)] {
+            assert_eq!(read(&format!("font_size = {good}\n")).font_size, points);
+        }
+        // The launch's size: the largest size taken, at the most pixels a
+        // point has before the desktop answers (`[font] dpi = 500`), is one
+        // the renderer draws.
+        let most = crate::fonts::SIZE_MAX * 500.0 / 72.0;
+        assert!(baud_render::PxSize::of(most).is_some(), "{most} px");
+    }
+
+    /// **A fraction that is not a number keeps its default, with a
+    /// notice**: nan in each `[glass]` fraction and in
+    /// `activity_lights_glow` leaves the default and says so: nan is in no
+    /// range and clamps to itself, so neither test alone refuses it.
+    #[test]
+    fn a_fraction_that_is_not_a_number_keeps_its_default() {
+        let glass = Glass::defaults();
+        for (key, default) in [
+            ("dim_dark", glass.dim_dark),
+            ("dim_light", glass.dim_light),
+            ("tint_dark", glass.tint_dark),
+            ("tint_light", glass.tint_light),
+            ("hue", glass.hue),
+            ("saturation", glass.saturation),
+        ] {
+            let mut c = Config::defaults();
+            let said = c.apply(&format!("[glass]\n{key} = nan\n"));
+            let got = match key {
+                "dim_dark" => c.glass.dim_dark,
+                "dim_light" => c.glass.dim_light,
+                "tint_dark" => c.glass.tint_dark,
+                "tint_light" => c.glass.tint_light,
+                "hue" => c.glass.hue,
+                _ => c.glass.saturation,
+            };
+            assert_eq!(got.to_bits(), default.to_bits(), "{key} = nan");
+            assert!(said.len() == 1 && said[0].contains(key), "{key}: {said:?}");
+        }
+        let mut c = Config::defaults();
+        let said = c.apply("[window]\nactivity_lights_glow = nan\n");
+        assert_eq!(
+            c.activity_lights_glow.to_bits(),
+            baud_render::DEFAULT_GLOW.to_bits()
+        );
+        assert!(
+            said.len() == 1 && said[0].contains("activity_lights_glow"),
+            "{said:?}"
+        );
     }
 
     /// The faces of the four static JetBrains Mono files baud carries, as a
