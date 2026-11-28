@@ -10,6 +10,7 @@
 //! one-read feed against the oracle, so a bug both feeds share is caught by
 //! the second comparison and a carry lost at a boundary by the first.
 
+use baud_domain::Base64;
 use baud_domain::png::{Png, PngError};
 use baud_domain::zlib::{Inflate, Inflated, ZlibError};
 use baud_domain::{DecodeBudget, ImageAlpha, Pixel};
@@ -1128,4 +1129,582 @@ fn a_stepped_decode_is_the_one_shot_decode_at_every_step_size() {
             }
         }
     }
+}
+
+/// The bytes of a recording under `tests/recordings`.
+fn recording(name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/tests/recordings")
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Where `needle` first starts in `hay`.
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// Each kitty graphics command of a recording that carries a payload: its
+/// keys, and the payload decoded by baud's own [`Base64`] -- the terminal's
+/// reading of the recording's untouched bytes.
+fn kitty_payloads(name: &str) -> Vec<(String, Vec<u8>)> {
+    let raw = recording(name);
+    let mut v = Vec::new();
+    let mut at = 0;
+    while let Some(start) = find(&raw[at..], b"\x1b_G") {
+        let body = at + start + 3;
+        let end = body + find(&raw[body..], b"\x1b\\").expect("a string terminator");
+        at = end + 2;
+        let cmd = &raw[body..end];
+        let Some(semi) = cmd.iter().position(|&b| b == b';') else {
+            continue;
+        };
+        let keys = String::from_utf8(cmd[..semi].to_vec()).expect("ASCII keys");
+        let text = &cmd[semi + 1..];
+        let mut out = vec![0u8; text.len()];
+        let mut b64 = Base64::NEW;
+        let fed = b64.feed(text, &mut out).expect("base64");
+        assert_eq!(fed.read, text.len(), "{keys}");
+        out.truncate(fed.wrote);
+        out.extend_from_slice(b64.finish().expect("a whole payload").as_slice());
+        v.push((keys, out));
+    }
+    v
+}
+
+/// A key's value in a command's keys.
+fn key(keys: &str, k: &str) -> Option<usize> {
+    keys.split(',')
+        .find_map(|kv| kv.strip_prefix(k)?.strip_prefix('='))
+        .map(|v| v.parse().expect("a number"))
+}
+
+/// The `o=z` transmissions of icat's logo, each its own zlib stream, and
+/// the bytes each inflates to: `s` by `v` pixels of `f` (3 bytes at 24, 4
+/// at 32, the default).
+fn icat_streams() -> Vec<(String, Vec<u8>, usize)> {
+    kitty_payloads("kitty/icat-logo-dark-140.raw")
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (keys, _))| keys.split(',').any(|kv| kv == "o=z"))
+        .map(|(i, (keys, z))| {
+            let px = if key(&keys, "f") == Some(24) { 3 } else { 4 };
+            let n = key(&keys, "s").expect("s") * key(&keys, "v").expect("v") * px;
+            (format!("icat#{i}"), z, n)
+        })
+        .collect()
+}
+
+/// grad's PNG (`f=100`): its `IDAT` stream and the scanline bytes it
+/// inflates to.
+fn grad_stream() -> (Vec<u8>, usize) {
+    let payloads = kitty_payloads("kitty/grad-80x24-placeholder.raw");
+    let (_, png) = payloads
+        .iter()
+        .find(|(keys, _)| key(keys, "f") == Some(100))
+        .expect("a PNG");
+    let n = Png::parse(png).expect("a PNG").raw_len().expect("a length");
+    (idat_stream(png), n)
+}
+
+/// The read sizes the recordings are fed in: around a byte, around eight,
+/// around sixteen, and 1536, the graphics path's own read.
+const RECORDED_READS: [usize; 11] = [1, 2, 3, 7, 8, 9, 15, 16, 17, 64, 1536];
+
+/// Every icat stream at every read size in [`RECORDED_READS`] against one
+/// read and the oracle, and every single cut on every eighth stream, the
+/// root first. The positive control counts the transmissions and the bytes
+/// they inflate to.
+#[test]
+fn the_icat_streams_cut_anywhere_inflate_as_one_read_and_the_oracle() {
+    let streams = icat_streams();
+    assert_eq!(streams.len(), 320);
+    assert_eq!(streams.iter().map(|s| s.2).sum::<usize>(), 2_500_776);
+    for (i, (what, z, n)) in streams.iter().enumerate() {
+        let whole = one_read(z, *n);
+        assert_eq!(whole.verdict, Ok(()), "{what}");
+        let theirs = miniz_oxide::inflate::decompress_to_vec_zlib(z).expect("the oracle");
+        assert_eq!(whole.out, theirs, "{what}");
+        for size in RECORDED_READS {
+            assert_eq!(reads_of(z, *n, size), whole, "{what}: reads of {size}");
+        }
+        if i % 8 == 0 {
+            for k in 0..=z.len() {
+                assert_eq!(feed_cut(z, *n, &[k]), whole, "{what}: split at {k}");
+            }
+        }
+    }
+}
+
+/// grad's `IDAT` stream at every single cut and every recorded read size.
+#[test]
+fn the_grad_stream_cut_anywhere_inflates_as_one_read_and_the_oracle() {
+    let (z, n) = grad_stream();
+    let whole = one_read(&z, n);
+    assert_eq!(whole.verdict, Ok(()));
+    let theirs = miniz_oxide::inflate::decompress_to_vec_zlib(&z).expect("the oracle");
+    assert_eq!(whole.out, theirs);
+    for size in RECORDED_READS {
+        assert_eq!(reads_of(&z, n, size), whole, "reads of {size}");
+    }
+    for k in 0..=z.len() {
+        assert_eq!(feed_cut(&z, n, &[k]), whole, "split at {k}");
+    }
+}
+
+/// FNV-1a, 64 bits.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// One case's verdict and its output's FNV, after one read and after reads
+/// of a byte.
+fn verdict_of(z: &[u8], n: usize) -> (String, u64, u64) {
+    let (one, bytes) = (one_read(z, n), reads_of(z, n, 1));
+    let v = match one.verdict {
+        Ok(()) => "Ok".to_string(),
+        Err(e) => format!("{e:?}"),
+    };
+    (v, fnv(&one.out), fnv(&bytes.out))
+}
+
+/// The streams the verdicts are recorded for, and whether each is damaged
+/// too: every icat stream, damaged on every eighth; grad; every repo PNG's
+/// stream, damaged up to 2 KiB; the generated corpus, damaged.
+fn verdict_sources() -> Vec<(String, Vec<u8>, usize, bool)> {
+    let mut v: Vec<(String, Vec<u8>, usize, bool)> = icat_streams()
+        .into_iter()
+        .enumerate()
+        .map(|(i, (what, z, n))| (what, z, n, i % 8 == 0))
+        .collect();
+    let (z, n) = grad_stream();
+    v.push(("grad".into(), z, n, true));
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for p in repo_pngs() {
+        let bytes = std::fs::read(&p).expect("readable");
+        let Some(n) = Png::parse(&bytes).ok().and_then(|png| png.raw_len()) else {
+            continue;
+        };
+        let z = idat_stream(&bytes);
+        let what = p.strip_prefix(&root).unwrap_or(&p).display().to_string();
+        let damaged = z.len() <= 2048;
+        v.push((what, z, n, damaged));
+    }
+    for (what, data, z) in corpus() {
+        v.push((what, z, data.len(), true));
+    }
+    v
+}
+
+/// One line per stream: its verdict and FNVs whole, how many damaged
+/// variants it has -- every 97th bit flipped, one at a time, and the stream
+/// cut at ten points -- and one FNV over every variant's verdict and FNVs.
+fn verdict_lines() -> Vec<String> {
+    verdict_sources()
+        .into_iter()
+        .map(|(what, z, n, damaged)| {
+            let (v, one, bytes) = verdict_of(&z, n);
+            let mut variants: Vec<Vec<u8>> = Vec::new();
+            if damaged {
+                for bit in (0..z.len() * 8).step_by(97) {
+                    let mut d = z.clone();
+                    d[bit / 8] ^= 1 << (bit % 8);
+                    variants.push(d);
+                }
+                for k in 0..10 {
+                    variants.push(z[..z.len() * k / 10].to_vec());
+                }
+            }
+            let mut digest = Vec::new();
+            for d in &variants {
+                let (dv, d1, db) = verdict_of(d, n);
+                digest.extend_from_slice(dv.as_bytes());
+                digest.extend_from_slice(&d1.to_le_bytes());
+                digest.extend_from_slice(&db.to_le_bytes());
+            }
+            format!(
+                "{what}\t{v}\t{one:016x}\t{bytes:016x}\t{}\t{:016x}",
+                variants.len(),
+                fnv(&digest)
+            )
+        })
+        .collect()
+}
+
+fn verdicts_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/zlib/verdicts.tsv")
+}
+
+/// Writes `tests/zlib/verdicts.tsv` from the decoder this tree holds, its
+/// first line naming the commit it was written from: `VERDICTS_BASE=<sha>
+/// cargo test -p baud-domain --test zlib write_the_verdicts -- --ignored`.
+#[test]
+#[ignore = "writes the golden verdicts; run only to regenerate them, with a reason"]
+fn write_the_verdicts_of_the_current_decoder() {
+    let base = std::env::var("VERDICTS_BASE").expect("VERDICTS_BASE, the commit written from");
+    let mut text = format!("# base {base}\n");
+    for line in verdict_lines() {
+        text.push_str(&line);
+        text.push('\n');
+    }
+    std::fs::write(verdicts_path(), text).expect("written");
+}
+
+/// Every stream and every damaged variant of it gets the verdict and the
+/// output the decoder of the recorded base gave it, after one read and
+/// after reads of a byte.
+#[test]
+fn every_stream_and_every_damage_keeps_its_verdict_and_bytes() {
+    let text = std::fs::read_to_string(verdicts_path()).expect("the golden verdicts");
+    let mut lines = text.lines();
+    let head = lines.next().expect("a header");
+    assert!(head.starts_with("# base "), "{head}");
+    let want: Vec<&str> = lines.collect();
+    let have = verdict_lines();
+    // The positive control: the sources are all there, and thousands of
+    // damaged variants with them.
+    assert!(have.len() >= 320 + 1 + 144 + 18, "{} streams", have.len());
+    let variants: usize = have
+        .iter()
+        .map(|l| {
+            l.split('\t')
+                .nth(4)
+                .and_then(|c| c.parse::<usize>().ok())
+                .expect("a count")
+        })
+        .sum();
+    assert!(variants >= 4000, "{variants} damaged variants");
+    assert_eq!(have.len(), want.len(), "stream count");
+    for (h, w) in have.iter().zip(&want) {
+        assert_eq!(h, w);
+    }
+}
+
+/// A deflate stream written a field at a time, packed as 3.1.1 packs it.
+struct Writer(Vec<bool>);
+
+impl Writer {
+    /// A data element, as [`element`] spells it.
+    fn put(&mut self, field: impl Iterator<Item = bool>) -> &mut Self {
+        self.0.extend(field);
+        self
+    }
+
+    /// A Huffman code, most significant bit first.
+    fn code(&mut self, c: &[bool]) -> &mut Self {
+        self.0.extend(c);
+        self
+    }
+
+    /// The bits to the next byte boundary, zero.
+    fn align(&mut self) -> &mut Self {
+        while !self.0.len().is_multiple_of(8) {
+            self.0.push(false);
+        }
+        self
+    }
+
+    /// The zlib stream: header, the bits, and `data`'s Adler-32.
+    fn zlib(&self, data: &[u8]) -> Vec<u8> {
+        let mut z = vec![0x78, 0x01];
+        z.extend(self.0.chunks(8).map(|byte| {
+            byte.iter()
+                .rev()
+                .fold(0u8, |b, &bit| (b << 1) | u8::from(bit))
+        }));
+        z.extend(adler32(data).to_be_bytes());
+        z
+    }
+}
+
+/// The fixed literal/length codes (3.2.6), by symbol.
+fn fixed_lit() -> Vec<Vec<bool>> {
+    let mut lengths = [8u8; 288];
+    lengths[144..256].fill(9);
+    lengths[256..280].fill(7);
+    canonical(&lengths)
+}
+
+/// The fixed distance codes, 30 and 31 among them, which "will never
+/// actually occur".
+fn fixed_dist() -> Vec<Vec<bool>> {
+    canonical(&[5u8; 32])
+}
+
+/// BFINAL: whether a block is the stream's last.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bfinal {
+    No,
+    Yes,
+}
+
+/// A fixed block of `data` as literals, then end-of-block.
+fn literal_block(w: &mut Writer, data: &[u8], last: Bfinal) {
+    let lit = fixed_lit();
+    w.put(element(usize::from(last == Bfinal::Yes), 1))
+        .put(element(1, 2));
+    for &b in data {
+        w.code(&lit[usize::from(b)]);
+    }
+    w.code(&lit[256]);
+}
+
+/// Text on both sides of a fault: 400 bytes of fixed literals each, which
+/// puts the fault more than 64 input bytes and 300 output bytes from either
+/// end, so one read meets it with room to spare and reads of a byte meet it
+/// at the end of a read.
+fn margin(seed: u64) -> Vec<u8> {
+    sample(400, 300, seed)
+}
+
+/// A stream with `block` written between two margins of literals, and the
+/// bytes it inflates to if `block` inflates to `inner`: what a decoder that
+/// accepted the fault would end with.
+fn mid_stream(block: impl Fn(&mut Writer), inner: &[u8]) -> (Vec<u8>, usize) {
+    let (before, after) = (margin(11), margin(12));
+    let mut w = Writer(Vec::new());
+    literal_block(&mut w, &before, Bfinal::No);
+    block(&mut w);
+    literal_block(&mut w, &after, Bfinal::Yes);
+    let data: Vec<u8> = [&before[..], inner, &after[..]].concat();
+    (w.zlib(&data), data.len())
+}
+
+/// The verdict on a stream with a fault mid-stream, the same at every split
+/// and read size, output included.
+fn verdict_mid_stream(z: &[u8], n: usize, what: &str) -> Result<(), ZlibError> {
+    every_split_and_size(z, n, what).verdict
+}
+
+/// A dynamic block's header (BFINAL 0): HLIT, HDIST, and a code length code
+/// of all 19 symbols -- lengths 0-15 of five bits, 16 of two, 17 and 18 of
+/// three -- then `lengths`, the code length symbols with their extra bits.
+fn dynamic_header(w: &mut Writer, nlit: usize, ndist: usize, lengths: &[(usize, usize)]) {
+    let mut clen = [5u8; 19];
+    clen[16] = 2;
+    clen[17] = 3;
+    clen[18] = 3;
+    w.put(element(0b100, 3))
+        .put(element(nlit - 257, 5))
+        .put(element(ndist - 1, 5))
+        .put(element(19 - 4, 4));
+    for s in CLEN_ORDER {
+        w.put(element(usize::from(clen[s]), 3));
+    }
+    let codes = canonical(&clen);
+    for &(sym, extra) in lengths {
+        w.code(&codes[sym]);
+        match sym {
+            16 => w.put(element(extra, 2)),
+            17 => w.put(element(extra, 3)),
+            18 => w.put(element(extra, 7)),
+            _ => w,
+        };
+    }
+}
+
+/// 3.2.7: code length 16 copies "the previous code length", so it cannot
+/// come first, and a repeat cannot run past HLIT + HDIST lengths. Both are
+/// refused mid-stream as a damaged block is.
+#[test]
+fn a_bad_code_length_repeat_is_refused_mid_stream() {
+    // Literals 0-255 of nine bits and end-of-block of one, a complete
+    // code; then the single distance length as a 17 that repeats a zero
+    // three times, two past the end.
+    let mut lit = vec![9u8; 256];
+    lit.push(1);
+    let body = |w: &mut Writer| {
+        let codes = canonical(&lit);
+        for &b in b"mid" {
+            w.code(&codes[usize::from(b)]);
+        }
+        w.code(&codes[256]);
+    };
+    let past: Vec<(usize, usize)> = lit
+        .iter()
+        .map(|&l| (usize::from(l), 0))
+        .chain([(17, 0)])
+        .collect();
+    let (z, n) = mid_stream(
+        |w| {
+            dynamic_header(w, 257, 1, &past);
+            body(w);
+        },
+        b"mid",
+    );
+    assert_eq!(verdict_mid_stream(&z, n, "run past"), Err(ZlibError::Block));
+    let first: Vec<(usize, usize)> = [(16, 0)].into_iter().chain(past).collect();
+    let (z, n) = mid_stream(
+        |w| {
+            dynamic_header(w, 257, 1, &first);
+            body(w);
+        },
+        b"mid",
+    );
+    assert_eq!(verdict_mid_stream(&z, n, "16 first"), Err(ZlibError::Block));
+}
+
+/// A dynamic block of `lit` and `dist` lengths, each sent as its own code
+/// length symbol, then `body`.
+fn dynamic_block(w: &mut Writer, lit: &[u8], dist: &[u8], body: &[Sym]) {
+    let lengths: Vec<(usize, usize)> = lit
+        .iter()
+        .chain(dist)
+        .map(|&l| (usize::from(l), 0))
+        .collect();
+    dynamic_header(w, lit.len(), dist.len(), &lengths);
+    let (lc, dc) = (canonical(lit), canonical(dist));
+    for s in body {
+        w.code(match *s {
+            Sym::Lit(s) => &lc[s],
+            Sym::Dist(s) => &dc[s],
+        });
+    }
+}
+
+/// Three codes of one bit, mid-stream: refused as a damaged block is.
+#[test]
+fn an_over_subscribed_tree_is_refused_mid_stream() {
+    let lit = code_lengths(257, &[(65, 1), (66, 1), (256, 1)]);
+    let (z, n) = mid_stream(
+        |w| dynamic_block(w, &lit, &[0], &[Sym::Lit(66), Sym::Lit(256)]),
+        b"B",
+    );
+    assert_eq!(
+        verdict_mid_stream(&z, n, "over-subscribed"),
+        Err(ZlibError::Block)
+    );
+}
+
+/// A literal/length, distance or code length code of more than one code
+/// that leaves a code unused, mid-stream: refused as a damaged block is.
+#[test]
+fn an_incomplete_tree_is_refused_mid_stream() {
+    let lit = code_lengths(257, &[(65, 2), (66, 2), (256, 2)]);
+    let (z, n) = mid_stream(
+        |w| dynamic_block(w, &lit, &[0], &[Sym::Lit(65), Sym::Lit(66), Sym::Lit(256)]),
+        b"AB",
+    );
+    assert_eq!(
+        verdict_mid_stream(&z, n, "literal/length"),
+        Err(ZlibError::Block)
+    );
+    let lit = code_lengths(258, &[(65, 1), (256, 2), (257, 2)]);
+    let (z, n) = mid_stream(
+        |w| {
+            dynamic_block(
+                w,
+                &lit,
+                &[2, 2],
+                &[Sym::Lit(65), Sym::Lit(257), Sym::Dist(0), Sym::Lit(256)],
+            )
+        },
+        b"AAAA",
+    );
+    assert_eq!(verdict_mid_stream(&z, n, "distance"), Err(ZlibError::Block));
+    // The code length code: three codes of two bits.
+    let (z, n) = mid_stream(
+        |w| {
+            w.put(element(0b100, 3))
+                .put(element(0, 5))
+                .put(element(0, 5))
+                .put(element(19 - 4, 4));
+            let three = code_lengths(19, &[(0, 2), (1, 2), (2, 2)]);
+            for s in CLEN_ORDER {
+                w.put(element(usize::from(three[s]), 3));
+            }
+            let codes = canonical(&three);
+            for l in code_lengths(258, &[(65, 1), (256, 1)]) {
+                w.code(&codes[usize::from(l)]);
+            }
+        },
+        b"",
+    );
+    assert_eq!(
+        verdict_mid_stream(&z, n, "code length"),
+        Err(ZlibError::Block)
+    );
+}
+
+/// A back-reference 513 bytes back with 400 written: refused as a
+/// distance past the first byte, where one read meets it inside the
+/// stream's margins.
+#[test]
+fn a_distance_too_far_back_is_refused_inside_the_fast_loop() {
+    let (z, n) = mid_stream(
+        |w| {
+            let (lit, dist) = (fixed_lit(), fixed_dist());
+            w.put(element(0, 1)).put(element(1, 2));
+            // Length 3, distance code 18: 513 and eight extra bits of zero.
+            w.code(&lit[257]).code(&dist[18]).put(element(0, 8));
+            w.code(&lit[256]);
+        },
+        b"xyz",
+    );
+    assert_eq!(
+        verdict_mid_stream(&z, n, "too far"),
+        Err(ZlibError::Distance)
+    );
+}
+
+/// 3.2.4: NLEN "is the one's complement of LEN". A stored block whose
+/// lengths disagree, mid-stream, is refused as a damaged block is.
+#[test]
+fn a_stored_length_and_its_complement_must_agree_mid_stream() {
+    let (z, n) = mid_stream(
+        |w| {
+            w.put(element(0, 1)).put(element(0, 2)).align();
+            w.put(element(5, 16))
+                .put(element((!5 & 0xffff) ^ 0x100, 16));
+            for &b in b"hello" {
+                w.put(element(usize::from(b), 8));
+            }
+        },
+        b"hello",
+    );
+    assert_eq!(verdict_mid_stream(&z, n, "nlen"), Err(ZlibError::Block));
+}
+
+/// A stream cut inside a block's codes, far from either end of what it
+/// wrote: truncated, never accepted, wherever the reads fall.
+#[test]
+fn a_stream_truncated_inside_the_fast_loop_is_truncated() {
+    let (z, n) = mid_stream(|w| literal_block(w, b"abc", Bfinal::No), b"abc");
+    let whole = one_read(&z, n);
+    assert_eq!(whole.verdict, Ok(()));
+    for cut in [z.len() / 3, z.len() / 2, z.len() - 70] {
+        assert_eq!(
+            verdict_mid_stream(&z[..cut], n, "truncated"),
+            Err(ZlibError::Truncated),
+            "cut at {cut}"
+        );
+    }
+}
+
+/// Literal/length codes 286 and 287 and distance codes 30 and 31 "will
+/// never actually occur" (3.2.6): a fixed block that sends one is refused
+/// as a damaged block is.
+#[test]
+fn an_undefined_code_is_refused_inside_the_fast_loop() {
+    let (z, n) = mid_stream(
+        |w| {
+            let lit = fixed_lit();
+            w.put(element(0, 1)).put(element(1, 2));
+            w.code(&lit[286]).code(&lit[256]);
+        },
+        b"",
+    );
+    assert_eq!(verdict_mid_stream(&z, n, "lit 286"), Err(ZlibError::Block));
+    let (z, n) = mid_stream(
+        |w| {
+            let (lit, dist) = (fixed_lit(), fixed_dist());
+            w.put(element(0, 1)).put(element(1, 2));
+            w.code(&lit[65]).code(&lit[257]).code(&dist[30]);
+            w.put(element(0, 13)).code(&lit[256]);
+        },
+        b"AAAA",
+    );
+    assert_eq!(verdict_mid_stream(&z, n, "dist 30"), Err(ZlibError::Block));
 }

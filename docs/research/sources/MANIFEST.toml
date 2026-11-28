@@ -8061,7 +8061,7 @@ bytes  = 36944
 status = "retrieved"
 group  = "J"
 # Block types (3.2.3), the fixed codes (3.2.6), dynamic tables (3.2.7) and the
-# canonical-Huffman construction (3.2.2) the inflater in png.rs implements.
+# canonical-Huffman construction (3.2.2) the inflater in zlib.rs implements.
 
 [sources.rfc4648-base64]
 key    = "rfc4648-base64"
