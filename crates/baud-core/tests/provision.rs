@@ -207,6 +207,27 @@ fn a_screen_past_one_table_is_banded_whole() {
     assert_eq!(Provision::fit(&ws!(0, 0)).geometry(), ws!(1, 1).geometry());
 }
 
+/// **A banded terminal grows to every row its storage holds**: on
+/// 768x180 in bands, a terminal 764 wide grown from 24 rows to 180 has 180,
+/// where one table at that width holds 84. The control: on one table of
+/// 400x150, a terminal grown past its storage stops at the storage's rows.
+#[test]
+fn a_banded_terminal_grows_to_its_storages_rows() {
+    let mut owned = Owned::new(Provision::fit(&ws!(768, 180)));
+    let mut t = Term::new(owned.storage(), &ws!(764, 24));
+    let _ = t.resize(&ws!(764, 180));
+    assert_eq!(t.geometry().1.index(), 180);
+    assert!(
+        Provision::rows_for(cols!(764)).index() < 180,
+        "the control: one table can't hold it"
+    );
+
+    let mut single = Owned::new(&ws!(400, 150));
+    let mut t = Term::new(single.storage(), &ws!(400, 24));
+    let _ = t.resize(&ws!(400, 200));
+    assert_eq!(t.geometry().1.index(), 150);
+}
+
 /// **A banded shape is refused when not one of its rows fits a band**, at
 /// the widest pitch any cache line gives its columns: with bands of 2,048
 /// slots a 2048-wide row can't fit and an 80-wide one can. At
