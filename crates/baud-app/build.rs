@@ -39,8 +39,8 @@ mod build_id;
 #[path = "src/config_example.rs"]
 mod config_example;
 
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::SystemTime;
 
 /// The build's identifier and its commit's time, and what Cargo should
@@ -57,42 +57,27 @@ fn identifier() -> (String, Option<SystemTime>) {
     }
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it");
     let crate_dir = std::fs::canonicalize(&manifest).expect("the package's folder");
-    // The repository git's own variables name, or the one found at the
-    // crate's folder; each git call below is given all three explicitly,
-    // so a variable a hook exported reaches none of them.
-    let found = Command::new("git")
-        .arg("-C")
-        .arg(&crate_dir)
-        .args(["rev-parse", "--absolute-git-dir", "--show-toplevel"])
-        .args(["--git-path", "index"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        });
+    // The repository found at the crate's folder; each git call below is
+    // given all three variables explicitly, so a variable a hook exported
+    // reaches none of them. A tree with no `.git` of its own is told its
+    // commit by `BAUD_GIT_REV`, above.
+    let found = read(
+        &crate_dir,
+        None,
+        &[
+            "rev-parse",
+            "--absolute-git-dir",
+            "--show-toplevel",
+            "--git-path",
+            "index",
+        ],
+    )
+    .map(|o| o.lines().map(str::to_owned).collect::<Vec<_>>());
     let repo = match found.as_deref() {
-        Some([dir, tree, index]) => Some((dir.clone(), tree.clone(), crate_dir.join(index))),
+        Some([dir, tree, index]) => Some((dir.into(), tree.into(), crate_dir.join(index))),
         _ => None,
     };
-    let git = |args: &[&str]| {
-        let (dir, tree, index) = repo.as_ref()?;
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(&crate_dir)
-            .args(args)
-            .env("GIT_DIR", dir)
-            .env("GIT_WORK_TREE", tree)
-            .env("GIT_INDEX_FILE", index)
-            .output()
-            .ok()?;
-        out.status
-            .success()
-            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-    };
+    let git = |args: &[&str]| read(&crate_dir, Some(repo.as_ref()?), args);
     match build_id::read(Path::new(&crate_dir), &git) {
         Some(read) => {
             // Canonical, as git's paths are: `CARGO_TARGET_DIR` is taken as
@@ -112,6 +97,41 @@ fn identifier() -> (String, Option<SystemTime>) {
         }
         None => (build_id::UNKNOWN.to_owned(), None),
     }
+}
+
+/// The git commands a build runs on the project's repository: all read it.
+const READS: [&str; 8] = [
+    "ls-files",
+    "diff",
+    "log",
+    "rev-parse",
+    "show",
+    "cat-file",
+    "ls-tree",
+    "symbolic-ref",
+];
+
+/// What `git args` printed in `dir`, trimmed, with the inherited variables
+/// taken out and `vars` (git folder, work tree, index) put in; `None` when
+/// it failed or `args` is not one of [`READS`], which never runs.
+fn read(dir: &Path, vars: Option<&(PathBuf, PathBuf, PathBuf)>, args: &[&str]) -> Option<String> {
+    if !args.first().is_some_and(|s| READS.contains(s)) {
+        return None;
+    }
+    let mut c = Command::new("git");
+    c.current_dir(dir).args(args).stdin(Stdio::null());
+    for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        c.env_remove(v);
+    }
+    if let Some((git_dir, tree, index)) = vars {
+        c.env("GIT_DIR", git_dir)
+            .env("GIT_WORK_TREE", tree)
+            .env("GIT_INDEX_FILE", index);
+    }
+    let out = c.output().ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
 /// The example config, read as the file baud writes, or the build stops.

@@ -77,14 +77,12 @@ impl Repo {
     }
 
     fn git(&self, args: &[&str]) -> String {
-        let mut c = Command::new("git");
+        let mut c = Fixture::at(&self.0.0).git();
         c.args(["-c", "user.name=x", "-c", "user.email=x@example.org"])
             .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
             .args(args)
-            .current_dir(&self.0.0)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1");
-        Fixture::at(&self.0.0).env(&mut c);
         let out = c.output().expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");
         String::from_utf8_lossy(&out.stdout).trim().to_string()

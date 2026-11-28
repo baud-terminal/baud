@@ -952,13 +952,7 @@ fn archive_args() -> Vec<&'static str> {
 
 /// **A file of the take's commit**, `git show HEAD:path`.
 fn at_head(root: &Path, path: &str) -> Result<Vec<u8>, String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["show", &format!("HEAD:{path}")])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("git: {e}"))?;
+    let out = crate::git::Git::project(root).run(&["show", &format!("HEAD:{path}")])?;
     match out.status.success() {
         true => Ok(out.stdout),
         false => Err(format!("git show HEAD:{path} failed")),
@@ -970,13 +964,7 @@ fn at_head(root: &Path, path: &str) -> Result<Vec<u8>, String> {
 /// files the archive held, by their paths, folders left out.
 fn copy_repo(root: &Path, dest: &Path) -> Result<Vec<String>, String> {
     fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
-    let tar = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(archive_args())
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("git archive: {e}"))?;
+    let tar = crate::git::Git::project(root).run(&archive_args())?;
     if !tar.status.success() {
         return Err(format!(
             "git archive of the repository's copy failed: {}",
@@ -2443,11 +2431,8 @@ mod tests {
         for p in crate::scratch::REPO_COPY {
             match p.strip_suffix('/') {
                 Some(dir) => {
-                    let out = std::process::Command::new("git")
-                        .arg("-C")
-                        .arg(&repo)
-                        .args(["ls-tree", "-r", "--name-only", "HEAD", "--", dir])
-                        .output()
+                    let out = crate::git::Git::project(&repo)
+                        .run(&["ls-tree", "-r", "--name-only", "HEAD", "--", dir])
                         .unwrap();
                     let files = String::from_utf8(out.stdout).unwrap();
                     assert!(!files.is_empty(), "{dir} at HEAD");
@@ -2858,11 +2843,8 @@ mod tests {
             "the control: each kind is caught, and the rest is not"
         );
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&root)
-            .args(["ls-files", "-z"])
-            .output()
+        let out = crate::git::Git::project(&root)
+            .run(&["ls-files", "-z"])
             .expect("git");
         assert!(out.status.success(), "git ls-files");
         assert!(

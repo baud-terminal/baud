@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use common::Tree;
 use xtask::features_since::{At, closing, lex, resolve, split_top, walk};
 use xtask::py_path::{basename, dirname, join, normpath, relpath, stem};
-use xtask::repo::Repo as Git;
+use xtask::repo::Fixture as Git;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -90,7 +90,8 @@ impl Repo {
     fn git(&self, args: &[&str]) -> String {
         let out = self
             .scrub(
-                Command::new("git")
+                Git::at(&self.0.0)
+                    .git()
                     .args(["-c", "user.name=x", "-c", "user.email=x@example.org"])
                     .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
                     .args(args)
@@ -1508,7 +1509,7 @@ fn with_a_name_of_bytes(name: &[u8]) -> Repo {
     entry.extend_from_slice(name);
     let run = |args: &[&OsStr]| {
         let st = r
-            .scrub(Command::new("git").args(args).current_dir(&r.0.0))
+            .scrub(Git::at(&r.0.0).git().args(args))
             .status()
             .expect("git");
         assert!(st.success(), "{args:?}");

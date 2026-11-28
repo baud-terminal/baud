@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 /// The git commands the project's repository is run with: all read it.
-pub const READS: [&str; 8] = [
+pub const READS: [&str; 9] = [
+    "archive",
     "ls-files",
     "diff",
     "log",
@@ -69,10 +70,10 @@ impl Git {
     }
 
     /// `git args` for this repository, run in its work tree, or why it is
-    /// refused: a read-only handle runs only [`READS`], after any
+    /// refused: a read-only handle runs only what [`reads`] admits, after any
     /// `-c key=value` pairs.
     pub fn command(&self, args: &[&str]) -> Result<Command, String> {
-        if self.access == Access::Read && !subcommand(args).is_some_and(|s| READS.contains(&s)) {
+        if self.access == Access::Read && !reads(args) {
             return Err(format!(
                 "git {}: the project's repository is read only",
                 args.join(" ")
@@ -113,4 +114,18 @@ fn subcommand<'a>(args: &[&'a str]) -> Option<&'a str> {
         }
     }
     None
+}
+
+/// Whether `args` only reads: one of [`READS`], or `config` asked for a
+/// value with `--get` or `--get-all`.
+fn reads(args: &[&str]) -> bool {
+    match subcommand(args) {
+        Some("config") => args
+            .iter()
+            .skip_while(|a| **a != "config")
+            .nth(1)
+            .is_some_and(|a| *a == "--get" || *a == "--get-all"),
+        Some(s) => READS.contains(&s),
+        None => false,
+    }
 }

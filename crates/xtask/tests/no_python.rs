@@ -4,7 +4,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::no_python::{self, Form};
@@ -32,9 +31,8 @@ impl Tree {
     }
 
     fn git(&self, args: &[&str]) {
-        let mut git = Command::new("git");
-        git.current_dir(&self.0).args(args);
-        Fixture::at(&self.0).env(&mut git);
+        let mut git = Fixture::at(&self.0).git();
+        git.args(args);
         let out = git.output().expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }

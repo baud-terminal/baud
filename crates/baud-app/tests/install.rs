@@ -18,6 +18,9 @@
 
 use std::path::PathBuf;
 
+#[path = "support/git.rs"]
+mod git;
+
 fn workspace() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -264,10 +267,8 @@ fn tracked() -> Vec<String> {
         }
         return found;
     }
-    let out = std::process::Command::new("git")
-        .args(["ls-files", "-z"])
-        .current_dir(&root)
-        .output()
+    let out = git::Git::project(&root)
+        .run(&["ls-files", "-z"])
         .expect("git runs");
     assert!(
         out.status.success(),

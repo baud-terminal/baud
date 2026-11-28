@@ -29,7 +29,9 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+#[path = "support/git.rs"]
+mod git;
+use git::Git;
 
 fn root() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -48,7 +50,8 @@ fn root() -> PathBuf {
 /// are the repository's, so this panics rather than read nothing.
 fn tracked_files(repo: &Path, exts: &[&str]) -> Vec<PathBuf> {
     let out = git(repo)
-        .args(["ls-files", "-z"])
+        .command(&["ls-files", "-z"])
+        .expect("ls-files reads")
         .output()
         .unwrap_or_else(|err| {
             panic!(
@@ -84,16 +87,14 @@ fn tracked_files(repo: &Path, exts: &[&str]) -> Vec<PathBuf> {
     files
 }
 
-/// `git -C repo`, with the variables that would point it at another
-/// repository taken out.
-fn git(repo: &Path) -> Command {
-    let mut c = Command::new("git");
-    c.arg("-C")
-        .arg(repo)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
-    c
+/// The project's repository read only at the root, and a scratch
+/// repository of a test's own anywhere else.
+fn git(repo: &Path) -> Git {
+    if repo == root() {
+        Git::project(repo)
+    } else {
+        Git::at(repo)
+    }
 }
 
 /// Every tracked `.md` in the repository.
@@ -408,7 +409,11 @@ fn the_docs_checks_read_only_tracked_files() {
     }
     fs::create_dir_all(&repo).expect("scratch repository");
     let run = |args: &[&str]| {
-        let out = git(&repo).args(args).output().expect("git on PATH");
+        let out = git(&repo)
+            .command(args)
+            .expect("a scratch repository runs any command")
+            .output()
+            .expect("git on PATH");
         assert!(
             out.status.success(),
             "git {args:?}: {}",

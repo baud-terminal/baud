@@ -7,7 +7,6 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::comments::{self, Found, Hit, LineNo, Rule, TermLine, Terms};
@@ -372,14 +371,12 @@ impl Repo {
     }
 
     fn git(&self, args: &[&str]) {
-        let mut c = Command::new("git");
+        let mut c = Fixture::at(&self.0).git();
         c.args(["-c", "user.name=x", "-c", "user.email=x@example.org"])
             .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
             .args(args)
-            .current_dir(&self.0)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1");
-        Fixture::at(&self.0).env(&mut c);
         let out = c.output().expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }

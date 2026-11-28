@@ -46,9 +46,17 @@ impl Repo {
         Repo::new(git_dir, work_tree, index)
     }
 
-    /// The repository git's own variables name, or the one found at `root`
-    /// when they name none: what `git rev-parse` reports there.
+    /// The repository `BAUD_GIT_DIR` names, checked out at `root` with the
+    /// index `BAUD_GIT_INDEX_FILE` (its `index` when unset), as a tree with
+    /// no `.git` of its own is read; else the one git's own variables name,
+    /// or the one found at `root`: what `git rev-parse` reports there.
     pub fn from_env(root: &Path) -> io::Result<Repo> {
+        if let Some(git_dir) = std::env::var_os("BAUD_GIT_DIR") {
+            let git_dir = PathBuf::from(git_dir);
+            let index = std::env::var_os("BAUD_GIT_INDEX_FILE")
+                .map_or_else(|| git_dir.join("index"), PathBuf::from);
+            return Ok(Repo::new(git_dir, std::path::absolute(root)?, index));
+        }
         let out = Command::new("git")
             .current_dir(root)
             .args(["rev-parse", "--absolute-git-dir", "--show-toplevel"])
@@ -167,9 +175,15 @@ impl Fixture {
         Fixture(Repo::new(git_dir, work_tree, index))
     }
 
-    /// `c` pointed at this scratch repository, whatever was inherited.
+    /// `c` pointed at this scratch repository, whatever was inherited: git's
+    /// three variables name it, and `BAUD_GIT_DIR` and `BAUD_GIT_INDEX_FILE`,
+    /// which [`Repo::from_env`] reads before git's own, are taken out, so an
+    /// xtask spawned here reads the scratch repository and not the project's.
     pub fn env<'c>(&self, c: &'c mut Command) -> &'c mut Command {
-        self.0.env(c)
+        self.0
+            .env(c)
+            .env_remove("BAUD_GIT_DIR")
+            .env_remove("BAUD_GIT_INDEX_FILE")
     }
 
     /// A `git` command for this scratch repository, run in its work tree.
@@ -184,6 +198,28 @@ impl Fixture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **An xtask a fixture spawns never sees `BAUD_GIT_DIR`**: a command
+    /// given `BAUD_GIT_DIR` and `BAUD_GIT_INDEX_FILE`, as one inheriting a
+    /// frozen tree's would be, then pointed at a fixture, runs without them,
+    /// so [`Repo::from_env`] in the child reads the fixture and not the
+    /// project. Named break: `Fixture::env` without its two removals.
+    #[test]
+    fn a_fixture_spawn_does_not_see_the_project_s_git_dir() {
+        let f = Fixture::new("/nowhere/.git", "/", "/nowhere/index");
+        let mut c = Command::new("sh");
+        c.env("BAUD_GIT_DIR", "/the/project/.git")
+            .env("BAUD_GIT_INDEX_FILE", "/the/project/index");
+        f.env(&mut c);
+        let out = c
+            .args([
+                "-c",
+                "printf '%s %s' \"${BAUD_GIT_DIR-unset}\" \"${BAUD_GIT_INDEX_FILE-unset}\"",
+            ])
+            .output()
+            .expect("sh");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "unset unset");
+    }
 
     /// **The project's repository runs only git's read commands**: each of
     /// [`READS`] is admitted, behind `-c` pairs too; a write, an unknown

@@ -13,7 +13,9 @@
 //! to name the type where `T` is chosen.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
+#[path = "support/git.rs"]
+mod git;
 
 /// The two types whose byte reads are held back.
 const TYPES: [&str; 2] = ["ColorWord", "StyleWord"];
@@ -51,10 +53,8 @@ fn root() -> PathBuf {
 
 /// Every tracked Rust source, by its path from the workspace root.
 fn sources(root: &Path) -> Vec<String> {
-    let out = Command::new("git")
-        .current_dir(root)
-        .args(["ls-files", "-z", "--", "*.rs"])
-        .output()
+    let out = git::Git::project(root)
+        .run(&["ls-files", "-z", "--", "*.rs"])
         .expect("git ls-files");
     assert!(out.status.success(), "git ls-files: {out:?}");
     String::from_utf8(out.stdout)

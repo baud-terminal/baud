@@ -29,7 +29,9 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::process::Command;
+
+#[path = "support/git.rs"]
+mod git;
 
 /// Mnemonics that are deliberately not test-visible, with the reason.
 ///
@@ -626,13 +628,10 @@ fn statuses(name: &str, src: &str) -> Statuses {
 /// not one of the coverage files; without git this panics rather than read
 /// nothing.
 fn tracked_protocol_docs() -> Vec<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-        .args(["ls-files", "-z", "--", "docs/protocols"])
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let out = git::Git::project(root)
+        .command(&["ls-files", "-z", "--", "docs/protocols"])
+        .expect("ls-files reads")
         .output()
         .unwrap_or_else(|err| {
             panic!(

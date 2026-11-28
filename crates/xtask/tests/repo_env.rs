@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use xtask::repo::Fixture;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -37,15 +38,13 @@ impl Split {
     }
 
     fn point(&self, c: &mut Command) {
-        c.env("GIT_DIR", self.git_dir())
-            .env("GIT_WORK_TREE", self.tree())
-            .env("GIT_INDEX_FILE", self.git_dir().join("index"))
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        Fixture::new(self.git_dir(), self.tree(), self.git_dir().join("index")).env(c);
+        c.env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1");
     }
 
     fn git(&self, args: &[&str]) -> String {
-        let mut c = Command::new("git");
+        let mut c = Fixture::new(self.git_dir(), self.tree(), self.git_dir().join("index")).git();
         c.args(["-c", "user.name=x", "-c", "user.email=x@example.org"])
             .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
             .args(args)

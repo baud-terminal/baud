@@ -10,7 +10,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::repo::{Fixture, Repo};
@@ -213,9 +212,8 @@ impl Tree {
     /// Puts the tree in the index: the row checks read `git ls-files`.
     pub fn stage(&self) {
         for args in [&["init", "-q"][..], &["add", "-A"][..]] {
-            let mut git = Command::new("git");
-            git.current_dir(&self.0).args(args);
-            Fixture::at(&self.0).env(&mut git);
+            let mut git = Fixture::at(&self.0).git();
+            git.args(args);
             let out = git.output().expect("git");
             assert!(out.status.success(), "git {args:?}: {out:?}");
         }

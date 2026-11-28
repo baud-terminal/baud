@@ -4,7 +4,6 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::changelog::{Commits, Why, check, run};
@@ -229,7 +228,7 @@ impl Repo {
     }
 
     fn git(&self, dir: &Path, args: &[&str]) -> String {
-        let mut c = Command::new("git");
+        let mut c = Fixture::at(dir).git();
         c.args(["-c", "user.name=x", "-c", "user.email=x@example.org"])
             .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
             .args(args)

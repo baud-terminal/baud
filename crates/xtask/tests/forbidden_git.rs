@@ -52,6 +52,8 @@ fn git(who: (&str, &str), args: &[&str], input: &[u8]) -> String {
         .env("GIT_DIR", bare)
         .env("GIT_INDEX_FILE", format!("{bare}/index"))
         .env_remove("GIT_WORK_TREE")
+        .env_remove("BAUD_GIT_DIR")
+        .env_remove("BAUD_GIT_INDEX_FILE")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_AUTHOR_NAME", name)

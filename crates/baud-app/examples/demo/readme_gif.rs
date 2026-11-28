@@ -159,11 +159,8 @@ pub fn cut(text: &str, scenes: &[u8]) -> Result<Cut, String> {
 /// **Every value of git's `key`** in any of git's files as the repository
 /// at `root` reads them, a line each. Empty when git says none.
 fn git_all(root: &Path, key: &str) -> String {
-    Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["config", "--get-all", key])
-        .output()
+    crate::git::Git::project(root)
+        .run(&["config", "--get-all", key])
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default()
 }
