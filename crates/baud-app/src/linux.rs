@@ -1918,23 +1918,14 @@ impl Driver {
                     if let Some(line) = warn {
                         crate::warn!("{line}");
                     }
-                    let text = match d {
-                        crate::clip::Decision::Set(text) => Some(text),
-                        _ => None,
-                    };
-                    let writes = !matches!(d, crate::clip::Decision::Refused(_));
-                    match program_copy(window, conn, t, d, select) {
-                        Copied::Asked => {
-                            if writes {
-                                wrote = Some(crate::copied::Keyboard::Here);
-                            }
-                            if let Some(text) = text {
-                                copies.copied(text);
-                            }
-                        }
+                    let took = program_copy(window, conn, t, d, select);
+                    if let Some(keyboard) = program_copied(&mut copies, d, took) {
+                        wrote = Some(keyboard);
+                    }
+                    match took {
+                        Copied::Asked => {}
                         Copied::Unavailable => uncopied = Copied::Unavailable,
                         Copied::Unfocused => {
-                            wrote = Some(crate::copied::Keyboard::Away);
                             if let Some(line) = clips.sent_unfocused() {
                                 crate::warn!("{line}");
                             }
@@ -5180,6 +5171,34 @@ fn print_file(pdf: &[u8]) -> std::io::Result<std::os::fd::OwnedFd> {
     Ok(file.into())
 }
 
+/// **What a program's write `d` leaves in the read's batch, by what it
+/// came to** (`copied.rs`): a copy asked counts its characters and one no
+/// selection could take counts as not kept, so the read's last is said
+/// once after it at a program's pace. The keyboard it was sent with, where
+/// it wrote.
+fn program_copied(
+    copies: &mut crate::copied::Batch,
+    d: crate::clip::Decision<'_>,
+    took: Copied,
+) -> Option<crate::copied::Keyboard> {
+    use crate::clip::Decision;
+    use crate::copied::Keyboard;
+    match (d, took) {
+        (Decision::Refused(_), _) => None,
+        (Decision::Set(text), Copied::Asked) => {
+            copies.copied(text);
+            Some(Keyboard::Here)
+        }
+        (Decision::Clear, Copied::Asked) => Some(Keyboard::Here),
+        (_, Copied::Unfocused) => Some(Keyboard::Away),
+        (Decision::Set(_), Copied::Unavailable) => {
+            copies.not_kept();
+            None
+        }
+        (Decision::Clear, Copied::Unavailable) => None,
+    }
+}
+
 /// **A program's `OSC 52` write on the seat's selections**: each it names
 /// (`clip::boards`) set or emptied, or nothing where the policy refused
 /// it. `Unavailable` when the compositor could take none of them, and
@@ -5509,6 +5528,46 @@ fn presented_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A program's copies no selection could take are said once within
+    /// the pace**: two such writes in one read leave one not-kept batch,
+    /// said once as not copied; a third in the next read, inside the pace,
+    /// speaks nothing more. A write sent goes with the keyboard it had,
+    /// and one refused or untaken names none.
+    #[test]
+    fn refused_program_copies_are_said_once_within_the_pace() {
+        use crate::clip::Decision;
+        use crate::copied::{Batch, Keyboard, NOT_COPIED, Owes, Signal};
+        let now = Instant::now();
+        let mut s: Signal<Instant> = Signal::new(crate::config::Message::default());
+        let mut read = Batch::default();
+        for _ in 0..2 {
+            let set = Decision::Set("abc");
+            assert_eq!(program_copied(&mut read, set, Copied::Unavailable), None);
+        }
+        assert_eq!(s.program(read, now), Owes::Frame);
+        assert_eq!(s.take_saying().as_deref(), Some(NOT_COPIED));
+        let mut next = Batch::default();
+        assert_eq!(
+            program_copied(&mut next, Decision::Set("abc"), Copied::Unavailable),
+            None
+        );
+        let _ = s.program(next, now + Duration::from_millis(100));
+        assert_eq!(s.take_saying(), None, "inside the pace");
+
+        let mut kept = Batch::default();
+        let set = Decision::Set("abc");
+        assert_eq!(
+            program_copied(&mut kept, set, Copied::Asked),
+            Some(Keyboard::Here)
+        );
+        assert_eq!(
+            program_copied(&mut kept, Decision::Clear, Copied::Unfocused),
+            Some(Keyboard::Away)
+        );
+        let refused = Decision::Refused(crate::clip::Refusal::Off);
+        assert_eq!(program_copied(&mut kept, refused, Copied::Asked), None);
+    }
 
     /// **A resize makes no slide frame; a slide makes one**: resized from
     /// 3840x2160 to 1600x900, the slide's frames are not made and hold no

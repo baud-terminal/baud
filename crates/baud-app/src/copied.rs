@@ -344,7 +344,10 @@ impl Batch {
     }
 
     /// A program's copy the clipboard did not keep: the last one counts.
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "linux", test)),
+        allow(dead_code)
+    )]
     pub(crate) fn not_kept(&mut self) {
         self.0 = Some(Last::NotKept);
     }
