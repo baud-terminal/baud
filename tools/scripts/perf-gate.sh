@@ -47,7 +47,15 @@
 # that rose or is new needs `--reason "<why>"`, or the update refuses. A
 # band rose when either end rose. A check run that measures more than 0.5%
 # below a baseline, or a band whose highest is that far below the
-# baseline's highest, says "ratchet available".
+# baseline's highest, says "ratchet available". `tools/scripts/perf-gate-write.sh`
+# writes the file.
+#
+# **`--only <gate|entry>` runs those entries alone**, a gate's name taking
+# all its entries and an entry named without its ISA; the controls run as
+# ever. A check run under it ends PARTIAL, exit 4, never PASS. Under
+# `--update` it rewrites only those entries' tables and copies every other
+# line as it stands, so it refuses a run built by another rustc than the
+# file's. A name that selects nothing refuses, exit 2.
 #
 # **Each entry proves it measured something** before any budget applies:
 # `Ir` above zero, the toggled function called at least once, and `Ir`
@@ -99,18 +107,24 @@ root=$(pwd -P)
 budgets="$root/tools/perf-budgets.toml"
 
 usage() {
-  echo 'usage: tools/scripts/perf-gate.sh [--update [--reason "<why>"]]' >&2
+  echo 'usage: tools/scripts/perf-gate.sh [--update [--reason "<why>"]] [--only <gate|entry>]...' >&2
   exit 2
 }
 
 update=0
 reason=""
+only=()
 while [ $# -gt 0 ]; do
   case "$1" in
   --update) update=1 ;;
   --reason)
     [ $# -ge 2 ] || usage
     reason=$2
+    shift
+    ;;
+  --only)
+    [ $# -ge 2 ] || usage
+    only+=(--only "$2")
     shift
     ;;
   *) usage ;;
@@ -173,6 +187,16 @@ gates=$(awk '
     print p "\t" k "\t" v
   }' "$budgets")
 gate_get() { printf '%s\n' "$gates" | awk -F'\t' -v p="$1" -v k="$2" '$1 == p && $2 == k { print $3 }'; }
+
+# What `--only` selects: the entries its names resolve to in the file, and
+# every entry of a gate it names, the file's or not.
+declare -A chosen=()
+if [ ${#only[@]} -gt 0 ]; then
+  picked=$(bash "$root/tools/scripts/perf-gate-write.sh" --resolve --budgets "$budgets" --isa "$isa" "${only[@]}") || exit 2
+  for e in $picked; do chosen[$e]=1; done
+  for ((n = 1; n < ${#only[@]}; n += 2)); do chosen["gate:${only[$n]}"]=1; done
+fi
+selected() { [ ${#only[@]} -eq 0 ] || [ -n "${chosen[$2]:-}" ] || [ -n "${chosen["gate:$1"]:-}" ]; }
 paths=$(printf '%s\n' "$gates" | awk -F'\t' 'NF == 3 { print $1 }' | awk '!seen[$0]++')
 [ -n "$paths" ] || {
   echo "perf-gate: FAIL: $budgets names no [gate.*] table"
@@ -410,6 +434,7 @@ for p in $paths; do
   IFS=';' read -ra files <<<"$(gate_get "$p" files)"
   for input in "${inputs[@]}"; do
     e="$p.${input// /-}.$isa"
+    selected "$p" "$e" || continue
     entries+=("$e")
     args=${template//\{input\}/$input}
     if [ "${args/\{file\}/}" != "$args" ]; then
@@ -723,79 +748,23 @@ done
 # --- the update --------------------------------------------------------------
 
 if [ "$update" -eq 1 ]; then
-  if [ "$hard" -gt 0 ]; then
-    echo "perf-gate: no update: an entry above failed a check no figure can answer"
-    exit 1
-  fi
-  set_in="$(date +%F), $(uname -m)"
-  raised=0
-  out="$work/perf-budgets.toml"
-  # Everything above the first entry stays as written, and other ISAs'
-  # entries are kept as they are; the rustc line is the one this run built
-  # with. Blank lines are held until a line follows them, so each entry
-  # below is set off by exactly one.
-  awk -v r="$rustc_now" -v i="$isa" '
-    /^\[/ && $0 !~ /^\[gate\./ {
-      s = $0; sub(/^\[/, "", s); sub(/\].*$/, "", s)
-      n = split(s, a, "."); keep = (a[n] != i); started = 1
-    }
-    started && !keep { next }
-    /^$/ { blank++; next }
-    /^rustc *=/ { $0 = "rustc = \"" r "\"" }
-    { for (; blank > 0; blank--) print ""; print }' "$budgets" >"$out"
-  last=""
-  for m in "${measured[@]}"; do
-    IFS='	' read -r e k v <<<"$m"
-    if [ "$e" != "$last" ]; then
-      echo >>"$out"
-      echo "[$e]" >>"$out"
-      last=$e
-    fi
-    b=$(base_get "$e" "$k")
-    if [ "$b" = "$v" ]; then
-      awk -v s="$e" -v k="$k" '
-        /^\[/ { c = $0; sub(/^\[/, "", c); sub(/\].*$/, "", c); next }
-        c == s { x = $0; sub(/ *=.*/, "", x); if (x == k) { print; exit } }' "$budgets" >>"$out"
-      continue
-    fi
-    case "$v" in
-    *" "*)
-      # A band: lowered when neither end rose against a baseline band.
-      read -r lo hi <<<"$v"
-      read -r blo bhi <<<"$b"
-      if [ -n "$bhi" ] && [ "$lo" -le "$blo" ] && [ "$hi" -le "$bhi" ]; then
-        why="ratchet: lowered from [$blo,$bhi]"
-      else
-        raised=$((raised + 1))
-        why=$reason
-      fi
-      fields="lo = $lo, hi = $hi"
-      ;;
-    *)
-      if [ -n "$b" ] && [ "$v" -lt "$b" ]; then
-        why="ratchet: lowered from $b"
-      else
-        raised=$((raised + 1))
-        why=$reason
-      fi
-      fields="value = $v"
-      ;;
-    esac
-    why=${why//\\/\\\\}
-    why=${why//\"/\\\"}
-    echo "$k = { $fields, set_in = \"$set_in\", reason = \"$why\" }" >>"$out"
-  done
-  if [ "$raised" -gt 0 ] && [ -z "$reason" ]; then
-    echo "perf-gate: no update: $raised figures rose or are new, and a raise needs --reason \"<why>\""
-    exit 1
-  fi
-  cp "$out" "$budgets"
-  echo "perf-gate: wrote tools/perf-budgets.toml ($raised raised or new, $ratchets ratchets)"
+  : >"$work/measured.tsv"
+  for m in "${measured[@]}"; do printf '%s\n' "$m" >>"$work/measured.tsv"; done
+  why=()
+  [ -z "$reason" ] || why=(--reason "$reason")
+  bash "$root/tools/scripts/perf-gate-write.sh" --budgets "$budgets" --measured "$work/measured.tsv" \
+    --isa "$isa" --rustc "$rustc_now" --set-in "$(date +%F), $(uname -m)" --out "$work/perf-budgets.toml" \
+    --hard "$hard" "${why[@]}" "${only[@]}" || exit $?
+  cp "$work/perf-budgets.toml" "$budgets"
   exit 0
 fi
 
 if [ "$fails" -gt 0 ]; then
-  echo "perf-gate: FAIL ($fails failing, $warns warning, of ${#entries[@]} entries)"
+  echo "perf-gate: FAIL ($fails failing, $warns warning, of ${#entries[@]} entries${only[*]:+, under ${only[*]}})"
   exit 1
+fi
+if [ ${#only[@]} -gt 0 ]; then
+  echo "perf-gate: PARTIAL (${#entries[@]} entries under ${only[*]}, $warns warning, $ratchets ratchets available): a pass needs every entry"
+  exit 4
 fi
 echo "perf-gate: PASS (${#entries[@]} entries, $warns warning, $ratchets ratchets available)"
