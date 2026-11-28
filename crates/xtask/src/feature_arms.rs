@@ -51,6 +51,7 @@ use std::thread;
 use regex::Regex;
 
 use crate::features_since::{self, Exit};
+use crate::repo::Repo;
 use crate::third_party::Outcome;
 
 /// The fewest features a crate's manifest must yield.
@@ -411,9 +412,9 @@ pub fn interpret(exit: Exit, output: &str) -> Since {
 }
 
 /// `features-since <rev>`, run in this process.
-pub fn since(rev: &str) -> Since {
+pub fn since(repo: &Repo, rev: &str) -> Since {
     let mut out = Vec::new();
-    match features_since::run(&[rev], &mut out) {
+    match features_since::run(repo, &[rev], &mut out) {
         Ok(exit) => interpret(exit, &String::from_utf8_lossy(&out)),
         Err(_) => Since::Unknown,
     }

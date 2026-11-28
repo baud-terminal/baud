@@ -50,13 +50,14 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
-use std::process::Command;
+
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use crate::features_since::Exit;
 use crate::forbidden::Pattern;
+use crate::repo::Repo;
 
 /// The environment variable naming the private term file.
 pub const TERMS_VAR: &str = "BAUD_COMMENT_TERMS";
@@ -396,7 +397,7 @@ pub fn check(diff: &str, terms: &Terms) -> Vec<Hit> {
 /// at `root`, with the term file `terms` names.
 pub fn run(
     args: &[&str],
-    root: &Path,
+    repo: &Repo,
     terms: Option<&OsStr>,
     out: &mut impl Write,
     err: &mut impl Write,
@@ -426,16 +427,11 @@ pub fn run(
             return Ok(Exit(2));
         }
     };
-    let mut git = Command::new("git");
-    git.arg("-C")
-        .arg(root)
-        .args(["-c", "core.quotepath=off", "diff", "-U0", "--no-color"])
+    let mut git = repo.git();
+    git.args(["-c", "core.quotepath=off", "diff", "-U0", "--no-color"])
         .args(["--no-ext-diff", "--no-textconv", "--no-relative", "-M"])
-        .args(["--src-prefix=a/", "--dst-prefix=b/", base, "HEAD", "--"])
+        .args(["--src-prefix=a/", "--dst-prefix=b/", base, repo.tip(), "--"])
         .args(paths);
-    for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
-        git.env_remove(v);
-    }
     let git = git.output()?;
     if !git.status.success() {
         err.write_all(&git.stderr)?;

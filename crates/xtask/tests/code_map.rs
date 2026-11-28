@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use xtask::code_map::{self, Keep};
+use xtask::repo::Repo;
 use xtask::walk::{self, Depth};
 
 const FIXTURE: &str = include_str!("fixtures/code_map/sample.rs");
@@ -158,8 +159,8 @@ const FILES: [&str; 5] = ["MAP", "index.md", "items.tsv", "crates.tsv", "gates.t
 fn two_runs_over_the_tree_write_the_same_bytes() {
     let scratch = Scratch::new("twice");
     let (a, b) = (scratch.0.join("a"), scratch.0.join("b"));
-    let first = code_map::generate(&root(), &a);
-    let second = code_map::generate(&root(), &b);
+    let first = code_map::generate(&Repo::from_env(&root()).expect("the repository"), &a);
+    let second = code_map::generate(&Repo::from_env(&root()).expect("the repository"), &b);
     assert_eq!(first.error, None);
     assert_eq!(first, second);
     for f in FILES {
@@ -193,7 +194,7 @@ fn two_runs_over_the_tree_write_the_same_bytes() {
 fn a_tree_that_cannot_be_mapped_still_writes_map_with_its_error() {
     let scratch = Scratch::new("bare");
     let out = scratch.0.join("out");
-    let report = code_map::generate(&scratch.0.join("no-such-tree"), &out);
+    let report = code_map::generate(&Repo::at(&scratch.0.join("no-such-tree")), &out);
     assert!(report.error.is_some());
     let map = fs::read_to_string(out.join("MAP")).expect("MAP is written");
     assert_eq!(map.lines().next(), Some(code_map::MARKER));

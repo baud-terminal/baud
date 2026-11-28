@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use xtask::repo::Repo;
 use xtask::third_party::{self, Mode, Outcome};
 use xtask::{citations, sha256};
 
@@ -214,9 +215,7 @@ impl Tree {
         for args in [&["init", "-q"][..], &["add", "-A"][..]] {
             let mut git = Command::new("git");
             git.current_dir(&self.0).args(args);
-            for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
-                git.env_remove(v);
-            }
+            Repo::at(&self.0).env(&mut git);
             let out = git.output().expect("git");
             assert!(out.status.success(), "git {args:?}: {out:?}");
         }
@@ -227,30 +226,32 @@ impl Tree {
     pub fn regenerate(&self) {
         self.stage();
         let mut out = Vec::new();
-        let o = third_party::run(&self.0, Mode::Write, &mut out).expect("a run");
+        let o = third_party::run(&Repo::at(&self.0), Mode::Write, &mut out).expect("a run");
         assert_eq!(o, Outcome::Passed, "{}", String::from_utf8_lossy(&out));
-        let o = citations::run(&self.0, citations::Mode::Write, &mut out).expect("a run");
+        let o =
+            citations::run(&Repo::at(&self.0), citations::Mode::Write, &mut out).expect("a run");
         assert_eq!(o, Outcome::Passed, "{}", String::from_utf8_lossy(&out));
     }
 
     pub fn citations(&self) -> (Outcome, String) {
         self.stage();
         let mut out = Vec::new();
-        let o = citations::run(&self.0, citations::Mode::Check, &mut out).expect("a run");
+        let o =
+            citations::run(&Repo::at(&self.0), citations::Mode::Check, &mut out).expect("a run");
         (o, String::from_utf8(out).expect("UTF-8"))
     }
 
     pub fn sources(&self) -> (Outcome, String) {
         self.stage();
         let mut out = Vec::new();
-        let o = xtask::sources::run(&self.0, &mut out).expect("a run");
+        let o = xtask::sources::run(&Repo::at(&self.0), &mut out).expect("a run");
         (o, String::from_utf8(out).expect("UTF-8"))
     }
 
     pub fn third_party(&self) -> (Outcome, String) {
         self.stage();
         let mut out = Vec::new();
-        let o = third_party::run(&self.0, Mode::Check, &mut out).expect("a run");
+        let o = third_party::run(&Repo::at(&self.0), Mode::Check, &mut out).expect("a run");
         (o, String::from_utf8(out).expect("UTF-8"))
     }
 }

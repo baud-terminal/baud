@@ -25,6 +25,7 @@ use std::time::Instant;
 
 use crate::cmd::Cmd;
 use crate::features_since::Exit;
+use crate::repo::Repo;
 use crate::test_scope;
 use crate::third_party::Outcome;
 
@@ -66,6 +67,8 @@ pub trait Gates {
 pub struct Shell {
     /// The repository's root.
     pub root: PathBuf,
+    /// The repository its git commands read.
+    pub repo: Repo,
     /// When the run began.
     pub start: Instant,
 }
@@ -73,7 +76,7 @@ pub struct Shell {
 impl Gates for Shell {
     fn plan(&self, from: &str, to: &str) -> Option<String> {
         let mut out = Vec::new();
-        match test_scope::run(&[from, to], &mut out) {
+        match test_scope::run(&self.repo, &[from, to], &mut out) {
             Ok(0) => Some(String::from_utf8_lossy(&out).into_owned()),
             _ => None,
         }

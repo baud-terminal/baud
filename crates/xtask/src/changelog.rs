@@ -26,12 +26,13 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Write;
-use std::path::Path;
+
 use std::process::{Command, Stdio};
 
 use regex::Regex;
 use serde_json::Value;
 
+use crate::repo::Repo;
 use crate::text;
 use crate::third_party::Outcome;
 
@@ -211,13 +212,14 @@ fn truthy(v: &Value) -> bool {
 /// `cliff` as git-cliff: the report on `out`, and a shallow clone or a
 /// git-cliff that fails named on `err`, each a failure.
 pub fn run(
-    root: &Path,
+    repo: &Repo,
     cliff: &OsStr,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Outcome, String> {
     let io = |e: std::io::Error| e.to_string();
-    if git(root, &["rev-parse", "--is-shallow-repository"]).trim() == "true" {
+    let root = repo.work_tree();
+    if git(repo, &["rev-parse", "--is-shallow-repository"]).trim() == "true" {
         writeln!(
             err,
             "check-changelog: a shallow clone; fetch the whole history"
@@ -225,7 +227,8 @@ pub fn run(
         .map_err(io)?;
         return Ok(Outcome::Failed);
     }
-    let context = Command::new(cliff)
+    let context = repo
+        .env(&mut Command::new(cliff))
         .args(["--config", CLIFF_CONFIG, "--context"])
         .current_dir(root)
         .stdin(Stdio::null())
@@ -238,7 +241,10 @@ pub fn run(
             return Ok(Outcome::Failed);
         }
     };
-    let log = git(root, &["log", "--no-merges", "--format=%H%x00%s", "HEAD"]);
+    let log = git(
+        repo,
+        &["log", "--no-merges", "--format=%H%x00%s", repo.tip()],
+    );
     let plz = fs::read_to_string(root.join("release-plz.toml"))
         .map_err(|e| format!("release-plz.toml: {e}"))?;
     let (report, ok) = check(&log, &plz, &context)?.report();
@@ -246,11 +252,10 @@ pub fn run(
     Ok(if ok { Outcome::Passed } else { Outcome::Failed })
 }
 
-/// What `git args` prints in `root`, or nothing when it fails.
-fn git(root: &Path, args: &[&str]) -> String {
-    Command::new("git")
+/// What `git args` prints in `repo`, or nothing when it fails.
+fn git(repo: &Repo, args: &[&str]) -> String {
+    repo.git()
         .args(args)
-        .current_dir(root)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()

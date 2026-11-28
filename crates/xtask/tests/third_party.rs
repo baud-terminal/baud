@@ -7,6 +7,7 @@ mod common;
 use common::{base, run, third_party_cases};
 use xtask::credits;
 use xtask::publish::UNSETTLED;
+use xtask::repo::Repo;
 use xtask::third_party::{self, Outcome, Side};
 
 /// The repository's sidecar settles every file it lists: no group and no
@@ -68,7 +69,8 @@ fn the_repository_rows_its_notices_and_other_works_files() {
     let root = credits::root_of(env!("CARGO_MANIFEST_DIR"));
     let table = third_party::load(&root, third_party::SIDECAR).expect("the sidecar reads");
     let side = Side::of(&table).expect("the sidecar parses");
-    let files = xtask::no_python::tracked(&root).expect("git ls-files");
+    let files = xtask::no_python::tracked(&Repo::from_env(&root).expect("the repository"))
+        .expect("git ls-files");
     let (errs, _) = third_party::rowed(&root, &side, &files);
     assert!(errs.is_empty(), "{errs:#?}");
 }
@@ -93,7 +95,7 @@ fn writing_refuses_a_tree_that_fails_and_leaves_the_file() {
     let before = t.read("THIRD_PARTY.md");
     t.put("LICENSES/extra.txt", "x\n");
     let mut out = Vec::new();
-    let o = third_party::run(&t.0, third_party::Mode::Write, &mut out).expect("a run");
+    let o = third_party::run(&Repo::at(&t.0), third_party::Mode::Write, &mut out).expect("a run");
     assert_eq!(o, Outcome::Failed);
     assert_eq!(t.read("THIRD_PARTY.md"), before);
 }

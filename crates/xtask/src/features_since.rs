@@ -75,6 +75,7 @@ use serde_json::Value;
 
 use crate::py;
 use crate::py_path::{basename, dirname, join, normpath, realpath, relpath, stem};
+use crate::repo::Repo;
 use crate::text;
 
 const EVERYTHING_FILES: [&str; 15] = [
@@ -1011,10 +1012,12 @@ fn os_error(e: &io::Error, name: &str) -> Failure {
 /// A command's standard output, or what `subprocess.run(check=True)`
 /// raised on it.
 fn output(cmd: &str, args: &[&str]) -> Scanned<Vec<u8>> {
-    let out = Command::new(cmd)
-        .args(args)
-        .output()
-        .map_err(|e| os_error(&e, cmd))?;
+    checked(Command::new(cmd), cmd, args)
+}
+
+/// What [`output`] gives for `c`, the command that runs `cmd`.
+fn checked(mut c: Command, cmd: &str, args: &[&str]) -> Scanned<Vec<u8>> {
+    let out = c.args(args).output().map_err(|e| os_error(&e, cmd))?;
     if out.status.success() {
         return Ok(out.stdout);
     }
@@ -1133,12 +1136,14 @@ fn escaped(line: &str) -> bool {
     line.chars().any(|c| u32::from(c) >= ESCAPED)
 }
 
-fn changed(rev: &str) -> Scanned<Vec<String>> {
-    let mut raw = output(
+fn changed(repo: &Repo, rev: &str) -> Scanned<Vec<String>> {
+    let mut raw = checked(
+        repo.git(),
         "git",
         &["diff", "--name-only", "--no-renames", "-z", rev, "--"],
     )?;
-    raw.extend(output(
+    raw.extend(checked(
+        repo.git(),
         "git",
         &["ls-files", "--others", "--exclude-standard", "-z"],
     )?);
@@ -1150,8 +1155,8 @@ fn changed(rev: &str) -> Scanned<Vec<String>> {
 }
 
 /// What is reached, as `(directory or "all", reason)`.
-fn scope(rev: &str) -> Scanned<Vec<(String, String)>> {
-    let paths = changed(rev)?;
+fn scope(repo: &Repo, rev: &str) -> Scanned<Vec<(String, String)>> {
+    let paths = changed(repo, rev)?;
     if let Some(p) = everything(&paths) {
         return Ok(vec![(
             "all".to_string(),
@@ -1288,7 +1293,7 @@ fn explain(out: &mut impl Write) -> io::Result<Exit> {
 }
 
 /// The command: `args` are what follows its name.
-pub fn run(args: &[&str], out: &mut impl Write) -> io::Result<Exit> {
+pub fn run(repo: &Repo, args: &[&str], out: &mut impl Write) -> io::Result<Exit> {
     let rev = match args {
         ["--explain"] => return explain(out),
         [rev] => *rev,
@@ -1298,14 +1303,15 @@ pub fn run(args: &[&str], out: &mut impl Write) -> io::Result<Exit> {
         }
     };
     let spec = format!("{rev}^{{commit}}");
-    let known = Command::new("git")
+    let known = repo
+        .git()
         .args(["rev-parse", "--verify", "--quiet", &spec])
         .output()?;
     if !known.status.success() {
         writeln!(out, "FAIL: --since {rev}: git knows no such commit")?;
         return Ok(Exit(1));
     }
-    let lines = scope(rev).unwrap_or_else(|Failure(e)| {
+    let lines = scope(repo, rev).unwrap_or_else(|Failure(e)| {
         vec![(
             "all".to_string(),
             format!("the scope could not be computed ({e}), so every crate is checked"),

@@ -36,6 +36,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use toml::{Table, Value};
 
+use crate::repo::Repo;
 use crate::third_party::Outcome;
 use crate::{no_python, sources, text};
 
@@ -156,10 +157,11 @@ pub fn read_date(comment: &str) -> Option<String> {
 }
 
 /// Each cited key and the tracked files that cite it.
-pub fn sites(root: &Path) -> io::Result<BTreeMap<String, BTreeSet<String>>> {
+pub fn sites(repo: &Repo) -> io::Result<BTreeMap<String, BTreeSet<String>>> {
+    let root = repo.work_tree();
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let skip = format!("{}/", sources::SRC);
-    for path in no_python::tracked(root)? {
+    for path in no_python::tracked(repo)? {
         if !(path.ends_with(".md") || path.ends_with(".rs"))
             || path == OUT
             || path.starts_with(&skip)
@@ -231,7 +233,8 @@ pub struct Inputs {
 }
 
 impl Inputs {
-    pub fn read(root: &Path) -> Result<Inputs, String> {
+    pub fn read(repo: &Repo) -> Result<Inputs, String> {
+        let root = repo.work_tree();
         let raw = text::read_universal(&root.join(sources::MANIFEST))
             .map_err(|e| format!("{}: {e}", sources::MANIFEST))?;
         let parsed = sources::parse(&raw).map_err(|e| format!("{}: {e}", sources::MANIFEST))?;
@@ -243,7 +246,7 @@ impl Inputs {
             sources: parsed,
             comments: comments(&raw),
             code,
-            sites: sites(root).map_err(|e| e.to_string())?,
+            sites: sites(repo).map_err(|e| e.to_string())?,
         })
     }
 
@@ -387,8 +390,9 @@ says, the files that cite it and the code items it supports. A citation of a key
 its entry here, at `docs/citations.md#<key>`.\n\n";
 
 /// `cargo xtask citations [--check]`, run against `root`.
-pub fn run(root: &Path, mode: Mode, out: &mut impl Write) -> io::Result<Outcome> {
-    let inputs = match Inputs::read(root) {
+pub fn run(repo: &Repo, mode: Mode, out: &mut impl Write) -> io::Result<Outcome> {
+    let root = repo.work_tree();
+    let inputs = match Inputs::read(repo) {
         Ok(i) => i,
         Err(e) => {
             writeln!(out, "  FAIL {e}")?;
@@ -424,10 +428,11 @@ pub fn run(root: &Path, mode: Mode, out: &mut impl Write) -> io::Result<Outcome>
 
 /// Each name a tracked `.rs` file outside docs/research/sources/ defines
 /// at the start of a line, and the files that define it.
-pub fn definitions(root: &Path) -> io::Result<BTreeMap<String, BTreeSet<String>>> {
+pub fn definitions(repo: &Repo) -> io::Result<BTreeMap<String, BTreeSet<String>>> {
+    let root = repo.work_tree();
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let skip = format!("{}/", sources::SRC);
-    for path in no_python::tracked(root)? {
+    for path in no_python::tracked(repo)? {
         if !path.ends_with(".rs") || path.starts_with(&skip) {
             continue;
         }
@@ -509,7 +514,8 @@ pub fn holds_word(text: &str, word: &str) -> bool {
 /// `cargo xtask citations --merge <fragment>...`: the fragments' rows added
 /// to citations-code.tsv, each item given its path, then docs/citations.md
 /// written. Nothing is written when an item's path cannot be found.
-pub fn merge(root: &Path, fragments: &[&str], out: &mut impl Write) -> io::Result<Outcome> {
+pub fn merge(repo: &Repo, fragments: &[&str], out: &mut impl Write) -> io::Result<Outcome> {
+    let root = repo.work_tree();
     let mut all = match fs::read_to_string(root.join(CODE)) {
         Ok(t) => match rows(&t, CODE) {
             Ok(r) => r,
@@ -520,7 +526,7 @@ pub fn merge(root: &Path, fragments: &[&str], out: &mut impl Write) -> io::Resul
         },
         Err(_) => Vec::new(),
     };
-    let defs = definitions(root)?;
+    let defs = definitions(repo)?;
     let mut added = 0usize;
     let mut unresolved = Vec::new();
     for f in fragments {
@@ -557,5 +563,5 @@ pub fn merge(root: &Path, fragments: &[&str], out: &mut impl Write) -> io::Resul
     }
     fs::write(root.join(CODE), code_file(&all))?;
     writeln!(out, "  ok   {added} rows added to {CODE}")?;
-    run(root, Mode::Write, out)
+    run(repo, Mode::Write, out)
 }

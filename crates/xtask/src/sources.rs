@@ -73,6 +73,7 @@ use regex::bytes::Regex;
 use toml::{Table, Value};
 
 use crate::html::Count;
+use crate::repo::Repo;
 use crate::third_party::{self, Mode, Outcome};
 use crate::{citations, page_text, py, sha256, toml10};
 
@@ -356,7 +357,8 @@ fn cut(line: &str, f: Field) -> &str {
 }
 
 /// `cargo xtask sources` against `root`.
-pub fn run(root: &Path, out: &mut impl Write) -> io::Result<Outcome> {
+pub fn run(repo: &Repo, out: &mut impl Write) -> io::Result<Outcome> {
+    let root = repo.work_tree();
     let mut fail = false;
     let say = |out: &mut dyn Write, s: String| writeln!(out, "{s}");
     let Ok(raw) = fs::read(root.join(MANIFEST)) else {
@@ -558,12 +560,12 @@ pub fn run(root: &Path, out: &mut impl Write) -> io::Result<Outcome> {
     // 5: every committed source has a licence, and the index says so.
     // Committing a file is distributing it, so a source in the manifest is
     // also a licence obligation.
-    if third_party::run(root, Mode::Check, out)? == Outcome::Failed {
+    if third_party::run(repo, Mode::Check, out)? == Outcome::Failed {
         fail = true;
     }
 
     // 8: the citations list is what the manifest and the citations give.
-    if citations::run(root, citations::Mode::Check, out)? == Outcome::Failed {
+    if citations::run(repo, citations::Mode::Check, out)? == Outcome::Failed {
         fail = true;
     }
     Ok(if fail {

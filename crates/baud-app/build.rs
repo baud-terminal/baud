@@ -57,16 +57,36 @@ fn identifier() -> (String, Option<SystemTime>) {
     }
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it");
     let crate_dir = std::fs::canonicalize(&manifest).expect("the package's folder");
+    // The repository git's own variables name, or the one found at the
+    // crate's folder; each git call below is given all three explicitly,
+    // so a variable a hook exported reaches none of them.
+    let found = Command::new("git")
+        .arg("-C")
+        .arg(&crate_dir)
+        .args(["rev-parse", "--absolute-git-dir", "--show-toplevel"])
+        .args(["--git-path", "index"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        });
+    let repo = match found.as_deref() {
+        Some([dir, tree, index]) => Some((dir.clone(), tree.clone(), crate_dir.join(index))),
+        _ => None,
+    };
     let git = |args: &[&str]| {
-        // Asked of the crate's folder, whatever a hook this build runs
-        // under has exported.
+        let (dir, tree, index) = repo.as_ref()?;
         let out = Command::new("git")
             .arg("-C")
             .arg(&crate_dir)
             .args(args)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
+            .env("GIT_DIR", dir)
+            .env("GIT_WORK_TREE", tree)
+            .env("GIT_INDEX_FILE", index)
             .output()
             .ok()?;
         out.status

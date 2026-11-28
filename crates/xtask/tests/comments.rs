@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::comments::{self, Found, Hit, LineNo, Rule, TermLine, Terms};
 use xtask::features_since::Exit;
+use xtask::repo::Repo as Git;
 
 /// Line 2 refuses the invented terminal's name and allows its keyboard
 /// protocol; line 3 is a second term, so a hit has to name the right line.
@@ -378,9 +379,7 @@ impl Repo {
             .current_dir(&self.0)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1");
-        for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
-            c.env_remove(v);
-        }
+        Git::at(&self.0).env(&mut c);
         let out = c.output().expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }
@@ -393,7 +392,8 @@ impl Repo {
 
     fn run(&self, args: &[&str], terms: Option<&OsStr>) -> (Exit, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let e = comments::run(args, &self.0, terms, &mut out, &mut err).expect("the gate");
+        let e =
+            comments::run(args, &Git::at(&self.0), terms, &mut out, &mut err).expect("the gate");
         let s = |b: Vec<u8>| String::from_utf8(b).expect("UTF-8");
         (e, s(out), s(err))
     }

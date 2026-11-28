@@ -60,6 +60,7 @@ use regex::Regex;
 use toml::{Table, Value};
 
 use crate::html::Count;
+use crate::repo::Repo;
 use crate::{no_python, py, sha256, text, toml10};
 
 pub const SIDECAR: &str = "docs/research/third-party.toml";
@@ -665,9 +666,10 @@ pub fn provenance(root: &Path, side: &Side) -> io::Result<Vec<String>> {
 }
 
 /// Checks 1 to 8.
-pub fn check(root: &Path, side: &Side, url: &BTreeMap<String, String>) -> io::Result<Vec<String>> {
+pub fn check(repo: &Repo, side: &Side, url: &BTreeMap<String, String>) -> io::Result<Vec<String>> {
+    let root = repo.work_tree();
     let mut errs = licence_and_readmes(root)?;
-    errs.extend(rowed(root, side, &no_python::tracked(root)?).0);
+    errs.extend(rowed(root, side, &no_python::tracked(repo)?).0);
     let mut seen: HashMap<&str, &str> = HashMap::new();
     for g in &side.upstream {
         if status_meaning(g.status).is_none() {
@@ -971,7 +973,8 @@ pub enum Outcome {
 }
 
 /// `cargo xtask third-party [--check]`, run against `root`.
-pub fn run(root: &Path, mode: Mode, out: &mut impl Write) -> io::Result<Outcome> {
+pub fn run(repo: &Repo, mode: Mode, out: &mut impl Write) -> io::Result<Outcome> {
+    let root = repo.work_tree();
     for need in [SIDECAR, MANIFEST, "LICENSES"] {
         if !exists(root, need) {
             writeln!(
@@ -1002,7 +1005,7 @@ pub fn run(root: &Path, mode: Mode, out: &mut impl Write) -> io::Result<Outcome>
         Err(e) => return stop(out, format!("{SIDECAR}: {e}")),
     };
     let url = urls(man);
-    let mut errs = check(root, &side, &url)?;
+    let mut errs = check(repo, &side, &url)?;
     // A tree with no notices file, as the tests' small trees are, has no
     // section; the tree's own is held to CREDITS.txt by the credits tests.
     let notices = text::read_universal(&root.join(crate::credits::OUT)).ok();
@@ -1030,7 +1033,7 @@ pub fn run(root: &Path, mode: Mode, out: &mut impl Write) -> io::Result<Outcome>
                 "  ok   {total} sources and {} other entries indexed, {} licence texts, {} fonts",
                 side.tree.len(),
                 side.text.len(),
-                rowed(root, &side, &no_python::tracked(root)?).1.0
+                rowed(root, &side, &no_python::tracked(repo)?).1.0
             )?;
             Ok(Outcome::Passed)
         }

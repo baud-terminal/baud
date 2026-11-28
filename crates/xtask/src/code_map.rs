@@ -45,6 +45,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::features_since::Exit;
+use crate::repo::Repo;
 
 /// The first line of every `MAP` the generator writes, and how pruning
 /// knows one.
@@ -858,10 +859,10 @@ fn module_path(package: Option<&(String, String)>, file: &str) -> String {
     segs.join("::")
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("git")
+fn git(repo: &Repo, args: &[&str]) -> Result<String, String> {
+    let out = repo
+        .git()
         .args(args)
-        .current_dir(root)
         .output()
         .map_err(|e| format!("git {}: {e}", args.join(" ")))?;
     if !out.status.success() {
@@ -1190,11 +1191,13 @@ fn index_cell(s: &str) -> String {
 /// Maps the tree at `root` into `out`. Whatever fails is named in the
 /// report's error and on `MAP`'s `error:` line; `MAP` is written last and
 /// always.
-pub fn generate(root: &Path, out: &Path) -> Report {
+pub fn generate(repo: &Repo, out: &Path) -> Report {
+    let root = repo.work_tree();
     let mut errors = Vec::new();
     let mut report = Report::default();
-    let tree = git(root, &["rev-parse", "HEAD^{tree}"]).map(|s| s.trim().to_string());
-    let commit = git(root, &["rev-parse", "HEAD"]).map(|s| s.trim().to_string());
+    let tree = git(repo, &["rev-parse", &format!("{}^{{tree}}", repo.tip())])
+        .map(|s| s.trim().to_string());
+    let commit = git(repo, &["rev-parse", repo.tip()]).map(|s| s.trim().to_string());
     let (tree, commit) = match (tree, commit) {
         (Ok(t), Ok(c)) => (t, c),
         (Err(e), _) | (_, Err(e)) => {
@@ -1205,7 +1208,7 @@ pub fn generate(root: &Path, out: &Path) -> Report {
     if let Err(e) = fs::create_dir_all(out) {
         errors.push(format!("{}: {e}", out.display()));
     }
-    let files: Vec<String> = match git(root, &["ls-files", "-z", "--", "*.rs"]) {
+    let files: Vec<String> = match git(repo, &["ls-files", "-z", "--", "*.rs"]) {
         Ok(s) => {
             let mut f: Vec<String> = s
                 .split('\0')
@@ -1340,7 +1343,7 @@ pub fn prune(root: &Path, keep: Keep) -> io::Result<Vec<PathBuf>> {
 }
 
 /// `code-map --out DIR [--prune ROOT --keep N]`, or the prune alone.
-pub fn run(args: &[&str], root: &Path, out: &mut impl Write) -> io::Result<Exit> {
+pub fn run(args: &[&str], repo: &Repo, out: &mut impl Write) -> io::Result<Exit> {
     let mut dest = None;
     let mut prune_root = None;
     let mut keep = None;
@@ -1371,7 +1374,7 @@ pub fn run(args: &[&str], root: &Path, out: &mut impl Write) -> io::Result<Exit>
         return Ok(Exit(2));
     }
     if let Some(dir) = dest {
-        let r = generate(root, &dir);
+        let r = generate(repo, &dir);
         writeln!(
             out,
             "code-map: {} files, {} items in {}",

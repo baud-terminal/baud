@@ -41,8 +41,17 @@ impl Drop for Repo {
 /// `git` with no configuration but the identity and the date given.
 fn git(who: (&str, &str), args: &[&str], input: &[u8]) -> String {
     let (name, email) = who;
+    // The bare repository the call names: `init`'s last word, or the word
+    // after `--git-dir`. A bare repository has no work tree.
+    let bare = match args {
+        ["init", .., at] | ["--git-dir", at, ..] => *at,
+        _ => panic!("git {args:?}: no bare repository named"),
+    };
     let mut child = Command::new("git")
         .args(args)
+        .env("GIT_DIR", bare)
+        .env("GIT_INDEX_FILE", format!("{bare}/index"))
+        .env_remove("GIT_WORK_TREE")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_AUTHOR_NAME", name)

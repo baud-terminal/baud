@@ -61,12 +61,12 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
 use std::ops::Range;
-use std::path::Path;
-use std::process::Command;
+
 use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::repo::Repo;
 use crate::scan_audit::Line;
 use crate::sources;
 use crate::third_party::Outcome;
@@ -575,14 +575,10 @@ pub fn scan(path: &str, bytes: &[u8], pinned: &BTreeSet<String>) -> Vec<Finding>
     scan.found
 }
 
-/// What `git ls-files` lists at `root`, whatever repository a hook's
-/// environment names.
-pub fn tracked(root: &Path) -> io::Result<Vec<String>> {
-    let mut git = Command::new("git");
-    git.current_dir(root).args(["ls-files", "-z"]);
-    for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
-        git.env_remove(v);
-    }
+/// What `git ls-files` lists in `repo`.
+pub fn tracked(repo: &Repo) -> io::Result<Vec<String>> {
+    let mut git = repo.git();
+    git.args(["ls-files", "-z"]);
     let out = git.output()?;
     if !out.status.success() {
         return Err(io::Error::other(format!(
@@ -597,8 +593,9 @@ pub fn tracked(root: &Path) -> io::Result<Vec<String>> {
 }
 
 /// Every tracked file read; 1 on any use, each printed with its line.
-pub fn run(root: &Path, out: &mut impl Write) -> io::Result<Outcome> {
-    let files = tracked(root)?;
+pub fn run(repo: &Repo, out: &mut impl Write) -> io::Result<Outcome> {
+    let root = repo.work_tree();
+    let files = tracked(repo)?;
     let manifest = fs::read(root.join(MANIFEST)).unwrap_or_default();
     let pinned = pinned(&String::from_utf8_lossy(&manifest));
     let mut uses = 0usize;

@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use common::Tree;
 use xtask::features_since::{At, closing, lex, resolve, split_top, walk};
 use xtask::py_path::{basename, dirname, join, normpath, relpath, stem};
+use xtask::repo::Repo as Git;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -80,24 +81,23 @@ impl Repo {
         fs::write(p, bytes).expect("the file");
     }
 
-    fn scrub(c: &mut Command) -> &mut Command {
-        for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
-            c.env_remove(v);
-        }
+    fn scrub<'c>(&self, c: &'c mut Command) -> &'c mut Command {
+        Git::at(&self.0.0).env(c);
         c.env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
     }
 
     fn git(&self, args: &[&str]) -> String {
-        let out = Self::scrub(
-            Command::new("git")
-                .args(["-c", "user.name=x", "-c", "user.email=x@example.org"])
-                .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
-                .args(args)
-                .current_dir(&self.0.0),
-        )
-        .output()
-        .expect("git");
+        let out = self
+            .scrub(
+                Command::new("git")
+                    .args(["-c", "user.name=x", "-c", "user.email=x@example.org"])
+                    .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
+                    .args(args)
+                    .current_dir(&self.0.0),
+            )
+            .output()
+            .expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     }
@@ -111,7 +111,7 @@ impl Repo {
         let bin = env!("CARGO_BIN_EXE_xtask");
         let mut c = Command::new(bin);
         c.arg("features-since").args(args).current_dir(dir);
-        Self::scrub(&mut c);
+        self.scrub(&mut c);
         if let Some(p) = path {
             c.env("PATH", p);
         }
@@ -139,7 +139,7 @@ impl Repo {
             .current_dir(&self.0.0)
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut child = Self::scrub(&mut c).spawn().expect("xtask");
+        let mut child = self.scrub(&mut c).spawn().expect("xtask");
         let started = Instant::now();
         while child.try_wait().expect("the child").is_none() {
             if started.elapsed() > Duration::from_secs(30) {
@@ -1507,7 +1507,8 @@ fn with_a_name_of_bytes(name: &[u8]) -> Repo {
     let mut entry = format!("100644,{blob},").into_bytes();
     entry.extend_from_slice(name);
     let run = |args: &[&OsStr]| {
-        let st = Repo::scrub(Command::new("git").args(args).current_dir(&r.0.0))
+        let st = r
+            .scrub(Command::new("git").args(args).current_dir(&r.0.0))
             .status()
             .expect("git");
         assert!(st.success(), "{args:?}");
@@ -1603,6 +1604,7 @@ fn every_module_the_scope_uses_reaches_every_crate() {
         [
             "use crate::py;",
             "use crate::py_path::{basename, dirname, join, normpath, realpath, relpath, stem};",
+            "use crate::repo::Repo;",
             "use crate::text;",
         ]
     );

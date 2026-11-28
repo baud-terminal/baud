@@ -90,6 +90,7 @@ pub mod pmc;
 pub mod publish;
 pub mod py;
 pub mod py_path;
+pub mod repo;
 pub mod scan_audit;
 pub mod scoped_test;
 pub mod sha256;

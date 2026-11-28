@@ -8,6 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::changelog::{Commits, Why, check, run};
+use xtask::repo::Repo as Git;
 use xtask::third_party::Outcome;
 
 mod exec;
@@ -235,8 +236,15 @@ impl Repo {
             .current_dir(dir)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1");
-        for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
-            c.env_remove(v);
+        if args.first() == Some(&"clone") {
+            // A clone makes a new repository where its last argument names,
+            // so no repository's variables apply to it: the one call made
+            // with them removed.
+            for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+                c.env_remove(v);
+            }
+        } else {
+            Git::at(dir).env(&mut c);
         }
         let out = c.output().expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");
@@ -261,7 +269,8 @@ impl Repo {
     /// `run` against `dir` with `cliff`: the outcome, stdout and stderr.
     fn run_in(&self, dir: &Path, cliff: &Path) -> (Outcome, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let o = run(dir, OsStr::new(cliff), &mut out, &mut err).expect("the inputs parse");
+        let o =
+            run(&Git::at(dir), OsStr::new(cliff), &mut out, &mut err).expect("the inputs parse");
         let text = |b: Vec<u8>| String::from_utf8(b).expect("UTF-8");
         (o, text(out), text(err))
     }

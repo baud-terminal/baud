@@ -15,6 +15,7 @@ use xtask::comments;
 use xtask::impl_audit::Counts;
 use xtask::page_text::{self, Options};
 use xtask::publish::{self, Flags};
+use xtask::repo::Repo;
 use xtask::scan_audit::{self, Limit};
 use xtask::sources;
 use xtask::third_party::{self, Mode, Outcome};
@@ -53,6 +54,22 @@ fn outcome(o: Outcome) -> ExitCode {
 
 fn run(args: &[&str]) -> Result<ExitCode, String> {
     let root = Path::new(".");
+    let (tip, args) = match args {
+        ["--tip", tip, rest @ ..] => (Some(*tip), rest),
+        _ => (None, args),
+    };
+    if tip.is_some() && !matches!(args.first(), Some(&("changelog" | "code-map" | "comments"))) {
+        return Err("--tip: only changelog, code-map and comments read a tip".to_string());
+    }
+    // The repository git's variables name, or the one found here; built
+    // only by the commands that run git.
+    let repo = || -> Result<Repo, String> {
+        let r = Repo::from_env(root).map_err(|e| format!("the repository: {e}"))?;
+        Ok(match tip {
+            Some(t) => r.with_tip(t),
+            None => r,
+        })
+    };
     let mut stdout = io::stdout().lock();
     match args {
         ["audit"] => {
@@ -82,7 +99,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
         }
         ["changelog"] => {
             let o = changelog::run(
-                root,
+                &repo()?,
                 OsStr::new("git-cliff"),
                 &mut stdout,
                 &mut io::stderr().lock(),
@@ -114,15 +131,15 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         ["sources"] => {
-            let o = sources::run(root, &mut stdout).map_err(|e| e.to_string())?;
+            let o = sources::run(&repo()?, &mut stdout).map_err(|e| e.to_string())?;
             Ok(outcome(o))
         }
         ["citations", rest @ ..] => {
             let o = match rest {
-                [] => citations::run(root, citations::Mode::Write, &mut stdout),
-                ["--check"] => citations::run(root, citations::Mode::Check, &mut stdout),
+                [] => citations::run(&repo()?, citations::Mode::Write, &mut stdout),
+                ["--check"] => citations::run(&repo()?, citations::Mode::Check, &mut stdout),
                 ["--merge", fragments @ ..] if !fragments.is_empty() => {
-                    citations::merge(root, fragments, &mut stdout)
+                    citations::merge(&repo()?, fragments, &mut stdout)
                 }
                 _ => return Err(format!("not an option: {}", rest.join(" "))),
             }
@@ -134,7 +151,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
             Ok(outcome(o))
         }
         ["no-python"] => {
-            let o = no_python::run(root, &mut stdout).map_err(|e| e.to_string())?;
+            let o = no_python::run(&repo()?, &mut stdout).map_err(|e| e.to_string())?;
             Ok(outcome(o))
         }
         ["features", rest @ ..] if rest.len() <= 1 => {
@@ -150,13 +167,15 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
         ["feature-arms", rest @ ..] => {
             let root = fs::canonicalize(root).map_err(|e| format!("the repository: {e}"))?;
             let settings = feature_arms::Settings::from_env();
+            let r = repo()?;
+            let since = |rev: &str| feature_arms::since(&r, rev);
             let cargo = feature_arms::Cargo { root: root.clone() };
             let gate = feature_arms::Gate {
                 root: &root,
                 crates: &feature_arms::CRATES,
                 settings: &settings,
                 check: &cargo,
-                since: &feature_arms::since,
+                since: &since,
             };
             let exit = feature_arms::run(&gate, rest, &mut stdout).map_err(|e| e.to_string())?;
             Ok(ExitCode::from(exit.0))
@@ -172,6 +191,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
             let root = fs::canonicalize(root).map_err(|e| format!("the repository: {e}"))?;
             let shell = scoped_test::Shell {
                 root: root.clone(),
+                repo: repo()?,
                 start: Instant::now(),
             };
             let os = scoped_test::Os::this();
@@ -180,11 +200,12 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
             Ok(ExitCode::from(exit.0))
         }
         ["features-since", rest @ ..] => {
-            let exit = features_since::run(rest, &mut stdout).map_err(|e| e.to_string())?;
+            let exit =
+                features_since::run(&repo()?, rest, &mut stdout).map_err(|e| e.to_string())?;
             Ok(ExitCode::from(exit.0))
         }
         ["test-scope", rest @ ..] => {
-            let exit = test_scope::run(rest, &mut stdout).map_err(|e| e.to_string())?;
+            let exit = test_scope::run(&repo()?, rest, &mut stdout).map_err(|e| e.to_string())?;
             Ok(ExitCode::from(exit))
         }
         ["third-party", rest @ ..] if rest.len() <= 1 => {
@@ -193,7 +214,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
                 ["--check"] => Mode::Check,
                 _ => return Err(format!("not an option: {}", rest.join(" "))),
             };
-            let o = third_party::run(root, mode, &mut stdout).map_err(|e| e.to_string())?;
+            let o = third_party::run(&repo()?, mode, &mut stdout).map_err(|e| e.to_string())?;
             Ok(outcome(o))
         }
         ["credits", rest @ ..] if rest.len() <= 1 => {
@@ -252,14 +273,14 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
             Ok(ExitCode::from(exit.0))
         }
         ["code-map", rest @ ..] => {
-            let exit = code_map::run(rest, root, &mut stdout).map_err(|e| e.to_string())?;
+            let exit = code_map::run(rest, &repo()?, &mut stdout).map_err(|e| e.to_string())?;
             Ok(ExitCode::from(exit.0))
         }
         ["comments", rest @ ..] => {
             let terms = env::var_os(comments::TERMS_VAR);
             let exit = comments::run(
                 rest,
-                root,
+                &repo()?,
                 terms.as_deref(),
                 &mut stdout,
                 &mut io::stderr().lock(),
@@ -280,6 +301,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
                  | loop-head [--fn NAME] [--no-pageoff] A [B] | vt-table <results> [<baseline>] \
                  | pmc <export.xml> | forbidden <patterns> <controls> <file>... \
                  | comments --check <base> [-- <pathspec>...] \
+                 | --tip <rev> changelog|code-map|comments ... \
                  | code-map --out <dir> [--prune <root> --keep <n>]"
             );
             Ok(ExitCode::from(2))

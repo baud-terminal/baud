@@ -8,6 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::no_python::{self, Form};
+use xtask::repo::Repo;
 use xtask::third_party::Outcome;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -33,9 +34,7 @@ impl Tree {
     fn git(&self, args: &[&str]) {
         let mut git = Command::new("git");
         git.current_dir(&self.0).args(args);
-        for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
-            git.env_remove(v);
-        }
+        Repo::at(&self.0).env(&mut git);
         let out = git.output().expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }
@@ -51,7 +50,7 @@ impl Tree {
     /// The gate's verdict and report on what is staged.
     fn run(&self) -> (Outcome, String) {
         let mut out = Vec::new();
-        let o = no_python::run(&self.0, &mut out).expect("the gate");
+        let o = no_python::run(&Repo::at(&self.0), &mut out).expect("the gate");
         (o, String::from_utf8(out).expect("UTF-8"))
     }
 }
@@ -520,12 +519,17 @@ fn repository() -> &'static Path {
 #[test]
 fn the_repository_holds_no_python_and_runs_none() {
     let mut out = Vec::new();
-    let o = no_python::run(repository(), &mut out).expect("the gate");
+    let o = no_python::run(
+        &Repo::from_env(repository()).expect("the repository"),
+        &mut out,
+    )
+    .expect("the gate");
     let report = String::from_utf8(out).expect("UTF-8");
     assert_eq!(o, Outcome::Passed, "{report}");
     // The own files and a pinned source were among what it listed, so the
     // pass is over the repository, not over an empty listing.
-    let files = no_python::tracked(repository()).expect("git");
+    let files =
+        no_python::tracked(&Repo::from_env(repository()).expect("the repository")).expect("git");
     for own in no_python::OWN {
         assert!(files.iter().any(|f| f == own), "{own} is not tracked");
     }

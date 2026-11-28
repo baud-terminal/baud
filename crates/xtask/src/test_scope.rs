@@ -93,6 +93,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use crate::features_since::{Scan, everything, lex, walk};
+use crate::repo::Repo;
 
 /// Paths whose change reaches every gate, on top of `features-since`'s:
 /// the configuration under `.config/` but [`NEXTEST`], and the hooks'.
@@ -646,8 +647,9 @@ pub fn plan(i: &Inputs) -> Plan {
     plan
 }
 
-fn git(args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = Command::new("git")
+fn git(repo: &Repo, args: &[&str]) -> Result<Vec<u8>, String> {
+    let out = repo
+        .git()
         .args(args)
         .output()
         .map_err(|e| format!("git: {e}"))?;
@@ -671,17 +673,17 @@ fn split_z(raw: &[u8], into: &mut BTreeSet<String>) -> Result<(), String> {
 
 /// The changed paths: between two commits, or between one and the working
 /// tree with untracked files.
-pub fn changed(from: &str, to: Option<&str>) -> Result<Vec<String>, String> {
+pub fn changed(repo: &Repo, from: &str, to: Option<&str>) -> Result<Vec<String>, String> {
     let mut paths = BTreeSet::new();
     let mut args = vec!["diff", "--name-only", "--no-renames", "-z", from];
     if let Some(to) = to {
         args.push(to);
     }
     args.push("--");
-    split_z(&git(&args)?, &mut paths)?;
+    split_z(&git(repo, &args)?, &mut paths)?;
     if to.is_none() {
         split_z(
-            &git(&["ls-files", "--others", "--exclude-standard", "-z"])?,
+            &git(repo, &["ls-files", "--others", "--exclude-standard", "-z"])?,
             &mut paths,
         )?;
     }
@@ -690,13 +692,13 @@ pub fn changed(from: &str, to: Option<&str>) -> Result<Vec<String>, String> {
 
 /// The diff of [`NEXTEST`] between `from` and `to`, or between `from` and
 /// the working tree. An untracked file is all added lines.
-fn nextest_diff(from: &str, to: Option<&str>) -> Result<String, String> {
+fn nextest_diff(repo: &Repo, from: &str, to: Option<&str>) -> Result<String, String> {
     let mut args = vec!["diff", "--no-color", "--no-ext-diff", "-U0", from];
     if let Some(to) = to {
         args.push(to);
     }
     args.extend(["--", NEXTEST]);
-    let diff = String::from_utf8_lossy(&git(&args)?).into_owned();
+    let diff = String::from_utf8_lossy(&git(repo, &args)?).into_owned();
     if to.is_some() || !diff.is_empty() {
         return Ok(diff);
     }
@@ -796,7 +798,7 @@ pub fn sources(packages: &[Package]) -> Vec<(String, Vec<String>)> {
 }
 
 /// The command: prints the plan, exit 0; a bad command line, exit 2.
-pub fn run(args: &[&str], out: &mut impl Write) -> io::Result<u8> {
+pub fn run(repo: &Repo, args: &[&str], out: &mut impl Write) -> io::Result<u8> {
     let (from, to) = match args {
         [from, to] => (*from, Some(*to)),
         [rev] => (*rev, None),
@@ -806,14 +808,14 @@ pub fn run(args: &[&str], out: &mut impl Write) -> io::Result<u8> {
         }
     };
     let computed = (|| -> Result<Scope, String> {
-        let paths = changed(from, to)?;
+        let paths = changed(repo, from, to)?;
         let packages = packages()?;
         let scan = Scan::load().ok_or("the workspace could not be scanned")?;
         let reach = |p: &[String]| scan.reach(p);
         let sources = sources(&packages);
         let plan_of = |base: &str, paths: &[String]| -> Result<Plan, String> {
             let named = if paths.iter().any(|p| p == NEXTEST) {
-                named(&nextest_diff(base, to)?)
+                named(&nextest_diff(repo, base, to)?)
             } else {
                 Vec::new()
             };
@@ -829,7 +831,7 @@ pub fn run(args: &[&str], out: &mut impl Write) -> io::Result<u8> {
         let Some(to) = to else {
             return Ok(Scope::Plan(whole));
         };
-        if let Some(t) = tried(to) {
+        if let Some(t) = tried(repo, to) {
             match (&t.covered, &whole.full) {
                 (_, None) if t.plain == Plain::Yes => return Ok(Scope::Tried(t.why, Vec::new())),
                 (None, Some(_)) => {}
@@ -846,7 +848,7 @@ pub fn run(args: &[&str], out: &mut impl Write) -> io::Result<u8> {
         if whole.full.is_some() {
             return Ok(Scope::Plan(whole));
         }
-        if let Some(n) = nearest(to, &paths) {
+        if let Some(n) = nearest(repo, to, &paths) {
             let from_tree = plan_of(&n.hash, &n.paths)?;
             if from_tree.full.is_none() {
                 return Ok(Scope::FromTried(n.tree, from_tree));
@@ -901,7 +903,7 @@ struct Nearest {
 /// the later line of the file `BAUD_TRIED_TREES` names among equals, when
 /// it touches fewer than `whole`. A line names a tree, its lane, its
 /// commit and its time; a tree this repository does not hold is skipped.
-fn nearest(to: &str, whole: &[String]) -> Option<Nearest> {
+fn nearest(repo: &Repo, to: &str, whole: &[String]) -> Option<Nearest> {
     let list = std::env::var_os("BAUD_TRIED_TREES")?;
     let text = fs::read_to_string(list).ok()?;
     let mut best: Option<Nearest> = None;
@@ -910,10 +912,12 @@ fn nearest(to: &str, whole: &[String]) -> Option<Nearest> {
         let Some(tree) = fields.next() else {
             continue;
         };
-        if !tree.bytes().all(|b| b.is_ascii_hexdigit()) || git(&["cat-file", "-e", tree]).is_err() {
+        if !tree.bytes().all(|b| b.is_ascii_hexdigit())
+            || git(repo, &["cat-file", "-e", tree]).is_err()
+        {
             continue;
         }
-        let Ok(paths) = changed(tree, Some(to)) else {
+        let Ok(paths) = changed(repo, tree, Some(to)) else {
             continue;
         };
         if best.as_ref().is_none_or(|b| paths.len() <= b.paths.len()) {
@@ -1035,11 +1039,11 @@ fn uncovered(mut plan: Plan, c: &Covered, range: Range) -> Vec<String> {
 /// Whether a try already ran `to`'s tree clean: a line of the file
 /// `BAUD_TRIED_TREES` names starts with its tree hash. What those lines
 /// cover, when one does.
-fn tried(to: &str) -> Option<Tried> {
+fn tried(repo: &Repo, to: &str) -> Option<Tried> {
     let list = std::env::var_os("BAUD_TRIED_TREES")?;
     let text = fs::read_to_string(list).ok()?;
     let spec = format!("{to}^{{tree}}");
-    let tree = git(&["rev-parse", "--verify", "--quiet", &spec]).ok()?;
+    let tree = git(repo, &["rev-parse", "--verify", "--quiet", &spec]).ok()?;
     let tree = std::str::from_utf8(&tree).ok()?.trim().to_string();
     if tree.is_empty() {
         return None;

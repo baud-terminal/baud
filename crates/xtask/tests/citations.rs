@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use common::base;
 use xtask::citations::{self, Mode};
+use xtask::repo::Repo;
 use xtask::third_party::Outcome;
 
 const M: &str = "docs/research/sources/MANIFEST.toml";
@@ -133,7 +134,7 @@ fn a_merge_adds_a_fragments_rows_once_and_lists_them() {
     let frag = frag.to_str().expect("a path").to_string();
     for added in ["  ok   1 rows added", "  ok   0 rows added"] {
         let mut out = Vec::new();
-        let o = citations::merge(&t.0, &[frag.as_str()], &mut out).expect("a merge");
+        let o = citations::merge(&Repo::at(&t.0), &[frag.as_str()], &mut out).expect("a merge");
         let out = String::from_utf8(out).expect("UTF-8");
         assert_eq!(o, Outcome::Passed, "{out}");
         assert!(out.starts_with(added), "{out}");
@@ -160,7 +161,7 @@ fn merged(t: &common::Tree, rows: &str) -> (Outcome, String, String) {
     t.stage();
     let frag = frag.to_str().expect("a path").to_string();
     let mut out = Vec::new();
-    let o = citations::merge(&t.0, &[frag.as_str()], &mut out).expect("a merge");
+    let o = citations::merge(&Repo::at(&t.0), &[frag.as_str()], &mut out).expect("a merge");
     (o, String::from_utf8(out).expect("UTF-8"), frag)
 }
 
@@ -264,6 +265,11 @@ fn repository() -> PathBuf {
 #[test]
 fn the_repositorys_list_is_current() {
     let mut out = Vec::new();
-    let o = citations::run(&repository(), Mode::Check, &mut out).expect("a run");
+    let o = citations::run(
+        &Repo::from_env(&repository()).expect("the repository"),
+        Mode::Check,
+        &mut out,
+    )
+    .expect("a run");
     assert_eq!(o, Outcome::Passed, "{}", String::from_utf8_lossy(&out));
 }
