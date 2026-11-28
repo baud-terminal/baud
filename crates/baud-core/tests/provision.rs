@@ -175,6 +175,38 @@ fn storage_reports_the_band_it_gave() {
     }
 }
 
+/// **A screen one table can't hold is banded whole**: 768x180, a 4K
+/// output at a 5x12 cell, keeps its 180 rows in more than one band where
+/// one table would cut it to 84; a screen one table holds stays single; a
+/// side past `MAX_COLS` x `MAX_ROWS` is cut to it, and a side of none is
+/// one.
+#[test]
+fn a_screen_past_one_table_is_banded_whole() {
+    assert_eq!(
+        Provision::clamped(&ws!(768, 180)).geometry().1.index(),
+        84,
+        "the control: one table cuts it"
+    );
+    let p = Provision::fit(&ws!(768, 180));
+    assert_eq!(p.mode(), Mode::Banded(Banding::Auto));
+    assert_eq!(p.geometry(), ws!(768, 180).geometry());
+    let mut owned = Owned::new(p);
+    assert_eq!(owned.storage().row_capacity().index(), 180);
+    assert!(owned.band_rows().rows().index() < 180, "more than one band");
+
+    assert_eq!(
+        Provision::fit(&ws!(80, 24)),
+        Provision::of(&ws!(80, 24)).unwrap()
+    );
+    let most = u16::try_from(MAX_ROWS).unwrap();
+    let widest = u16::try_from(MAX_COLS).unwrap();
+    assert_eq!(
+        Provision::fit(&ws!(u16::MAX, u16::MAX)).geometry(),
+        ws!(widest, most).geometry()
+    );
+    assert_eq!(Provision::fit(&ws!(0, 0)).geometry(), ws!(1, 1).geometry());
+}
+
 /// **A banded shape is refused when not one of its rows fits a band**, at
 /// the widest pitch any cache line gives its columns: with bands of 2,048
 /// slots a 2048-wide row can't fit and an 80-wide one can. At

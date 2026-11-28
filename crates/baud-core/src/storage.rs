@@ -1467,9 +1467,8 @@ pub enum Banding {
 
 /// **One rendition table for the screen, or a table for each band of
 /// rows.** Single is every provision [`Provision::of`] admits; banded is
-/// the 8K grid's (design-grid-8k), and until its storage is built a banded
-/// provision is stored as single with its rows clamped, one band of all of
-/// them (`Owned::band_rows`).
+/// a screen past one table's ([`Provision::fit`]) and the forced-band
+/// entries' ([`Provision::banded`]), a table each `Owned::band_rows`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Single,
@@ -1541,6 +1540,27 @@ impl Provision {
             mode: Mode::Single,
             band_slots: BAND_SLOTS,
         }
+    }
+
+    /// **`ws` whole, in one table when it fits and banded when it does
+    /// not**: each side at least one and at most `MAX_COLS` x `MAX_ROWS`,
+    /// and no row cut to fit one table.
+    pub fn fit(ws: &WinSize) -> Provision {
+        let side = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+        let ws = WinSize {
+            ws_col: ws.ws_col.clamp(1, side(MAX_COLS)),
+            ws_row: ws.ws_row.clamp(1, side(MAX_ROWS)),
+        };
+        let rows = BandRows::of(ws.geometry().1);
+        // A width whose row no band holds is cut to one table's rows.
+        Provision::of(&ws)
+            .or_else(|_| {
+                Provision::banded_in(&ws, rows, BAND_SLOTS).map(|p| Provision {
+                    mode: Mode::Banded(Banding::Auto),
+                    ..p
+                })
+            })
+            .unwrap_or_else(|_| Provision::clamped(&ws))
     }
 
     /// **`ws` banded, `band` rows a band**: the oracle's and the forced-band
