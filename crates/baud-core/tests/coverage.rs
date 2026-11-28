@@ -316,7 +316,7 @@ fn the_sm_row_names_every_mode_set_mode_acts_on() {
 
 /// Numbers quoted in prose must match the table they describe.
 ///
-/// **This exists because the numbers went stale twice.** README, CLAUDE.md and
+/// **This exists because the numbers went stale twice.** README, the working notes and
 /// MEASUREMENTS.md each quote "N rows at done" and README quotes a test count;
 /// after two rounds of protocol work they said 92 and 321 while the truth was
 /// 96 and 355. A number in prose that nothing checks is the same failure as a
@@ -340,7 +340,7 @@ fn quoted_counts_match_reality() {
         .count();
 
     let mut wrong = Vec::new();
-    for f in ["README.md", "CLAUDE.md", "MEASUREMENTS.md"] {
+    for f in ["README.md", "docs/working-notes.md", "MEASUREMENTS.md"] {
         let Ok(src) = fs::read_to_string(format!("{root}/{f}")) else {
             continue;
         };
