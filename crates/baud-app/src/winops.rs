@@ -559,6 +559,9 @@ pub struct WaylandWindow {
     /// The padding's gutter on each side, in the frame's pixels, which a
     /// resize in cells adds twice to each axis.
     pub pad: baud_font::Px,
+    /// The largest grid the storage holds, which a resize in cells is held
+    /// to.
+    pub most: Grid,
 }
 
 /// A toplevel state set or unset.
@@ -628,7 +631,7 @@ pub fn wayland(r: WindowRequest, w: &WaylandWindow) -> WaylandAction {
         SizeAsk::Screen => bound,
         SizeAsk::Exactly(n) => bound.map(|_| points(u32::from(n))),
     };
-    let max = crate::host::MAX_GRID;
+    let max = w.most;
     // The status line's rows beside the grid's: a resize in cells gives
     // the grid what it asks and keeps the line's row below it.
     let line = u32::try_from(w.status.index()).unwrap_or(0);
@@ -649,7 +652,7 @@ pub fn wayland(r: WindowRequest, w: &WaylandWindow) -> WaylandAction {
         SizeAsk::Keep => Some(points((u32::from(w.grid.rows) + line) * w.cell.1 + lit)),
         SizeAsk::Screen => bound,
         SizeAsk::Exactly(n) => Some(points(
-            (u32::from(n.clamp(1, max.ws_row)) + line) * w.cell.1 + lit,
+            (u32::from(n.clamp(1, max.rows)) + line) * w.cell.1 + lit,
         )),
     };
     match r {
@@ -676,7 +679,7 @@ pub fn wayland(r: WindowRequest, w: &WaylandWindow) -> WaylandAction {
                 cols,
                 w.grid.cols,
                 w.cell.0,
-                max.ws_col,
+                max.cols,
                 w.bounds.map(|b| b.0),
                 match w.marks {
                     baud_render::StatusMarks::On => 1,
@@ -749,6 +752,7 @@ pub fn wayland_abilities(bounds: BoundsEvent) -> baud_core::WindowAbilities {
         line: baud_font::Px::of(0),
         marks: baud_render::StatusMarks::Off,
         pad: baud_font::Px::of(0),
+        most: Grid::of_size(&crate::host::MAX_GRID),
     };
     baud_core::WindowAbilities::of(|r| {
         !matches!(wayland(r, &floating), WaylandAction::Unbuilt(u)
@@ -1220,7 +1224,34 @@ mod tests {
             line: baud_font::Px::of(0),
             marks: baud_render::StatusMarks::Off,
             pad: baud_font::Px::of(0),
+            most: Grid::of_size(&crate::host::MAX_GRID),
         }
+    }
+
+    /// **A resize in cells is held to the grid the storage holds**, not
+    /// to `MAX_GRID`: on storage of 768x180, 500 columns by 170 rows is
+    /// that many cells; past it, the storage's sides.
+    #[test]
+    fn a_resize_in_cells_is_held_to_the_storage_grid() {
+        let w = WaylandWindow {
+            bounds: Some((20_000, 20_000)),
+            most: Grid {
+                cols: 768,
+                rows: 180,
+            },
+            ..wayland_window()
+        };
+        let cells = |cols, rows| {
+            wayland(
+                WindowRequest::ResizeCells {
+                    rows: SizeAsk::Exactly(rows),
+                    cols: SizeAsk::Exactly(cols),
+                },
+                &w,
+            )
+        };
+        assert_eq!(cells(500, 170), WaylandAction::Resize(500 * 16, 170 * 32));
+        assert_eq!(cells(1000, 1000), WaylandAction::Resize(768 * 16, 180 * 32));
     }
 
     /// **What xdg-shell has, Linux does; the rest is counted with why**:
@@ -1847,6 +1878,7 @@ mod tests {
                     line: baud_font::Px::of(0),
                     marks: baud_render::StatusMarks::Off,
                     pad: baud_font::Px::of(0),
+                    most: Grid::of_size(&crate::host::MAX_GRID),
                 };
                 for m in M::ALL {
                     let lacks = !m.done_by(
@@ -1894,6 +1926,7 @@ mod tests {
             line: baud_font::Px::of(0),
             marks: baud_render::StatusMarks::Off,
             pad: baud_font::Px::of(0),
+            most: Grid::of_size(&crate::host::MAX_GRID),
         };
         for m in M::ALL.iter().copied().filter(|&m| below.has(m)) {
             let done = m.done_by(&|r| !matches!(wayland(r, &floating), WaylandAction::Unbuilt(_)));

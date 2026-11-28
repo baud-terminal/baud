@@ -334,9 +334,10 @@ pub(crate) fn whole_screen_scrolled(term: &Term<'_>, before: Before) -> bool {
 /// difference is no movement of anything, and read as one it subtracted
 /// past zero. A switch drops the selection and settles a slide, whichever
 /// way the read went. The rotation is read round the ring, and the
-/// alternate screen's ring is its provisioned rows, not the window's: 150
-/// in both drivers (`MAX_GRID`), so a read's count there is the lines it
-/// scrolled modulo 150, and past 75 of those it reads as lines taken back
+/// alternate screen's ring is its provisioned rows, not the window's:
+/// `MAX_GRID`'s 150 on macOS, the outputs' on Linux (`provision.rs`), so a
+/// read's count there is the lines it scrolled modulo those rows, and past
+/// half of them it reads as lines taken back
 /// (`the_alternate_screen_rides_round_its_provisioned_rows`).
 pub(crate) fn live_moved(term: &Term<'_>, before: Before) -> Ring {
     if switched(term, before) {

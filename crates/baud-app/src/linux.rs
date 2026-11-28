@@ -106,9 +106,7 @@
 use crate::bell::{Bell, Rings, Update, UpdateClock};
 use crate::caret::{Blinks, Caret, Cycle, Gate, NonBlinking, Owes};
 use crate::config::Config;
-use crate::host::{
-    FIRST_PRESENT, MAX_GRID, cell_px, describe, host_geometry, startup_first, startup_mark,
-};
+use crate::host::{FIRST_PRESENT, cell_px, describe, host_geometry, startup_first, startup_mark};
 use crate::pty::{Outbox, Pty, Ready, wait};
 use baud_core::{Focus, Owned, PointerHides, Resized, Term};
 use baud_domain::{Cols, DecodeProgress, Rows, WinSize};
@@ -496,6 +494,9 @@ struct Driver {
     /// portal said of the desktop's text scale. Typographic sizes read it
     /// through [`Driver::type_px`]; the backing scale never does.
     type_size: crate::typesize::TypeSnapshot,
+    /// **The largest grid the storage holds** (`provision.rs`): a window
+    /// larger than that shows this many cells, inside the rest.
+    most: crate::width::Grid,
     /// The five-second report (`report.rs`): the loop's turns, the frames
     /// committed to the compositor, what the last frame cost and the links
     /// activated, logged at `info` from the end of each turn, its deadline
@@ -597,12 +598,13 @@ enum Retyped {
 
 pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
     // `baud --grid COLSxROWS -e`: a link's window opens at the grid of the
-    // window it was asked from, within the grid baud provisions; else the
-    // grid before the compositor has said how large the window is.
-    let (given, first, sized) = match given {
-        Some((run, Some(g))) => (Some(run), g.within(&MAX_GRID), FirstSize::Grid),
-        Some((run, None)) => (Some(run), FIRST, FirstSize::Compositor),
-        None => (None, FIRST, FirstSize::Compositor),
+    // window it was asked from, within the grid baud provisions (once the
+    // outputs have said what it is); else the grid before the compositor
+    // has said how large the window is.
+    let (given, asked, sized) = match given {
+        Some((run, Some(g))) => (Some(run), Some(g), FirstSize::Grid),
+        Some((run, None)) => (Some(run), None, FirstSize::Compositor),
+        None => (None, None, FirstSize::Compositor),
     };
     // **The default config, before the config is read**: written once when
     // none is anywhere baud looks (`default_config.rs`), so the watch below
@@ -648,7 +650,7 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
     // **The outputs, before the storage is provisioned**: the registry's
     // round trip, and where it offered an output a second one after the
     // binds, which that output's `mode`, `scale` and `done` precede
-    // (`Window::outputs_settled`). The provision is still `MAX_GRID`.
+    // (`Window::outputs_settled`).
     let mut conn = match Connection::connect() {
         Ok(c) => c,
         Err(e) => {
@@ -693,10 +695,53 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
     // and names the dialog's parent (`Window::exported`).
     window.export(&mut conn.sender());
     startup_mark("wayland");
+    // **A point at the desktop's size** (`typesize.rs`): until the portal
+    // answers, the desktop's 96 dpi at scale 1.
+    let type_size = crate::typesize::TypeSnapshot {
+        mode: cfg.font_dpi,
+        ..crate::typesize::TypeSnapshot::UNTOLD
+    };
+    // **The storage, sized for the outputs** (`provision.rs`): each
+    // output's grid at the smallest font the zoom reaches, at that output's
+    // scale and a point as it reads now, held whole. A desktop that later
+    // makes a point smaller gets a grid capped at this one.
+    let stack = crate::host::stack(&fonts);
+    let grids: Vec<WinSize> = window
+        .outputs()
+        .filter_map(|o| {
+            let px = crate::typesize::px_per_point(type_size, f64::from(o.scale)).0 as f32;
+            let size = PxSize::of(crate::fonts::SIZE_MIN * px)?;
+            let cell = baud_render::Metrics::of(stack.primary(), size)?;
+            match crate::provision::grid_on(&o, &cell) {
+                Ok(g) => Some(g),
+                Err(e) => {
+                    crate::warn!(
+                        "output: a side of {} px is past the {} px a frame is drawn to; \
+                         the storage is not sized for it",
+                        e.side.0,
+                        crate::provision::SIDE_MAX.0
+                    );
+                    None
+                }
+            }
+        })
+        .collect();
+    drop(stack);
+    let provision = crate::provision::provision(grids);
+    let most = provision.size();
+    crate::info!(
+        "storage: {} x {} cells, {:?}, the outputs' at {} pt",
+        most.ws_col,
+        most.ws_row,
+        provision.mode(),
+        crate::fonts::SIZE_MIN
+    );
+    let first = asked.map_or(FIRST, |g| g.within(&most));
+    let most = crate::width::Grid::of_size(&most);
     let geom = host_geometry();
     crate::info!("cache: {}", describe(&geom));
     let owned: &'static mut Owned = Box::leak(Box::new(
-        Owned::with_geometry(&MAX_GRID, &geom)
+        Owned::with_geometry(provision, &geom)
             .with_images(cfg.images)
             .with_clipboard(cfg.clipboard.budget)
             .with_printer(crate::print::budget(cfg.printing))
@@ -764,12 +809,6 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
     // no material modelled, the floor reads text against black to white.
     let theme = crate::palette::half_theme(half, &cfg.glass, cfg.floor, &halves);
     let margin = theme.bg.with_alpha(theme.bg_alpha);
-    // **A point at the desktop's size** (`typesize.rs`): until the portal
-    // answers, the desktop's 96 dpi at scale 1.
-    let type_size = crate::typesize::TypeSnapshot {
-        mode: cfg.font_dpi,
-        ..crate::typesize::TypeSnapshot::UNTOLD
-    };
     let type_px = crate::typesize::px_per_point(type_size, 1.0).0 as f32;
     let mut renderer = Renderer::new(
         crate::host::stack(&fonts),
@@ -812,6 +851,7 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
                 cfg.padding,
                 crate::typesize::px_per_point(type_size, 1.0).0,
             ),
+            most,
         };
         let ask = baud_core::WindowRequest::ResizeCells {
             rows: baud_core::SizeAsk::Exactly(first.ws_row),
@@ -1071,6 +1111,7 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
         notice,
         scheme: None,
         type_size,
+        most,
         report: crate::report::Polled::new(Instant::now(), crate::report::Logged::now()),
         latency: crate::latency::Latency::from_env(),
         read_buf: Vec::with_capacity(crate::pty::READ_BATCH),
@@ -4051,6 +4092,7 @@ impl Driver {
             line: self.renderer.lights_height(),
             marks: self.renderer.status_marks(),
             pad: self.gutter(),
+            most: self.most,
         };
         let toggle = |s: Set| match s {
             Set::On => Toggle::Set,
@@ -4129,6 +4171,7 @@ impl Driver {
             line: self.renderer.lights_height(),
             marks: self.renderer.status_marks(),
             pad: self.gutter(),
+            most: self.most,
         };
         let resized = match crate::winops::wayland_status(shown, self.term.window_ops()) {
             StatusChange::Resize => {
@@ -4302,6 +4345,7 @@ impl Driver {
             line: self.renderer.lights_height(),
             marks: self.renderer.status_marks(),
             pad: self.gutter(),
+            most: self.most,
         };
         let resized = match at.shown {
             Shown::Floating => {
@@ -4483,8 +4527,8 @@ impl Driver {
         let text_h = room_h
             .value()
             .saturating_sub(self.renderer.lights_height().value());
-        let cols = (text_w / m.cell_w.value().max(1)).clamp(1, u32::from(MAX_GRID.ws_col));
-        let rows = (text_h / m.cell_h.value().max(1)).clamp(1, u32::from(MAX_GRID.ws_row));
+        let cols = (text_w / m.cell_w.value().max(1)).clamp(1, u32::from(self.most.cols));
+        let rows = (text_h / m.cell_h.value().max(1)).clamp(1, u32::from(self.most.rows));
         // The status line's row is the window's, below the grid: the grid
         // is what is left, and the child is told it (`Term::status_rows`).
         let ws = crate::width::less_status(

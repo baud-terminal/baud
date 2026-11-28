@@ -420,11 +420,13 @@ the distance. At full speed it reads as a flicker; the page's ¼× shows it.
 
 - A trail rides output scrolling up, not down: a program scrolling the
   screen down (`SD`, or `RI` on the top row) leaves it where it was drawn.
-- A full-screen program on the alternate screen that scrolls more than 75
-  lines in one read can leave the trail in the wrong place. The alternate
-  screen keeps 150 rows however tall the window is, and the count of the
-  lines a read scrolled wraps round them: 76 to 150 lines leave the trail
-  where it was drawn, and 151 move it up one row.
+- A full-screen program on the alternate screen that scrolls more than half
+  the rows the storage is provisioned with in one read can leave the trail
+  in the wrong place. The alternate screen keeps those rows however tall the
+  window is -- 150 on macOS, and on Linux the most rows any output shows at
+  the smallest font -- and the count of the lines a read scrolled wraps
+  round them: at 150 rows, 76 to 150 lines leave the trail where it was
+  drawn, and 151 move it up one row.
 - A trail's particles -- the fire's embers, the lightning's sparks -- are not
   held off the cursor the way its body is, so one can cross it.
 

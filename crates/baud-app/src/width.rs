@@ -57,6 +57,14 @@ impl Grid {
         }
     }
 
+    /// The grid `ws` names.
+    pub fn of_size(ws: &WinSize) -> Grid {
+        Grid {
+            cols: ws.ws_col,
+            rows: ws.ws_row,
+        }
+    }
+
     pub fn ws(self) -> WinSize {
         WinSize {
             ws_col: self.cols,

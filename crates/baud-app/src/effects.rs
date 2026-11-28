@@ -703,8 +703,8 @@ mod tests {
     }
 
     /// The lines `trail_rides` gives each read of `n` line feeds in `ns`,
-    /// one after another, on a 24-row terminal over the storage both
-    /// drivers provision (`MAX_GRID`), after `setup`; with the live
+    /// one after another, on a 24-row terminal over the storage the macOS
+    /// driver provisions (`MAX_GRID`), after `setup`; with the live
     /// surface's ring.
     fn ridden_provisioned(setup: &[u8], ns: &[usize]) -> (Rows, Vec<Option<Rows>>) {
         let ws = baud_domain::WinSize {
@@ -737,8 +737,8 @@ mod tests {
     }
 
     /// **On the alternate screen a read's count wraps round the rows the
-    /// storage is provisioned with, not the window's**: both drivers
-    /// provision `MAX_GRID`'s 150 rows, so on a 24-row window a read of n
+    /// storage is provisioned with, not the window's**: on `MAX_GRID`'s 150
+    /// rows, the macOS driver's provision, on a 24-row window a read of n
     /// lines rides n round a ring of 150 -- the n mod 150 lines left over
     /// while they are at most 75, and nothing past that. So 13 lines ride,
     /// past half the window; 76 to 150 ride nothing; 151 ride one, 225

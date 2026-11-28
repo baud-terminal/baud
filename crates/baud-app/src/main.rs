@@ -293,6 +293,9 @@ mod film;
 // tools/baud-pictures logo: the tests only.
 #[cfg(test)]
 mod logo_film;
+// The storage's size from the outputs, at the zoom's smallest cell.
+#[cfg(target_os = "linux")]
+mod provision;
 // The UFO logo filmed without a window, for
 // tools/baud-pictures logo --ufo: the tests only.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
