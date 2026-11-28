@@ -14,7 +14,13 @@
 //! `AtlasStats::refused` and `Renderer::ink_refused`; zero unless a
 //! face is read at a variation).
 //!
-//! Usage: `frame <recording> [reps] [full|incremental]`.
+//! Usage: `frame <recording> [reps] [full|incremental] [cpu|cells]`.
+//!
+//! `cells` replays the recording through the cell path's CPU half
+//! (`CellState::build`, `timed_cells`) in place of the CPU arm's frame,
+//! and needs `--features gate-count`: every frame must reach the build
+//! once, and a run with a frame that does not is refused with exit 3.
+//! Without the feature it exits 2.
 //!
 //! `yes-<k>` in place of a recording replays no file: the bench writes
 //! `YES_LINES` lines of what `yes` prints through a tty, `y` and `CR LF`,
@@ -426,6 +432,146 @@ fn timed_frame(
     r.render(t, seal, target, damage)
 }
 
+/// **The cell path's frame the timer times**: the seal, then the cell
+/// path's CPU half (`CellState::build`) into heap slices the size of the
+/// presenter's mappings, with no trail stage to wait for. Its own symbol,
+/// kept out of line, for the counter gate as `timed_frame` is.
+#[cfg(all(target_os = "linux", feature = "gate-count"))]
+#[inline(never)]
+fn timed_cells<'f>(
+    cells: &'f mut baud_present_vulkan::present::CellState,
+    lent: baud_present_vulkan::cells::CellSlices<'f>,
+    r: &mut Renderer,
+    t: &mut Term<'_>,
+    damage: Damage,
+) -> Result<baud_present_vulkan::present::Built<'f>, baud_present_vulkan::frame::Failed> {
+    let seal = t.seal_writes();
+    let size = r.whole_size();
+    cells.build(lent, r, t, seal, &cells::NONE, damage, size, |_| None)
+}
+
+/// Which half a frame of the replay runs: the CPU arm's whole frame, or
+/// the cell path's CPU half.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Arm {
+    Cpu,
+    Cells,
+}
+
+/// **The cell path's arm**: the recording replayed in reads of `read`
+/// bytes, each read's frame built by `timed_cells`, `reps` times from a
+/// fresh renderer and state. Every frame must raise the build count by
+/// exactly one; the first that does not is refused, and the run exits 3.
+/// Under `BAUD_BENCH_OFF_PATH=1` each frame is the CPU arm's render in its
+/// place, which the count refuses: the control that the refusal fires.
+#[cfg(all(target_os = "linux", feature = "gate-count"))]
+mod cells {
+    use super::{Damage, Renderer, Term, timed_cells, timed_frame};
+    use baud_core::Owned;
+    use baud_domain::{BytePos, PackedCell, ReadLen, Rows, WinSize};
+    use baud_present_vulkan::cells::CellSlices;
+    use baud_present_vulkan::present::{Built, CellState, Inputs};
+    use baud_render::screens::SETS;
+    use baud_render::{GlyphMap, Resolved, Target};
+
+    pub(super) const NONE: Inputs<'static> = Inputs {
+        back: Rows::ZERO,
+        highlight: None,
+        composition: &None,
+    };
+
+    /// Each set's memory on the heap, at the sizes the presenter maps.
+    struct Heap {
+        copies: [Vec<PackedCell>; SETS],
+        styles: [Vec<Resolved>; SETS],
+        overlay: [Vec<u8>; SETS],
+    }
+
+    impl Heap {
+        fn of(t: &Term<'_>) -> Heap {
+            let (cols, rows) = baud_domain::TermRead::geometry(t);
+            let rows1 = rows.index() + 1;
+            let styles = baud_render::cell_styles_len(t, cols, rows).0;
+            let stride = baud_domain::TermRead::stride(t).index();
+            Heap {
+                copies: core::array::from_fn(|_| vec![PackedCell::EMPTY; stride * rows1]),
+                styles: core::array::from_fn(|_| vec![Resolved::default(); styles]),
+                overlay: core::array::from_fn(|_| vec![0; cols.index() * rows1]),
+            }
+        }
+
+        fn lend(&mut self) -> CellSlices<'_> {
+            CellSlices {
+                copies: self.copies.each_mut().map(|v| &mut v[..]),
+                styles: self.styles.each_mut().map(|v| &mut v[..]),
+                overlay: self.overlay.each_mut().map(|v| &mut v[..]),
+                maps: [None, None],
+            }
+        }
+    }
+
+    pub(super) fn run<'f, 'a>(
+        fresh: &dyn Fn() -> Renderer<'f, 'a>,
+        data: &[u8],
+        read: ReadLen,
+        reps: baud_render::Tally,
+        ws: &WinSize,
+        damage: Damage,
+    ) {
+        let off_path = std::env::var("BAUD_BENCH_OFF_PATH").as_deref() == Ok("1");
+        let mut best: Option<(std::time::Duration, usize)> = None;
+        for _ in 0..reps.value() {
+            let mut r = fresh();
+            let (w, h) = r.pixel_size();
+            let mut pixels = vec![0u32; usize::try_from(w.value() * h.value()).unwrap()];
+            let mut owned = Owned::new(ws);
+            let mut t = Term::new(owned.storage(), ws);
+            let entries: &'static mut [baud_render::MapEntry] =
+                Box::leak(GlyphMap::backing().into_boxed_slice());
+            let mut cells = CellState::new(GlyphMap::over(entries));
+            let mut heap = Heap::of(&t);
+            let (mut at, mut frames) = (0usize, 0usize);
+            let mut spent = std::time::Duration::ZERO;
+            while at < data.len() {
+                let n = read.index().min(data.len() - at);
+                t.write_at(BytePos::ZERO, &data[at..at + n]);
+                t.feed(BytePos::ZERO, ReadLen::from_index(n));
+                at += n;
+                let before = cells.built();
+                let f0 = std::time::Instant::now();
+                match off_path {
+                    true => {
+                        let mut target = Target::new(&mut pixels, w, w, h).unwrap();
+                        timed_frame(&mut r, &mut t, &mut target, damage);
+                    }
+                    false => match timed_cells(&mut cells, heap.lend(), &mut r, &mut t, damage) {
+                        Ok(Built::Cells(prepared)) => prepared.commit(),
+                        Ok(Built::Cpu(_)) | Err(_) => {}
+                    },
+                }
+                spent += f0.elapsed();
+                let d = cells.built().value() - before.value();
+                if d != 1 {
+                    eprintln!(
+                        "refused: frame {frames} did not reach CellState::build (built +{d})"
+                    );
+                    std::process::exit(3);
+                }
+                frames += 1;
+            }
+            if best.is_none_or(|(b, _)| spent < b) {
+                best = Some((spent, frames));
+            }
+        }
+        if let Some((spent, frames)) = best {
+            println!(
+                "cells: {frames} frames, best rep {spent:?}, {:?} a frame",
+                spent / u32::try_from(frames.max(1)).unwrap_or(u32::MAX)
+            );
+        }
+    }
+}
+
 /// The bytes of one line `yes-<k>` writes: `y`, `CR LF`.
 const YES_LINE: &[u8] = b"y\r\n";
 /// The lines `yes-<k>` writes: a 50-row screen filled, then 150 more.
@@ -446,7 +592,7 @@ const FRAME_TIMES: [&str; 8] = [
 fn main() {
     let measures = baud_bench::warm::measures_or_refuse();
     if measures == baud_bench::warm::Measures::Time {
-        baud_bench::warm::refuse_while_warm();
+        baud_bench::warm::refuse_while_warm_on_gpu();
     } else {
         baud_bench::warm::refuse_while_counting(&FRAME_TIMES);
     }
@@ -464,6 +610,15 @@ fn main() {
         Some("full") => Damage::Full,
         _ => Damage::Incremental,
     };
+    let arm = match args.next().as_deref() {
+        Some("cells") => Arm::Cells,
+        Some("cpu") | None => Arm::Cpu,
+        Some(other) => panic!("the arm is cpu or cells, not {other}"),
+    };
+    if arm == Arm::Cells && !cfg!(all(target_os = "linux", feature = "gate-count")) {
+        eprintln!("cells needs gate-count");
+        std::process::exit(2);
+    }
     let name = match which.as_str() {
         "btop" => "utf8/btop.raw".to_string(),
         "pipes" => "ascii/pipes.raw".to_string(),
@@ -615,6 +770,18 @@ fn main() {
         r.set_word_wrap(wrap);
         r
     };
+    #[cfg(all(target_os = "linux", feature = "gate-count"))]
+    if arm == Arm::Cells {
+        cells::run(
+            &fresh,
+            &data,
+            ReadLen::from_index(read),
+            baud_render::Tally::of(reps),
+            &ws,
+            damage,
+        );
+        return;
+    }
     let mut r = fresh();
     let (w, h) = r.pixel_size();
     let mut pixels = vec![0u32; usize::try_from(w.value() * h.value()).unwrap()];

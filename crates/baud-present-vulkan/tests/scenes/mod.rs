@@ -57,9 +57,10 @@ use baud_present_vulkan::cells::{
 };
 use baud_present_vulkan::chrome::Chrome;
 use baud_present_vulkan::draw::{Framing, Pass, Records, Scene, Texel, Texels};
-use baud_present_vulkan::frame::{Gpu, Target};
+use baud_present_vulkan::frame::{Failed, Gpu, Target};
 use baud_present_vulkan::lend::{Arm, Elems};
 use baud_present_vulkan::pipeline::Pipelines;
+use baud_present_vulkan::present::{CellState, Prepared};
 use baud_present_vulkan::sheets::Sheets;
 use baud_present_wayland::Px;
 use baud_render::cell_frame::{CellFrame, CellInputs, CellParts, build_with};
@@ -203,9 +204,12 @@ struct Held {
     pipes: Pipelines,
     mem: CellMemory,
     sheets: Sheets,
-    /// Each set's copy, table and overlay, the second map left lent.
-    lent: CellSlices,
+    /// Each set's copy, table and overlay.
+    lent: CellSlices<'static>,
     map: GlyphMap<'static>,
+    /// The frame drawn last, compared with the next; its glyph map is
+    /// over the second map's memory, which no frame here binds.
+    state: CellState,
 }
 
 /// **What a cell frame draws through**, handed to a scene that draws
@@ -216,22 +220,37 @@ pub struct Drawing<'s, 'f, 'a> {
     pub mem: &'s mut CellMemory,
     pub sheets: &'s mut Sheets,
     pub renderer: &'s mut Renderer<'f, 'a>,
+    pub state: &'s mut CellState,
 }
 
 impl Drawing<'_, '_, '_> {
     /// `input` drawn into `target`.
     pub fn draw(&mut self, input: &CellDraw<'_>, target: &Target) -> CellDrawn {
-        self.gpu
-            .draw_cells(
-                self.pipes,
-                self.mem,
-                self.sheets,
-                self.renderer,
-                input,
-                target,
-                Finish::WAIT,
-            )
+        self.draw_with(input, target, Finish::WAIT)
             .expect("a drawn cell frame")
+    }
+
+    /// **`input` made ready and drawn into `target`**, met as `finish`
+    /// says, and the last frame once drawn.
+    pub fn draw_with(
+        &mut self,
+        input: &CellDraw<'_>,
+        target: &Target,
+        finish: Finish<'_>,
+    ) -> Result<CellDrawn, Failed> {
+        let size = (FontPx::of(target.width.0), FontPx::of(target.height.0));
+        let prepared = Prepared::of(self.renderer, input, size, self.state);
+        let drawn = self.gpu.draw_cells(
+            self.pipes,
+            self.mem,
+            self.sheets,
+            &prepared,
+            self.renderer.atlas_mut(),
+            target,
+            finish,
+        )?;
+        prepared.commit();
+        Ok(drawn)
     }
 
     /// **`input` drawn whole into a new target** of the whole frame's
@@ -302,6 +321,7 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             .sheets(&baud_domain::contrast::CURVES[..])
             .expect("the sheets");
         let map = GlyphMap::over(lent.maps[0].take().expect("the first map"));
+        let state = CellState::new(GlyphMap::over(lent.maps[1].take().expect("the second map")));
         Arms {
             gpu,
             renderer,
@@ -315,6 +335,7 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
                 sheets,
                 lent,
                 map,
+                state,
             }),
             exceptions: Overlay::new(),
             screens: Screens::ringed(),
@@ -449,6 +470,7 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             sheets,
             lent,
             map,
+            state,
         } = self.held.as_mut().expect("the arms' memory");
         let input = CellDraw {
             set: frame.at,
@@ -479,6 +501,7 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             mem,
             sheets,
             renderer: &mut self.renderer,
+            state,
         };
         f(&mut drawing, &input)
     }
@@ -861,12 +884,13 @@ impl Drop for Arms<'_, '_, '_> {
             pipes,
             mem,
             sheets,
-            lent,
+            lent: _,
             map,
+            state,
         }) = self.held.take()
         {
             drop(map);
-            drop(lent);
+            drop(state);
             mem.destroy(self.gpu);
             sheets.destroy(self.gpu);
             pipes.destroy();

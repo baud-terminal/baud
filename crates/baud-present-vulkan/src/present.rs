@@ -37,23 +37,25 @@
 //! ([`Inputs`]).
 
 use crate::cells::{
-    CellDraw, CellMemory, CellSizes, CellSlices, End, Finish, Landing, MapSide, Met,
+    CellDraw, CellLast, CellMemory, CellSizes, CellSlices, Cu, CursorKind, End, Finish, Landing,
+    MapSide, Met, ShapeDraw, TrailU,
 };
+use crate::chrome::Chrome;
 use crate::damage::{TARGETS, TargetIx};
 use crate::frame::{Failed, Gpu, Target, Timeline};
 use crate::lend::{Arm, Elems};
 use crate::pipeline::{Blend as PipeBlend, Fragment, Fx, Pipelines, Skipped};
 use crate::sheets::Sheets;
 use baud_core::{Seal, Term};
-use baud_domain::{PackedCell, Row, RowExtent, Rows};
+use baud_domain::{Cols, FrameDamage, PackedCell, Row, RowExtent, Rows, WholeWhy};
 use baud_font::Px as FontPx;
 use baud_present_wayland::dmabuf::Point;
 use baud_present_wayland::{Changed, Px};
 use baud_render::cell_frame::{CellInputs, CellParts, build_with};
 use baud_render::screens::{SETS, Screens, SetIx};
 use baud_render::{
-    Candidate, Composition, GlyphMap, Instance, Kind, Leaving, Lent, Overlay, Redraw, Renderer,
-    SelectedSpan, StyleStamp,
+    BaseStamp, Candidate, Composition, Damage, GlyphMap, Instance, Kind, Leaving, Lent, Overlay,
+    Redraw, Renderer, SelectedSpan, StyleStamp,
 };
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
@@ -203,13 +205,11 @@ struct Slot {
     points: Option<(Point, Point)>,
 }
 
-/// **The GPU arm's state**: the cell path's memory and its frame's parts,
-/// as the macOS app holds them, and the two targets.
-pub struct Presenter {
-    pipes: Pipelines,
-    mem: CellMemory,
-    sheets: Sheets,
-    lent: CellSlices,
+/// **The cell path's state from frame to frame, apart from the device**:
+/// the glyph map, the overlay, each set's screen, table and lending, the
+/// records and grounds a frame builds, and the frame drawn last. The
+/// slices a frame is built into are lent to each [`CellState::build`].
+pub struct CellState {
     map: GlyphMap<'static>,
     exceptions: Overlay,
     screens: Screens,
@@ -220,6 +220,253 @@ pub struct Presenter {
     grounds: Vec<Instance>,
     lent_used: Vec<RowExtent>,
     used: Vec<RowExtent>,
+    /// What the frame drawn last was handed, for the next to be compared
+    /// with: none before the first, and none after a frame made ready and
+    /// not drawn ([`Prepared::commit`]).
+    pub(crate) last: Option<Box<CellLast>>,
+    /// The builds that made a frame ready to draw.
+    #[cfg(feature = "gate-count")]
+    built: baud_render::Tally,
+}
+
+/// **What [`CellState::build`] made of a frame**: the cell path's, ready to
+/// draw, or the CPU arm's and why.
+///
+/// It moves once a frame, from the build to its caller, which draws the frame
+/// ready in place: held whole rather than boxed, so a frame allocates nothing
+/// for it.
+#[allow(clippy::large_enum_variant)]
+pub enum Built<'f> {
+    Cells(Prepared<'f>),
+    Cpu(Cpu),
+}
+
+/// **A cell frame ready to draw** ([`Gpu::draw_cells`]): what it draws
+/// from, through the slices it was built into, what it read off the
+/// renderer, what it changed of the frame drawn last, and the last frame it
+/// becomes once drawn ([`Prepared::commit`]).
+pub struct Prepared<'f> {
+    pub(crate) input: CellDraw<'f>,
+    pub(crate) grid: (Cols, Rows),
+    /// The images placed, which the cell path does not draw.
+    pub(crate) images: u64,
+    pub(crate) cu: Cu,
+    pub(crate) kind: CursorKind,
+    pub(crate) metrics: baud_render::Metrics,
+    pub(crate) frame_px: (FontPx, FontPx),
+    pub(crate) framed: Chrome,
+    /// The mask and colour sheets' sides.
+    pub(crate) side: (f32, f32),
+    pub(crate) shape_draw: ShapeDraw,
+    /// The rows a glyph reaches past its own, up and down.
+    pub(crate) reach: (usize, usize),
+    /// How many of `next`'s strip records are the strip's marks, before the
+    /// word wrap's.
+    pub(crate) strip_len: usize,
+    pub(crate) changed: Redraw,
+    pub(crate) trail: Option<TrailU>,
+    pub(crate) grid_w: Px,
+    pub(crate) based: BaseStamp,
+    /// Whether the frame's build drew into the atlas.
+    pub(crate) cold: baud_render::Cold,
+    pub(crate) next: Box<CellLast>,
+    pub(crate) slot: &'f mut Option<Box<CellLast>>,
+}
+
+impl CellState {
+    /// **The state of a cell path whose glyph map is `map`**, before its
+    /// first frame.
+    pub fn new(map: GlyphMap<'static>) -> CellState {
+        CellState {
+            map,
+            exceptions: Overlay::new(),
+            screens: Screens::ringed(),
+            stamps: [StyleStamp::default(); SETS],
+            lending: core::array::from_fn(|_| Lent::default()),
+            candidates: Vec::new(),
+            records: Vec::new(),
+            grounds: Vec::new(),
+            lent_used: Vec::new(),
+            used: Vec::new(),
+            last: None,
+            #[cfg(feature = "gate-count")]
+            built: baud_render::Tally::default(),
+        }
+    }
+
+    /// **`term`'s frame built for the cell path** through `renderer` under
+    /// `seal`, into the slices `lent`: the frame fitted, the selection,
+    /// composition and images placed; the CPU arm's where an image is on
+    /// screen or `ready` answers one; else the lights placed, the cursor
+    /// found, the frame built into set 0 off `damage` -- the whole, or what
+    /// `renderer` reads off `term` -- and made ready to draw into a target
+    /// of `size` ([`Prepared::of`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn build<'f>(
+        &'f mut self,
+        lent: CellSlices<'f>,
+        renderer: &mut Renderer<'_, '_>,
+        term: &impl baud_domain::TermRead,
+        seal: Seal,
+        inputs: &Inputs<'_>,
+        damage: Damage,
+        size: (FontPx, FontPx),
+        ready: impl FnOnce(&Renderer<'_, '_>) -> Option<Cpu>,
+    ) -> Result<Built<'f>, Failed> {
+        renderer.fit(term);
+        renderer.set_highlight(inputs.highlight);
+        renderer.set_composition(inputs.composition.clone());
+        renderer.set_images(term, inputs.back);
+        if !renderer.image_placements().is_empty() {
+            return Ok(Built::Cpu(Cpu::Images));
+        }
+        if let Some(cpu) = ready(renderer) {
+            return Ok(Built::Cpu(cpu));
+        }
+        renderer.place_lights(term);
+        let live_screen = term.looking_back(inputs.back).index() == 0;
+        let style = term.cursor_style();
+        let status = term
+            .status_line()
+            .and_then(|l| l.cursor)
+            .map(|c| (Row::from_index(term.geometry().1.index()), c, style));
+        let live = status.filter(|_| live_screen).or_else(|| {
+            (term.cursor_visible() && live_screen).then(|| {
+                let (row, col) = term.cursor();
+                (row, col, style)
+            })
+        });
+        let cell_inputs = CellInputs {
+            back: inputs.back,
+            live,
+            composition: inputs.composition,
+            highlight: renderer.highlight(),
+            leaving: Leaving::None,
+            pan: FontPx::of(0),
+        };
+        let damage = match damage {
+            Damage::Full => FrameDamage::Whole(WholeWhy::Requested),
+            Damage::Incremental => renderer.damage(term, inputs.back),
+        };
+        let CellSlices {
+            mut copies,
+            mut styles,
+            mut overlay,
+            ..
+        } = lent;
+        let Some(frame) = build_with(
+            renderer,
+            term,
+            seal,
+            &damage,
+            &cell_inputs,
+            &mut CellParts {
+                map: &mut self.map,
+                exceptions: &mut self.exceptions,
+                screens: &mut self.screens,
+                copies_mem: &mut copies,
+                styles_mem: &mut styles,
+                overlay_mem: &mut overlay,
+                style_stamps: &mut self.stamps,
+                lent: &mut self.lending,
+                candidates: &mut self.candidates,
+                records: &mut self.records,
+                grounds: &mut self.grounds,
+                lent_used: &mut self.lent_used,
+            },
+            &mut self.used,
+            || Some(SetIx(0)),
+        ) else {
+            return Err(Failed::Outside);
+        };
+        let at = frame.at.0;
+        let (Some(cells), Some(styles), Some(overlay)) = (
+            copies.into_iter().nth(at),
+            styles.into_iter().nth(at),
+            overlay.into_iter().nth(at),
+        ) else {
+            return Err(Failed::Outside);
+        };
+        let input = CellDraw {
+            set: frame.at,
+            stride: term.stride(),
+            rotation: frame.rot,
+            ring: frame.ring,
+            cursor: frame.cursor,
+            cursor_drawn: self.exceptions.cursor_drawn(),
+            highlight: renderer.highlight(),
+            records: &self.records,
+            grounds: &self.grounds,
+            under: self.exceptions.under(),
+            chrome: frame.chrome,
+            slide: None,
+            table: self.stamps[at],
+            reach: self.map.reach(),
+            map: (self.map.entries(), MapSide::First),
+            screen: self.screens.now(),
+            overlay,
+            cells,
+            styles,
+            moving: (Elems(frame.moving.0), Elems(frame.moving.1)),
+            map_gen: self.map.generation(),
+        };
+        let mut prepared = Prepared::with(renderer, input, size, &mut self.last);
+        prepared.cold = frame.cold;
+        #[cfg(feature = "gate-count")]
+        self.built.bump();
+        Ok(Built::Cells(prepared))
+    }
+
+    /// **How many builds made a frame ready to draw.**
+    #[cfg(feature = "gate-count")]
+    pub fn built(&self) -> baud_render::Tally {
+        self.built
+    }
+}
+
+/// **The CPU arm's frame where `renderer` holds a trail** that no stage of
+/// the cell path draws, or one whose stage is still building; none where
+/// the cell path draws it. A smear, an effect and the fireworks are drawn
+/// in the cell pass by their own stages, which a frame never waits for.
+fn trail_arm(gpu: &Gpu, pipes: &mut Pipelines, renderer: &Renderer<'_, '_>) -> Option<Cpu> {
+    let trail = renderer
+        .trail()
+        .iter()
+        .any(|r| matches!(r.kind, Kind::Quad | Kind::Band | Kind::Particle));
+    if !trail {
+        return None;
+    }
+    let needs: Vec<(Fragment, PipeBlend)> = match (
+        renderer.fireworks_uniform([0.0; 2]),
+        renderer.smear(),
+        renderer.vfx(),
+    ) {
+        (Some(_), _, _) => vec![(Fragment::Fireworks, PipeBlend::Normal)],
+        (None, Some(_), _) => vec![(Fragment::Quad, PipeBlend::Normal)],
+        (None, None, Some(v)) => {
+            let (fx, blend) = Fx::mixed(v.effect, renderer.trail_mix());
+            gpu.passes(fx, blend)
+                .into_iter()
+                .map(|(fx, b)| (Fragment::Effect(fx), b))
+                .collect()
+        }
+        (None, None, None) => return Some(Cpu::Trail),
+    };
+    let building = needs
+        .iter()
+        .filter(|(f, b)| pipes.ready(*f, *b).is_none())
+        .count();
+    (building > 0).then_some(Cpu::Building)
+}
+
+/// **The GPU arm's state**: the cell path's memory and its frame's parts,
+/// as the macOS app holds them, and the two targets.
+pub struct Presenter {
+    pipes: Pipelines,
+    mem: CellMemory,
+    sheets: Sheets,
+    lent: CellSlices<'static>,
+    cells: CellState,
     slots: Vec<Slot>,
     next: TargetIx,
     counts: Counts,
@@ -274,7 +521,6 @@ impl Presenter {
             match held {
                 Ok((m, sheets)) => Ok((mem, lent, sheets, GlyphMap::over(m))),
                 Err(e) => {
-                    drop(lent);
                     mem.destroy(gpu);
                     Err(e)
                 }
@@ -292,16 +538,7 @@ impl Presenter {
             mem,
             sheets,
             lent,
-            map,
-            exceptions: Overlay::new(),
-            screens: Screens::ringed(),
-            stamps: [StyleStamp::default(); SETS],
-            lending: core::array::from_fn(|_| Lent::default()),
-            candidates: Vec::new(),
-            records: Vec::new(),
-            grounds: Vec::new(),
-            lent_used: Vec::new(),
-            used: Vec::new(),
+            cells: CellState::new(map),
             slots: Vec::new(),
             next: TargetIx(0),
             counts: Counts::default(),
@@ -421,119 +658,32 @@ impl Presenter {
         };
         // The frame's cost runs from here, a target in hand, to its fence.
         let started = std::time::Instant::now();
-        renderer.fit(term);
-        renderer.set_highlight(inputs.highlight);
-        renderer.set_composition(inputs.composition.clone());
-        renderer.set_images(term, inputs.back);
-        if !renderer.image_placements().is_empty() {
-            self.counts.images.0 += 1;
-            return Ok(Frame::Cpu(Cpu::Images));
-        }
-        // A smear, an effect and the fireworks are drawn in the cell pass by
-        // their own stages, which a frame never waits for: while one builds,
-        // the frame is the CPU arm's.
-        let trail = renderer
-            .trail()
-            .iter()
-            .any(|r| matches!(r.kind, Kind::Quad | Kind::Band | Kind::Particle));
-        if trail {
-            let needs: Vec<(Fragment, PipeBlend)> = match (
-                renderer.fireworks_uniform([0.0; 2]),
-                renderer.smear(),
-                renderer.vfx(),
-            ) {
-                (Some(_), _, _) => vec![(Fragment::Fireworks, PipeBlend::Normal)],
-                (None, Some(_), _) => vec![(Fragment::Quad, PipeBlend::Normal)],
-                (None, None, Some(v)) => {
-                    let (fx, blend) = Fx::mixed(v.effect, renderer.trail_mix());
-                    gpu.passes(fx, blend)
-                        .into_iter()
-                        .map(|(fx, b)| (Fragment::Effect(fx), b))
-                        .collect()
-                }
-                (None, None, None) => {
-                    self.counts.trail.0 += 1;
-                    return Ok(Frame::Cpu(Cpu::Trail));
-                }
-            };
-            let building = needs
-                .iter()
-                .filter(|(f, b)| self.pipes.ready(*f, *b).is_none())
-                .count();
-            if building > 0 {
-                self.counts.building.0 += 1;
-                return Ok(Frame::Cpu(Cpu::Building));
-            }
-        }
-        renderer.place_lights(term);
-        let live_screen = term.looking_back(inputs.back).index() == 0;
-        let style = term.cursor_style();
-        let status = term
-            .status_line()
-            .and_then(|l| l.cursor)
-            .map(|c| (Row::from_index(term.geometry().1.index()), c, style));
-        let live = status.filter(|_| live_screen).or_else(|| {
-            (term.cursor_visible() && live_screen).then(|| {
-                let (row, col) = term.cursor();
-                (row, col, style)
-            })
-        });
-        let cell_inputs = CellInputs {
-            back: inputs.back,
-            live,
-            composition: inputs.composition,
-            highlight: renderer.highlight(),
-            leaving: Leaving::None,
-            pan: FontPx::of(0),
+        let size = {
+            let t = &self.slots[k.0].target;
+            (FontPx::of(t.width.0), FontPx::of(t.height.0))
         };
-        let damage = renderer.damage(term, inputs.back);
-        let Some(frame) = build_with(
+        let pipes = &mut self.pipes;
+        let built = self.cells.build(
+            self.lent.lend(),
             renderer,
             term,
             seal,
-            &damage,
-            &cell_inputs,
-            &mut CellParts {
-                map: &mut self.map,
-                exceptions: &mut self.exceptions,
-                screens: &mut self.screens,
-                copies_mem: &mut self.lent.copies,
-                styles_mem: &mut self.lent.styles,
-                overlay_mem: &mut self.lent.overlay,
-                style_stamps: &mut self.stamps,
-                lent: &mut self.lending,
-                candidates: &mut self.candidates,
-                records: &mut self.records,
-                grounds: &mut self.grounds,
-                lent_used: &mut self.lent_used,
-            },
-            &mut self.used,
-            || Some(SetIx(0)),
-        ) else {
-            return Err(Failed::Outside);
-        };
-        let input = CellDraw {
-            set: frame.at,
-            stride: term.stride(),
-            rotation: frame.rot,
-            ring: frame.ring,
-            cursor: frame.cursor,
-            cursor_drawn: self.exceptions.cursor_drawn(),
-            highlight: renderer.highlight(),
-            records: &self.records,
-            grounds: &self.grounds,
-            under: self.exceptions.under(),
-            chrome: frame.chrome,
-            slide: None,
-            table: self.stamps[frame.at.0],
-            reach: self.map.reach(),
-            map: (self.map.entries(), MapSide::First),
-            screen: self.screens.now(),
-            overlay: &self.lent.overlay[frame.at.0][..],
-            cells: &self.lent.copies[frame.at.0][..],
-            styles: &self.lent.styles[frame.at.0][..],
-            moving: (Elems(frame.moving.0), Elems(frame.moving.1)),
-            map_gen: self.map.generation(),
+            inputs,
+            Damage::Incremental,
+            size,
+            |r| trail_arm(gpu, pipes, r),
+        )?;
+        let prepared = match built {
+            Built::Cells(prepared) => prepared,
+            Built::Cpu(cpu) => {
+                let counted = match cpu {
+                    Cpu::Images => &mut self.counts.images,
+                    Cpu::Trail => &mut self.counts.trail,
+                    Cpu::Building => &mut self.counts.building,
+                };
+                counted.0 += 1;
+                return Ok(Frame::Cpu(cpu));
+            }
         };
         let slot = &mut self.slots[k.0];
         // The acquire point is the frame's own submission's to signal, so
@@ -558,18 +708,20 @@ impl Presenter {
             &mut self.pipes,
             &mut self.mem,
             &mut self.sheets,
-            renderer,
-            &input,
+            &prepared,
+            renderer.atlas_mut(),
             &slot.target,
             finish,
         )?;
+        let cold = prepared.cold;
+        prepared.commit();
         if let Some((_, acquire)) = points {
             slot.point = Point(acquire.0 + 1);
             slot.points = Some((acquire, slot.point));
         }
         slot.holder = Holder::Drawn;
         self.cpu_cost = started.elapsed();
-        self.cpu_cold = frame.cold;
+        self.cpu_cold = cold;
         // A frame met before `draw_cells` returned costs what it took, and
         // is counted as waited for, or as finished by its export.
         match drawn.met {
@@ -607,18 +759,18 @@ impl Presenter {
             seal,
             back,
             &mut CellParts {
-                map: &mut self.map,
-                exceptions: &mut self.exceptions,
-                screens: &mut self.screens,
+                map: &mut self.cells.map,
+                exceptions: &mut self.cells.exceptions,
+                screens: &mut self.cells.screens,
                 copies_mem: &mut self.lent.copies,
                 styles_mem: &mut self.lent.styles,
                 overlay_mem: &mut self.lent.overlay,
-                style_stamps: &mut self.stamps,
-                lent: &mut self.lending,
-                candidates: &mut self.candidates,
-                records: &mut self.records,
-                grounds: &mut self.grounds,
-                lent_used: &mut self.lent_used,
+                style_stamps: &mut self.cells.stamps,
+                lent: &mut self.cells.lending,
+                candidates: &mut self.cells.candidates,
+                records: &mut self.cells.records,
+                grounds: &mut self.cells.grounds,
+                lent_used: &mut self.cells.lent_used,
             },
         );
     }
@@ -800,6 +952,13 @@ impl Presenter {
         self.counts
     }
 
+    /// **How many of its frames reached the cell path's build**
+    /// ([`CellState::built`]).
+    #[cfg(feature = "gate-count")]
+    pub fn built(&self) -> baud_render::Tally {
+        self.cells.built()
+    }
+
     /// **The cell uniform the frame drawn last was drawn with**.
     pub fn uniforms(&self) -> crate::cells::Cu {
         self.mem.uniforms(SetIx(0))
@@ -857,4 +1016,142 @@ pub enum Remade {
     /// Not remade yet: the frame in flight draws into one of them, and a
     /// frame is owed when it lands.
     Busy,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Built, CellState, Inputs};
+    use crate::cells::CellSlices;
+    use baud_core::{Owned, Term};
+    use baud_domain::{BytePos, Cols, PackedCell, ReadLen, Rows, WinSize};
+    use baud_render::screens::SETS;
+    use baud_render::{Blend, Damage, GlyphMap, PxSize, Redraw, Renderer, Resolved, Stack, Theme};
+
+    const WS: WinSize = WinSize {
+        ws_col: 24,
+        ws_row: 6,
+    };
+
+    /// Each set's memory on the heap, sized as the cell memory sizes it.
+    struct Heap {
+        copies: [Vec<PackedCell>; SETS],
+        styles: [Vec<Resolved>; SETS],
+        overlay: [Vec<u8>; SETS],
+    }
+
+    impl Heap {
+        fn of(t: &Term<'_>) -> Heap {
+            let (cols, rows) = t.geometry();
+            let rows1 = rows.index() + 1;
+            let styles = baud_render::cell_styles_len(t, cols, rows).0;
+            Heap {
+                copies: core::array::from_fn(|_| {
+                    vec![PackedCell::EMPTY; t.stride().index() * rows1]
+                }),
+                styles: core::array::from_fn(|_| vec![Resolved::default(); styles]),
+                overlay: core::array::from_fn(|_| vec![0; cols.index() * rows1]),
+            }
+        }
+
+        fn lend(&mut self) -> CellSlices<'_> {
+            CellSlices {
+                copies: self.copies.each_mut().map(|v| &mut v[..]),
+                styles: self.styles.each_mut().map(|v| &mut v[..]),
+                overlay: self.overlay.each_mut().map(|v| &mut v[..]),
+                maps: [None, None],
+            }
+        }
+    }
+
+    /// What becomes of a frame made ready: drawn, or dropped undrawn.
+    #[derive(Clone, Copy)]
+    enum Then {
+        Commit,
+        Drop,
+    }
+
+    /// What the frame of `t` changed of the last one `cells` drew, made
+    /// ready and then drawn or dropped.
+    fn changed(
+        cells: &mut CellState,
+        heap: &mut Heap,
+        r: &mut Renderer<'_, '_>,
+        t: &mut Term<'_>,
+        then: Then,
+    ) -> Redraw {
+        let seal = t.seal_writes();
+        let inputs = Inputs {
+            back: Rows::ZERO,
+            highlight: None,
+            composition: &None,
+        };
+        let size = r.whole_size();
+        let built = cells.build(
+            heap.lend(),
+            r,
+            t,
+            seal,
+            &inputs,
+            Damage::Incremental,
+            size,
+            |_| None,
+        );
+        let Ok(Built::Cells(prepared)) = built else {
+            panic!("a cell frame")
+        };
+        let changed = prepared.changed;
+        match then {
+            Then::Commit => prepared.commit(),
+            Then::Drop => drop(prepared),
+        }
+        changed
+    }
+
+    /// **A frame made ready and never drawn leaves the next one whole**:
+    /// the same screen made ready twice and drawn, the second draws rows;
+    /// made ready and dropped, the frame after it is the whole. Named break:
+    /// a build that keeps its frame as the last whether or not it is drawn.
+    #[test]
+    fn an_abandoned_prepared_leaves_the_next_frame_whole() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../baud-font/tests/fonts/JetBrainsMono-Regular.ttf"
+        );
+        let data = std::fs::read(path).expect("the face");
+        let faces = [baud_font::Face::parse(&data).expect("the face")];
+        let mut r = Renderer::new(
+            Stack::new(&faces).expect("a stack"),
+            PxSize::of(14.0).expect("a size"),
+            Theme::dark(),
+            Blend::Native,
+            Cols::of_index(usize::from(WS.ws_col)),
+            Rows::of_index(usize::from(WS.ws_row)),
+        )
+        .expect("a renderer");
+        let mut owned = Owned::new(&WS);
+        let mut t = Term::new(owned.storage(), &WS);
+        let text = b"hello\r\nworld";
+        t.write_at(BytePos::ZERO, text);
+        t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+        let entries: &'static mut [baud_render::MapEntry] =
+            Box::leak(GlyphMap::backing().into_boxed_slice());
+        let mut cells = CellState::new(GlyphMap::over(entries));
+        let mut heap = Heap::of(&t);
+        assert_eq!(
+            changed(&mut cells, &mut heap, &mut r, &mut t, Then::Commit),
+            Redraw::Whole,
+            "the first frame"
+        );
+        assert_ne!(
+            changed(&mut cells, &mut heap, &mut r, &mut t, Then::Commit),
+            Redraw::Whole,
+            "the control: the same screen again draws rows"
+        );
+        changed(&mut cells, &mut heap, &mut r, &mut t, Then::Drop);
+        assert_eq!(
+            changed(&mut cells, &mut heap, &mut r, &mut t, Then::Commit),
+            Redraw::Whole,
+            "the frame after one made ready and dropped"
+        );
+    }
 }

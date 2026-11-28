@@ -23,6 +23,7 @@ use crate::draw::Buffer;
 use crate::frame::{Done, Failed, Gpu, Recorder, Signals, Target, Timeline};
 use crate::lend::{Arm, Elems, Lent, Plain, Uploaded};
 use crate::pipeline::{Blend, Fragment, Fx, Pipelines, Skipped};
+use crate::present::{CellState, Prepared};
 use crate::sheets::Sheets;
 use crate::vk::Has;
 use ash::vk;
@@ -34,7 +35,7 @@ use baud_present_wayland::{Changed, Px, Strip as Damaged};
 use baud_render::cell_frame::{CU_NAMES, CU_WORDS};
 use baud_render::screens::{SETS, ScreenGen, SetIx};
 use baud_render::{
-    Argb, BaseStamp, CellKey, CellSpan, CursorDrawn, CursorLook, CursorSide, Decorations,
+    Argb, Atlas, BaseStamp, CellKey, CellSpan, CursorDrawn, CursorLook, CursorSide, Decorations,
     Generation, Highlight, Instance, Kind, MAP_BITS, MAP_SLOTS, MASK_RECORD, MapEntry,
     MapGeneration, Reach, Redraw, Region, Renderer, Resolved, RowSet, StyleStamp, Tally, TextFace,
 };
@@ -181,11 +182,24 @@ pub struct CellSizes {
 /// **The slices `baud_render::cell_frame::build` writes**, one of each a
 /// set, and the two glyph maps' entries, each taken once for
 /// `GlyphMap::over`.
-pub struct CellSlices {
-    pub copies: Vec<&'static mut [PackedCell]>,
-    pub styles: Vec<&'static mut [Resolved]>,
-    pub overlay: Vec<&'static mut [u8]>,
-    pub maps: [Option<&'static mut [MapEntry]>; 2],
+pub struct CellSlices<'f> {
+    pub copies: [&'f mut [PackedCell]; SETS],
+    pub styles: [&'f mut [Resolved]; SETS],
+    pub overlay: [&'f mut [u8]; SETS],
+    pub maps: [Option<&'f mut [MapEntry]>; 2],
+}
+
+impl CellSlices<'_> {
+    /// Each set's slices lent for one frame; the maps stay where they
+    /// are.
+    pub(crate) fn lend(&mut self) -> CellSlices<'_> {
+        CellSlices {
+            copies: self.copies.each_mut().map(|s| &mut **s),
+            styles: self.styles.each_mut().map(|s| &mut **s),
+            overlay: self.overlay.each_mut().map(|s| &mut **s),
+            maps: [None, None],
+        }
+    }
 }
 
 /// A host-visible buffer and its mapping.
@@ -283,9 +297,6 @@ pub struct CellMemory {
     targets: Vec<Held>,
     /// What each target lacks of the frame drawn last.
     stale: Stale,
-    /// What the frame drawn last was handed, for the next to be compared
-    /// with; none before the first.
-    last: Option<Box<CellLast>>,
     /// The bands of a partial frame, kept for their capacity.
     bands: Vec<(Row, Rows)>,
     /// The rows of the target the frame drawn last drew, and their pixel
@@ -313,7 +324,7 @@ enum Unrowed {
 
 /// **What a cell frame drew**: everything it was handed and the uniforms
 /// built from it, for the next frame to be compared with.
-struct CellLast {
+pub(crate) struct CellLast {
     size: (Px, Px),
     view: View,
     cu: Cu,
@@ -338,6 +349,8 @@ struct CellLast {
     grounds: Vec<Instance>,
     screen: ScreenGen,
     overlay: Vec<u8>,
+    /// Each draw row's base into its set's table, kept for its capacity.
+    bases: Vec<u32>,
 }
 
 /// **What [`Gpu::draw_cells`] drew**: what the frame changed of the last
@@ -426,7 +439,7 @@ pub struct CellDraw<'a> {
 
 /// How the cursor is drawn, as the shaders switch on it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum CursorKind {
+pub(crate) enum CursorKind {
     None,
     Block,
     Underline,
@@ -753,7 +766,7 @@ impl CellMemory {
         pipes: &Pipelines,
         arm: Arm,
         sizes: CellSizes,
-    ) -> Result<(CellMemory, CellSlices), Failed> {
+    ) -> Result<(CellMemory, CellSlices<'static>), Failed> {
         let d = &gpu.device;
         let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
         let per_set = 1 + INSTANCE_US;
@@ -792,12 +805,9 @@ impl CellMemory {
         let atlas = unsafe { d.allocate_descriptor_sets(&alloc) }?[0];
         let (map0, map0_mem) = making.lend::<MapEntry>(arm, Elems(MAP_SLOTS), storage)?;
         let (map1, map1_mem) = making.lend::<MapEntry>(arm, Elems(MAP_SLOTS), storage)?;
-        let mut slices = CellSlices {
-            copies: Vec::with_capacity(SETS),
-            styles: Vec::with_capacity(SETS),
-            overlay: Vec::with_capacity(SETS),
-            maps: [Some(map0_mem), Some(map1_mem)],
-        };
+        let mut copies = Vec::with_capacity(SETS);
+        let mut styles_lent = Vec::with_capacity(SETS);
+        let mut overlays = Vec::with_capacity(SETS);
         let rows1 = sizes.rows.index().saturating_add(1);
         let grid_len = Elems(rows1.saturating_mul(sizes.stride.index()));
         let overlay_bytes = sizes.cols.index().saturating_mul(rows1);
@@ -862,10 +872,16 @@ impl CellMemory {
             set.write_own(d);
             set.write_records(d);
             sets.push(set);
-            slices.copies.push(copy);
-            slices.styles.push(styles_mem);
-            slices.overlay.push(&mut overlay_mem[..overlay_bytes]);
+            copies.push(copy);
+            styles_lent.push(styles_mem);
+            overlays.push(&mut overlay_mem[..overlay_bytes]);
         }
+        let slices = CellSlices {
+            copies: copies.try_into().map_err(|_| Failed::Outside)?,
+            styles: styles_lent.try_into().map_err(|_| Failed::Outside)?,
+            overlay: overlays.try_into().map_err(|_| Failed::Outside)?,
+            maps: [Some(map0_mem), Some(map1_mem)],
+        };
         let recorder = gpu.recorder()?;
         making
             .made
@@ -934,7 +950,6 @@ impl CellMemory {
                 times: crate::timing::GpuTimes::default(),
                 targets: Vec::with_capacity(TARGETS),
                 stale: Stale::new(),
-                last: None,
                 bands: Vec::with_capacity(baud_render::REDRAW_ROWS),
                 shown: Redraw::Whole,
                 strips: Vec::with_capacity(BANDS),
@@ -1440,11 +1455,295 @@ impl CellSet {
     }
 }
 
+/// **The effect trail's uniform** as the frame's renderer gives it, and
+/// what draws it: the fireworks by their own stages, a smear by the quad's
+/// fragment, an effect by its own under the plasma's mix.
+#[derive(Clone, Copy)]
+pub(crate) enum TrailU {
+    Fireworks([f32; baud_render::fireworks::UNIFORM_FLOATS]),
+    Smear([f32; 16]),
+    Effect([f32; baud_render::effect::UNIFORM_FLOATS], Fx, Blend),
+}
+
+impl<'f> Prepared<'f> {
+    /// **`input` made ready to draw into a target of `size`**: what
+    /// [`Gpu::draw_cells`] reads off `renderer` -- `CU`, the cursor's kind,
+    /// the chrome, the strips, the trail's uniform and the band bases --
+    /// and what the frame changed of the one `state` drew last.
+    /// [`CellState::build`] ends here, and a caller that builds its own
+    /// [`CellDraw`] comes here for the same frame. `state` holds no last
+    /// frame until [`Prepared::commit`] says this one was drawn, so the
+    /// frame after a failed or dropped draw is drawn whole.
+    pub fn of(
+        renderer: &Renderer<'_, '_>,
+        input: &CellDraw<'f>,
+        size: (FontPx, FontPx),
+        state: &'f mut CellState,
+    ) -> Prepared<'f> {
+        Prepared::with(renderer, CellDraw { ..*input }, size, &mut state.last)
+    }
+
+    /// [`Prepared::of`] over the last frame's `slot`.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn with(
+        renderer: &Renderer<'_, '_>,
+        input: CellDraw<'f>,
+        size: (FontPx, FontPx),
+        slot: &'f mut Option<Box<CellLast>>,
+    ) -> Prepared<'f> {
+        // Every key the frame looks up is in the entries it reads, staged
+        // those its copy takes: a probe for one never crosses a slot an
+        // insert after the copy fills.
+        debug_assert_eq!(
+            unheld(renderer, &input, input.map.0),
+            None,
+            "a cell looks up a key its frame's map was copied without"
+        );
+        let size = (Px(size.0.value()), Px(size.1.value()));
+        let grid = renderer.grid();
+        let (cols, rows) = grid;
+        let slide_rows = usize::from(input.slide.is_some());
+        let draw_rows = rows.index().saturating_add(slide_rows);
+        let ncols = cols.index();
+        let images = u64::try_from(renderer.image_placements().len()).unwrap_or(0);
+        let cu = cell_uniforms(renderer, &input);
+        let kind = CursorKind::drawn(renderer, &input);
+        let metrics = renderer.metrics();
+        let frame_px = renderer.frame_size();
+        let framed = Chrome::of(renderer, size);
+        let boxed = framed.boxed;
+        let side_m = renderer.atlas().side().value() as f32;
+        let side_c = renderer.atlas().color_side().value() as f32;
+        // The shape pass's draw, and whether a glyph reaches above its row.
+        let shape_draw = match (input.table.decorations(), kind, input.cursor) {
+            (Decorations::Present, _, _) => ShapeDraw::Every,
+            (Decorations::Absent, CursorKind::Underline | CursorKind::Bar, Some((r, c, _)))
+                if r.index() + slide_rows < draw_rows && c.index() < ncols =>
+            {
+                let v = renderer.bidi().visual_col(r, c);
+                ShapeDraw::Cursor(Elems(
+                    ((r.index() + slide_rows) * ncols + v.index()) * SHAPES_PER_CELL
+                        + CURSOR_SHAPE_SLOT,
+                ))
+            }
+            (Decorations::Absent, _, _) => ShapeDraw::Nothing,
+        };
+        // The rows a glyph reaches past its own, up and down.
+        let ch = i64::from(metrics.cell_h.value().max(1));
+        let base = i64::from(metrics.baseline.value());
+        let past = |px: i64| usize::try_from((px.max(0) + ch - 1) / ch).unwrap_or(usize::MAX);
+        let up = past(-(base + i64::from(input.reach.top.0)));
+        let down = past(base + i64::from(input.reach.bottom.0) - ch);
+        // The records: the grounds, the records, then the strip's marks,
+        // the lights and the word wrap's marks.
+        let strip = renderer.strip_records();
+        let lights = renderer.lights_records();
+        let wraps = renderer.margin_records();
+        // **What this frame changed of the one drawn last**, from what it
+        // was handed: the grid's rows by the screen it names, and the
+        // overlay as the shader reads it.
+        let n_records = input.records.len();
+        let ma = input.moving.0.0.min(n_records);
+        let mb = input.moving.1.0.min(n_records).max(ma);
+        let cell_px = (metrics.cell_w.value(), metrics.cell_h.value());
+        let grid_cells = (
+            u32::try_from(ncols).unwrap_or(u32::MAX),
+            u32::try_from(draw_rows).unwrap_or(u32::MAX),
+        );
+        let moving = damage::records_rows(&input.records[ma..mb], cell_px, grid_cells);
+        let unrowed = match moving.is_none() || images > 0 || input.slide.is_some() {
+            true => Unrowed::Yes,
+            false => Unrowed::No,
+        };
+        let overlay_now = &input.overlay[..ncols
+            .saturating_mul(draw_rows.saturating_add(1))
+            .min(input.overlay.len())];
+        let clear_word = renderer.clear_color();
+        let atlas_gen = renderer.atlas().generation();
+        let bare = cu.without_cursor();
+        let alike = |l: &CellLast| {
+            l.size == size
+                && l.view == boxed.grid
+                && l.cu.without_cursor() == bare
+                && l.clear == clear_word
+                && l.strip.iter().eq(strip.iter().chain(wraps))
+                && l.lights == lights
+                && l.unrowed == Unrowed::No
+                && unrowed == Unrowed::No
+                && l.stride == input.stride
+                && l.rotation == input.rotation
+                && l.ring == input.ring
+                && l.under == input.under
+                && l.chrome == input.chrome
+                && l.table == input.table
+                && l.map_gen == input.map_gen
+                && l.atlas == atlas_gen
+                && l.records.len() == n_records - (mb - ma)
+                && l.records[..ma] == input.records[..ma]
+                && l.records[ma..] == input.records[mb..]
+                && l.overlay == overlay_now
+                && l.screen == input.screen
+        };
+        let cursor_rows = |at: Option<Row>| match at {
+            Some(r) => Redraw::NOTHING.with_span(
+                Row::from_index(r.index().saturating_sub(up)),
+                Row::from_index(
+                    r.index()
+                        .saturating_add(down)
+                        .saturating_add(1)
+                        .min(draw_rows),
+                ),
+            ),
+            None => Redraw::NOTHING,
+        };
+        // The grounds that changed -- the cursor guide moved with the
+        // cursor's row, the badge cut round another cell -- the rows of
+        // every ground from the first that differs to the last, in either
+        // frame, and the whole when one reaches past the grid.
+        let ground_rows = |l: &CellLast| {
+            let (old, now) = (&l.grounds[..], input.grounds);
+            let same = old.iter().zip(now).take_while(|(a, b)| a == b).count();
+            let tail = old[same..]
+                .iter()
+                .rev()
+                .zip(now[same..].iter().rev())
+                .take_while(|(a, b)| a == b)
+                .count();
+            damage::records_rows(
+                old[same..old.len() - tail]
+                    .iter()
+                    .chain(&now[same..now.len() - tail]),
+                cell_px,
+                grid_cells,
+            )
+        };
+        // The last frame is taken: it is this one's once drawn, and none
+        // if this one is not.
+        let last = slot.take();
+        let changed = match (last.as_deref(), moving) {
+            (Some(l), Some(now)) if alike(l) => match ground_rows(l) {
+                Some(grounds) => {
+                    let cursor = match l.cu == cu {
+                        true => Redraw::NOTHING,
+                        false => cursor_rows(l.cu.cursor_at()).union(cursor_rows(cu.cursor_at())),
+                    };
+                    Redraw::Rows(now.union(l.moving).union(grounds)).union(cursor)
+                }
+                None => Redraw::Whole,
+            },
+            _ => Redraw::Whole,
+        };
+        // What the next frame is compared with: this one, its records,
+        // marks and overlay kept where a frame alike leaves them as they
+        // are.
+        let mut next = last.unwrap_or_else(|| {
+            Box::new(CellLast {
+                size,
+                view: boxed.grid,
+                cu,
+                clear: clear_word,
+                strip: Vec::new(),
+                lights: Vec::new(),
+                unrowed,
+                stride: input.stride,
+                rotation: input.rotation,
+                ring: input.ring,
+                under: input.under,
+                chrome: input.chrome,
+                table: input.table,
+                map_gen: input.map_gen,
+                atlas: atlas_gen,
+                records: Vec::new(),
+                moving: RowSet::NONE,
+                grounds: Vec::new(),
+                screen: input.screen,
+                overlay: Vec::new(),
+                bases: Vec::new(),
+            })
+        });
+        if changed == Redraw::Whole {
+            next.strip.clear();
+            next.strip.extend(strip.iter().chain(wraps).copied());
+            next.lights.clear();
+            next.lights.extend_from_slice(lights);
+            next.records.clear();
+            next.records.extend_from_slice(&input.records[..ma]);
+            next.records.extend_from_slice(&input.records[mb..]);
+            next.overlay.clear();
+            next.overlay.extend_from_slice(overlay_now);
+        }
+        next.size = size;
+        next.view = boxed.grid;
+        next.cu = cu;
+        next.clear = clear_word;
+        next.unrowed = unrowed;
+        next.stride = input.stride;
+        next.rotation = input.rotation;
+        next.ring = input.ring;
+        next.under = input.under;
+        next.chrome = input.chrome;
+        next.table = input.table;
+        next.map_gen = input.map_gen;
+        next.atlas = atlas_gen;
+        next.moving = moving.unwrap_or(RowSet::NONE);
+        next.grounds.clear();
+        next.grounds.extend_from_slice(input.grounds);
+        next.screen = input.screen;
+        // The trail's uniform, from the grid's pad.
+        let trail = match (
+            renderer.fireworks_uniform(boxed.pad),
+            renderer.smear(),
+            renderer.vfx(),
+        ) {
+            (Some(u), _, _) => Some(TrailU::Fireworks(u)),
+            (None, Some(s), _) => Some(TrailU::Smear(s.uniform(boxed.pad))),
+            (None, None, Some(v)) => {
+                let (fx, blend) = Fx::mixed(v.effect, renderer.trail_mix());
+                Some(TrailU::Effect(v.uniform(boxed.pad), fx, blend))
+            }
+            (None, None, None) => None,
+        };
+        let grid_w = Px(renderer.pixel_size().0.value());
+        // Each draw row's base into the set's table (`Renderer::cell_bases`).
+        let (bases, based) = renderer.cell_bases(input.set);
+        next.bases.clear();
+        next.bases.extend_from_slice(bases);
+        Prepared {
+            input,
+            grid,
+            images,
+            cu,
+            kind,
+            metrics,
+            frame_px,
+            framed,
+            side: (side_m, side_c),
+            shape_draw,
+            reach: (up, down),
+            strip_len: strip.len(),
+            changed,
+            trail,
+            grid_w,
+            based,
+            cold: baud_render::Cold::No,
+            next,
+            slot,
+        }
+    }
+
+    /// **The frame drawn**: it becomes the last frame its state drew, what
+    /// the next is compared with. Called once [`Gpu::draw_cells`] has drawn
+    /// it, and never after a failed draw.
+    pub fn commit(self) {
+        *self.slot = Some(self.next);
+    }
+}
+
 /// **What the shape pass draws**: every cell's slots while a slot of the
 /// table carries a decoration, else the cursor's slot alone when it is an
 /// underline or a bar, else nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ShapeDraw {
+pub(crate) enum ShapeDraw {
     Every,
     Cursor(Elems),
     Nothing,
@@ -1503,12 +1802,13 @@ impl Gpu {
         pipes: &mut Pipelines,
         mem: &mut CellMemory,
         sheets: &mut Sheets,
-        renderer: &mut Renderer<'_, '_>,
-        input: &CellDraw<'_>,
+        prepared: &Prepared<'_>,
+        atlas: &mut Atlas,
         t: &Target,
         finish: Finish<'_>,
     ) -> Result<CellDrawn, Failed> {
         let d = &self.device;
+        let input = &prepared.input;
         let set = input.set.0;
         if set >= mem.sets.len() {
             return Err(Failed::Outside);
@@ -1517,10 +1817,10 @@ impl Gpu {
         // caller that draws meanwhile waits for it here, which the
         // presenter never does (`Presenter::frame` answers busy).
         mem.settle(self, sheets)?;
-        let (cols, rows) = renderer.grid();
+        let (_, rows) = prepared.grid;
         let slide_rows = usize::from(input.slide.is_some());
         let draw_rows = rows.index().saturating_add(slide_rows);
-        let ncols = cols.index();
+        let ncols = prepared.grid.0.index();
         let (ring, stride) = (input.ring.index().max(1), input.stride.index());
         // The shader reads `ring * stride` cells of the copy, and the overlay
         // and first slots of every draw row (the status line's and, while
@@ -1533,148 +1833,26 @@ impl Gpu {
         {
             return Err(Failed::Outside);
         }
-        sheets.bring(self, renderer.atlas_mut())?;
+        sheets.bring(self, atlas)?;
         mem.bind_atlas(d, sheets);
         mem.bind_map(d, input.set, input.map.1);
         mem.owe_map(input.map);
-        // Every key the frame looks up is in the entries it reads, staged
-        // those its copy takes: a probe for one never crosses a slot an
-        // insert after the copy fills.
-        debug_assert_eq!(
-            unheld(renderer, input, input.map.0),
-            None,
-            "a cell looks up a key its frame's map was copied without"
+        mem.images_skipped.0 += prepared.images;
+        let (cu, kind, metrics, frame_px) = (
+            prepared.cu,
+            prepared.kind,
+            prepared.metrics,
+            prepared.frame_px,
         );
-        mem.images_skipped.0 += u64::try_from(renderer.image_placements().len()).unwrap_or(0);
-        let cu = cell_uniforms(renderer, input);
-        let kind = CursorKind::drawn(renderer, input);
-        let metrics = renderer.metrics();
-        let frame_px = renderer.frame_size();
-        let framed = Chrome::of(renderer, (t.width, t.height));
+        let framed = &prepared.framed;
         let (boxed, clear) = (framed.boxed, framed.clear);
-        let side_m = renderer.atlas().side().value() as f32;
-        let side_c = renderer.atlas().color_side().value() as f32;
-        // The shape pass's draw, and whether a glyph reaches above its row.
-        let shape_draw = match (input.table.decorations(), kind, input.cursor) {
-            (Decorations::Present, _, _) => ShapeDraw::Every,
-            (Decorations::Absent, CursorKind::Underline | CursorKind::Bar, Some((r, c, _)))
-                if r.index() + slide_rows < draw_rows && c.index() < ncols =>
-            {
-                let v = renderer.bidi().visual_col(r, c);
-                ShapeDraw::Cursor(Elems(
-                    ((r.index() + slide_rows) * ncols + v.index()) * SHAPES_PER_CELL
-                        + CURSOR_SHAPE_SLOT,
-                ))
-            }
-            (Decorations::Absent, _, _) => ShapeDraw::Nothing,
-        };
-        // The rows a glyph reaches past its own, up and down.
-        let ch = i64::from(metrics.cell_h.value().max(1));
-        let base = i64::from(metrics.baseline.value());
-        let past = |px: i64| usize::try_from((px.max(0) + ch - 1) / ch).unwrap_or(usize::MAX);
-        let up = past(-(base + i64::from(input.reach.top.0)));
-        let down = past(base + i64::from(input.reach.bottom.0) - ch);
+        let (side_m, side_c) = prepared.side;
+        let shape_draw = prepared.shape_draw;
+        let (up, down) = prepared.reach;
         let above_draws = up > 0;
-        // The records: the grounds, the records, then the strip's marks,
-        // the lights and the word wrap's marks.
-        let strip = renderer.strip_records();
-        let lights = renderer.lights_records();
-        let wraps = renderer.margin_records();
-        // **What this frame changed of the one drawn last**, from what it
-        // was handed: the grid's rows by the screen it names, and the
-        // overlay as the shader reads it.
-        let n_records = input.records.len();
-        let ma = input.moving.0.0.min(n_records);
-        let mb = input.moving.1.0.min(n_records).max(ma);
-        let cell_px = (metrics.cell_w.value(), metrics.cell_h.value());
-        let grid_cells = (
-            u32::try_from(ncols).unwrap_or(u32::MAX),
-            u32::try_from(draw_rows).unwrap_or(u32::MAX),
-        );
-        let moving = damage::records_rows(&input.records[ma..mb], cell_px, grid_cells);
-        let unrowed = match moving.is_none()
-            || !renderer.image_placements().is_empty()
-            || input.slide.is_some()
-        {
-            true => Unrowed::Yes,
-            false => Unrowed::No,
-        };
-        let overlay_now = &input.overlay[..ncols
-            .saturating_mul(draw_rows.saturating_add(1))
-            .min(input.overlay.len())];
-        let clear_word = renderer.clear_color();
-        let atlas_gen = renderer.atlas().generation();
-        let size = (t.width, t.height);
-        let bare = cu.without_cursor();
-        let alike = |l: &CellLast| {
-            l.size == size
-                && l.view == boxed.grid
-                && l.cu.without_cursor() == bare
-                && l.clear == clear_word
-                && l.strip.iter().eq(strip.iter().chain(wraps))
-                && l.lights == lights
-                && l.unrowed == Unrowed::No
-                && unrowed == Unrowed::No
-                && l.stride == input.stride
-                && l.rotation == input.rotation
-                && l.ring == input.ring
-                && l.under == input.under
-                && l.chrome == input.chrome
-                && l.table == input.table
-                && l.map_gen == input.map_gen
-                && l.atlas == atlas_gen
-                && l.records.len() == n_records - (mb - ma)
-                && l.records[..ma] == input.records[..ma]
-                && l.records[ma..] == input.records[mb..]
-                && l.overlay == overlay_now
-                && l.screen == input.screen
-        };
-        let cursor_rows = |at: Option<Row>| match at {
-            Some(r) => Redraw::NOTHING.with_span(
-                Row::from_index(r.index().saturating_sub(up)),
-                Row::from_index(
-                    r.index()
-                        .saturating_add(down)
-                        .saturating_add(1)
-                        .min(draw_rows),
-                ),
-            ),
-            None => Redraw::NOTHING,
-        };
-        // The grounds that changed -- the cursor guide moved with the
-        // cursor's row, the badge cut round another cell -- the rows of
-        // every ground from the first that differs to the last, in either
-        // frame, and the whole when one reaches past the grid.
-        let ground_rows = |l: &CellLast| {
-            let (old, now) = (&l.grounds[..], input.grounds);
-            let same = old.iter().zip(now).take_while(|(a, b)| a == b).count();
-            let tail = old[same..]
-                .iter()
-                .rev()
-                .zip(now[same..].iter().rev())
-                .take_while(|(a, b)| a == b)
-                .count();
-            damage::records_rows(
-                old[same..old.len() - tail]
-                    .iter()
-                    .chain(&now[same..now.len() - tail]),
-                cell_px,
-                grid_cells,
-            )
-        };
-        let changed = match (mem.last.as_deref(), moving) {
-            (Some(l), Some(now)) if alike(l) => match ground_rows(l) {
-                Some(grounds) => {
-                    let cursor = match l.cu == cu {
-                        true => Redraw::NOTHING,
-                        false => cursor_rows(l.cu.cursor_at()).union(cursor_rows(cu.cursor_at())),
-                    };
-                    Redraw::Rows(now.union(l.moving).union(grounds)).union(cursor)
-                }
-                None => Redraw::Whole,
-            },
-            _ => Redraw::Whole,
-        };
+        let (strip, wraps) = prepared.next.strip.split_at(prepared.strip_len);
+        let lights = &prepared.next.lights[..];
+        let changed = prepared.changed;
         let g = input.grounds.len();
         let n = g + input.records.len();
         let all = n + strip.len() + lights.len() + wraps.len();
@@ -1737,7 +1915,7 @@ impl Gpu {
         // move (`Renderer::cell_bases`): every base 0 on a terminal of one
         // band. More bases than the set has draw rows is refused rather
         // than cut short.
-        let (bases, stamp) = renderer.cell_bases(input.set);
+        let (bases, stamp) = (&prepared.next.bases[..], prepared.based);
         if s.based != Some(stamp) {
             let Some(head) = s.seg_mem.get_mut(..bases.len()) else {
                 return Err(Failed::Outside);
@@ -1803,30 +1981,25 @@ impl Gpu {
                     at.copy_from_slice(&f.to_le_bytes());
                 }
             };
-            match (
-                renderer.fireworks_uniform(boxed.pad),
-                renderer.smear(),
-                renderer.vfx(),
-            ) {
-                (Some(u), _, _) => {
+            match prepared.trail {
+                Some(TrailU::Fireworks(u)) => {
                     put(&u);
                     pipes
                         .ready(Fragment::Fireworks, Blend::Normal)
                         .map(|p| vec![p])
                 }
-                (None, Some(s), _) => {
-                    put(&s.uniform(boxed.pad));
+                Some(TrailU::Smear(u)) => {
+                    put(&u);
                     pipes.ready(Fragment::Quad, Blend::Normal).map(|p| vec![p])
                 }
-                (None, None, Some(v)) => {
-                    put(&v.uniform(boxed.pad));
-                    let (fx, blend) = Fx::mixed(v.effect, renderer.trail_mix());
+                Some(TrailU::Effect(u, fx, blend)) => {
+                    put(&u);
                     self.passes(fx, blend)
                         .into_iter()
                         .map(|(fx, blend)| pipes.ready(Fragment::Effect(fx), blend))
                         .collect()
                 }
-                (None, None, None) => None,
+                None => None,
             }
         };
         let (cell_layout, inst_layout) = (pipes.cell_layout(), pipes.layout());
@@ -1850,7 +2023,7 @@ impl Gpu {
             Redraw::Rows(set) => {
                 damage::bands(set, &mut mem.bands);
                 let pad = boxed.pad;
-                let grid_w = Px(renderer.pixel_size().0.value());
+                let grid_w = prepared.grid_w;
                 let ch_px = metrics.cell_h.value();
                 let px_of = |r: usize| u32::try_from(r).unwrap_or(u32::MAX).saturating_mul(ch_px);
                 for (clip, &(r, k)) in clips.iter_mut().zip(&mem.bands) {
@@ -2257,61 +2430,6 @@ impl Gpu {
             }
             Clip::Whole => None,
         }));
-        // What the next frame is compared with: this one, its records,
-        // marks and overlay kept where a frame alike leaves them as they
-        // are.
-        let last = mem.last.get_or_insert_with(|| {
-            Box::new(CellLast {
-                size,
-                view: boxed.grid,
-                cu,
-                clear: clear_word,
-                strip: Vec::new(),
-                lights: Vec::new(),
-                unrowed,
-                stride: input.stride,
-                rotation: input.rotation,
-                ring: input.ring,
-                under: input.under,
-                chrome: input.chrome,
-                table: input.table,
-                map_gen: input.map_gen,
-                atlas: atlas_gen,
-                records: Vec::new(),
-                moving: RowSet::NONE,
-                grounds: Vec::new(),
-                screen: input.screen,
-                overlay: Vec::new(),
-            })
-        });
-        if changed == Redraw::Whole {
-            last.strip.clear();
-            last.strip.extend(strip.iter().chain(wraps).copied());
-            last.lights.clear();
-            last.lights.extend_from_slice(lights);
-            last.records.clear();
-            last.records.extend_from_slice(&input.records[..ma]);
-            last.records.extend_from_slice(&input.records[mb..]);
-            last.overlay.clear();
-            last.overlay.extend_from_slice(overlay_now);
-        }
-        last.size = size;
-        last.view = boxed.grid;
-        last.cu = cu;
-        last.clear = clear_word;
-        last.unrowed = unrowed;
-        last.stride = input.stride;
-        last.rotation = input.rotation;
-        last.ring = input.ring;
-        last.under = input.under;
-        last.chrome = input.chrome;
-        last.table = input.table;
-        last.map_gen = input.map_gen;
-        last.atlas = atlas_gen;
-        last.moving = moving.unwrap_or(RowSet::NONE);
-        last.grounds.clear();
-        last.grounds.extend_from_slice(input.grounds);
-        last.screen = input.screen;
         Ok(CellDrawn {
             changed,
             drawn,

@@ -1339,3 +1339,89 @@ fn the_memory_the_cpu_reads_is_cached_on_lavapipe() {
 fn the_memory_the_cpu_reads_is_cached_on_radv() {
     reads_cached_memory(&radv());
 }
+
+/// **Every frame the cell path draws goes through `CellState::build` once**:
+/// three frames of a screen that changes between them, each drawn, each
+/// raising the build count by exactly one. Named break: a build that makes
+/// the frame ready without counting it, which the frame bench would read as
+/// a frame that never reached the cell path.
+#[test]
+fn every_cell_frame_goes_through_cell_state_once() {
+    let gpu = lavapipe();
+    let data = jetbrains_mono();
+    let faces = [Face::parse(&data).expect("the face")];
+    let mut r = renderer(&faces);
+    let mut owned = Owned::new(&WS);
+    let mut t = Term::new(owned.storage(), &WS);
+    let mut p = settled(&gpu, &mut r, &mut t);
+    for (n, b) in [b"one ".as_slice(), b"\x1b[3;2Htwo", b"\x1b[1;31mthree"]
+        .into_iter()
+        .enumerate()
+    {
+        feed(&mut t, b);
+        let before = p.built();
+        let Frame::Drew(k) = frame(&gpu, &mut p, &mut r, &mut t) else {
+            panic!("frame {n} drawn")
+        };
+        assert_eq!(
+            p.built().value() - before.value(),
+            1,
+            "frame {n} went through CellState::build once"
+        );
+        p.shown(k, DmabufShown::Yes);
+        p.released(k);
+    }
+    p.destroy(&gpu);
+}
+
+/// **A frame whose draw fails is not the last frame**: on a settled screen
+/// a cursor move draws rows; a move whose draw is forced to fail after its
+/// build leaves no last frame, so the next is drawn whole. Named break: the
+/// frame made ready kept as the last however its draw went, so the next is
+/// compared with a frame no target holds and draws rows.
+#[test]
+fn a_frame_after_a_failed_draw_is_drawn_whole() {
+    use baud_present_vulkan::frame::Failed;
+    use baud_present_vulkan::hooks::Calls;
+    let gpu = lavapipe();
+    let data = jetbrains_mono();
+    let faces = [Face::parse(&data).expect("the face")];
+    let mut r = renderer(&faces);
+    let mut owned = Owned::new(&WS);
+    let mut t = Term::new(owned.storage(), &WS);
+    let mut p = settled(&gpu, &mut r, &mut t);
+    feed(&mut t, b"\x1b[4;1H");
+    let Frame::Drew(k) = frame(&gpu, &mut p, &mut r, &mut t) else {
+        panic!("drawn")
+    };
+    assert!(
+        matches!(p.damage(), Changed::Strips(_)),
+        "the control: a move on a settled screen draws rows"
+    );
+    p.shown(k, DmabufShown::Yes);
+    p.released(k);
+    feed(&mut t, b"\x1b[5;1H");
+    let before = p.built();
+    // The first fallible device call from here is the frame's submission.
+    gpu.fail_at(Calls(0), Failed::OUT_OF_DEVICE_MEMORY);
+    let seal = t.seal_writes();
+    assert_eq!(
+        p.frame(&gpu, &mut r, &t, seal, &NONE),
+        Err(Failed::OUT_OF_DEVICE_MEMORY)
+    );
+    gpu.fail_none();
+    assert_eq!(
+        p.built().value() - before.value(),
+        1,
+        "the premise: the frame was built and its draw failed"
+    );
+    land(&gpu, &mut p);
+    let Frame::Drew(_) = frame(&gpu, &mut p, &mut r, &mut t) else {
+        panic!("drawn after the failure")
+    };
+    assert!(
+        matches!(p.damage(), Changed::Whole),
+        "the frame after a failed draw is drawn whole"
+    );
+    p.destroy(&gpu);
+}

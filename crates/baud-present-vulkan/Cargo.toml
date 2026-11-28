@@ -39,9 +39,12 @@ baud-core = { workspace = true }
 # targets alive counted (`Gpu::targets_live`). baud's own build leaves it off
 # (`crates/xtask/tests/test_hooks.rs`).
 test-hooks = []
+# For the frame bench and the crate's tests: the builds that made a frame
+# ready to draw counted (`CellState::built`). baud's own build leaves it off.
+gate-count = []
 
 [dev-dependencies]
-baud-present-vulkan = { path = ".", features = ["test-hooks"] }
+baud-present-vulkan = { path = ".", features = ["test-hooks", "gate-count"] }
 baud-core = { workspace = true }
 baud-domain = { workspace = true }
 baud-font = { workspace = true }

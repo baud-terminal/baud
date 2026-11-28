@@ -53,6 +53,11 @@ zerocopy = { version = "0.8", default-features = false }
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 baud-present-macos = { path = "../baud-present-macos", default-features = false, features = ["suite-archive"] }
 
+# The cell path's CPU half, which the frame bench's `cells` arm times under
+# `gate-count`.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+baud-present-vulkan = { path = "../baud-present-vulkan" }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # `drag` implements the presenter's `Wake`, whose surface type is the
 # window crate's.
@@ -100,6 +105,9 @@ stride-env = []
 new-no-write = ["baud-core/ceiling-no-write"]
 render-no-window-cache = ["baud-render/ceiling-no-window-cache"]
 render-no-windows = ["baud-render/ceiling-no-windows"]
+# The cell path's builds counted (`CellState::built`), which the frame
+# bench's `cells` arm checks every frame against; no shipped build turns it on.
+gate-count = ["baud-present-vulkan/gate-count"]
 new-no-classify = ["baud-core/ceiling-no-classify"]
 new-no-decode = ["baud-core/ceiling-no-decode"]
 new-no-scroll = ["baud-core/ceiling-no-scroll"]

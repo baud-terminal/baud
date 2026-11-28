@@ -396,9 +396,7 @@ fn staged_map(gpu: &Gpu) {
         acquire: None,
     };
     let copied = arms.with_frame(&t, |d, input| {
-        d.gpu
-            .draw_cells(d.pipes, d.mem, d.sheets, d.renderer, input, &target, fly)
-            .expect("the first frame");
+        d.draw_with(input, &target, fly).expect("the first frame");
         slots(input.map.0)
     });
     let mut other_owned = Owned::new(&WS);

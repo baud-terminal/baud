@@ -157,11 +157,12 @@ trap 'rm -rf "$work"' EXIT
 
 # `[gate.<path>]` tables, one line a key: `fn`, the function the toggle
 # names; `kind`, which budgets apply; `bench`, the `baud-bench` bench that
-# runs it (`ingest2` when absent); `app`, in its place, the feature `baud`
-# is built with to run it; `args`, the bench's arguments, with `{input}`
-# standing for each input (`{input} 1` when absent), `{file}` for the
-# input's file in `files`, and an argument `@<path>` for that file of the
-# tree, copied beside the bench and passed by its name; `files`, an array
+# runs it (`ingest2` when absent); `features`, the bench's cargo features,
+# one comma-separated word (none when absent); `app`, in the bench's place,
+# the feature `baud` is built with to run it; `args`, the bench's arguments,
+# with `{input}` standing for each input (`{input} 1` when absent), `{file}`
+# for the input's file in `files`, and an argument `@<path>` for that file of
+# the tree, copied beside the bench and passed by its name; `files`, an array
 # of `<input> <path>` strings; `inputs`, a string of space-separated inputs
 # or an array of strings, each of which may hold spaces; and `over`, the
 # gate whose `Ir` on the same inputs this one's is reported over. An
@@ -170,7 +171,7 @@ trap 'rm -rf "$work"' EXIT
 gates=$(awk '
   /^\[gate\./ { p = $0; sub(/^\[gate\./, "", p); sub(/\].*$/, "", p); next }
   /^\[/ { p = ""; next }
-  p != "" && /^(fn|kind|bench|app|args|files|inputs|over) *=/ {
+  p != "" && /^(fn|kind|bench|app|args|files|inputs|over|features) *=/ {
     k = $0; sub(/ *=.*/, "", k)
     v = $0; sub(/^[^=]*= */, "", v); sub(/ *$/, "", v)
     if (v ~ /^\[/) {
@@ -276,10 +277,20 @@ mkdir -p "$tree/src"
 git -C "$root" ls-files -z --cached --others --exclude-standard |
   tar --null -C "$root" -T - -cf - | tar -C "$tree/src" -xf -
 
-# Each bench a gate names, built once; ingest2 always, which the control
-# runs on. A bench is known by its key: the bench's name, or `baud+<feature>`
-# for the `baud` binary built with that feature, which runs as `baud`.
+# Each bench a gate names, built once a set of features and copied out, so an
+# entry runs the binary its own features built: `<bench>` with none,
+# `<bench>@<features>` with some. ingest2 always, which the control runs on,
+# and the frame bench with `gate-count`, which the off-path control runs. An
+# entry with `app` runs `baud+<feature>`, the `baud` binary built with that
+# feature, which runs as `baud`.
+benchkey() {
+  local b f
+  b=$(gate_get "$1" bench)
+  f=$(gate_get "$1" features)
+  printf '%s%s\n' "${b:-ingest2}" "${f:+@$f}"
+}
 declare -A binof nameof
+mkdir -p "$tree/bins"
 for p in $paths; do
   a=$(gate_get "$p" app)
   [ -n "$a" ] || continue
@@ -303,11 +314,14 @@ for p in $paths; do
   binof[$b]=$work/$b
   nameof[$b]=baud
 done
-for b in ingest2 $(for p in $paths; do gate_get "$p" bench; done); do
-  [ -z "${binof[$b]:-}" ] || continue
-  nameof[$b]=$b
-  echo "perf-gate: building the $b bench"
-  build=$(cd "$tree/src" && CARGO_TARGET_DIR="$tree/target" cargo bench -p baud-bench --bench "$b" --no-run 2>&1) || {
+for k in ingest2 frame@gate-count $(for p in $paths; do benchkey "$p"; done); do
+  [ -z "${binof[$k]:-}" ] || continue
+  b=${k%%@*}
+  f=""
+  [ "$k" = "$b" ] || f=${k#*@}
+  nameof[$k]=$b
+  echo "perf-gate: building the $b bench${f:+ with $f}"
+  build=$(cd "$tree/src" && CARGO_TARGET_DIR="$tree/target" cargo bench -p baud-bench --bench "$b" ${f:+--features "$f"} --no-run 2>&1) || {
     printf '%s\n' "$build"
     echo "perf-gate: FAIL: the $b bench did not build"
     exit 1
@@ -322,7 +336,8 @@ for b in ingest2 $(for p in $paths; do gate_get "$p" bench; done); do
     echo "perf-gate: FAIL: no $b executable in cargo's output"
     exit 1
   }
-  binof[$b]=$bin
+  cp "$bin" "$tree/bins/$k"
+  binof[$k]=$tree/bins/$k
 done
 rustc_now=$(rustc -V)
 rustc_set=$(awk -F'"' '/^rustc *=/ { print $2 }' "$budgets")
@@ -424,8 +439,7 @@ run "$work/control" "$control_fn" ingest2 64 - less 1 &
 entries=()
 for p in $paths; do
   fn=$(gate_get "$p" fn)
-  bench=$(gate_get "$p" bench)
-  bench=${bench:-ingest2}
+  bench=$(benchkey "$p")
   a=$(gate_get "$p" app)
   [ -z "$a" ] || bench="baud+$a"
   template=$(gate_get "$p" args)
@@ -624,6 +638,23 @@ for b in "${controls[@]}"; do
     echo "ok   $c: --toggle-collect=$control_fn is vacuous ($why)"
   fi
 done
+
+# The off-path control: the frame bench's cells arm with each frame the CPU
+# arm's render in place of the cell path's build (`BAUD_BENCH_OFF_PATH=1`)
+# must be refused, exit 3 and the refusal line. A refusal that cannot fire
+# would read as a pass. It runs as a count, so load on its cores does not
+# refuse it before the arm does.
+mkdir -p "$work/off-path"
+off_status=0
+off_key=frame@gate-count
+env -i PATH=/usr/bin:/bin LC_ALL=C BAUD_MEASURES=counts BAUD_BENCH_OFF_PATH=1 "${binof[$off_key]}" cat 1 full cells \
+  >"$work/off-path/log" 2>&1 || off_status=$?
+if [ "$off_status" -eq 3 ] && grep -q '^refused: frame 0 did not reach CellState::build' "$work/off-path/log"; then
+  echo "ok   off-path control: a frame that misses CellState::build is refused"
+else
+  echo "FAIL off-path control: exit $off_status, $(tail -n 1 "$work/off-path/log")"
+  hard=$((hard + 1))
+fi
 
 measured=()
 declare -A counted

@@ -198,13 +198,12 @@ fn fails_whole(gpu: &Gpu, arm: Arm) {
                 );
                 failed += 1;
             }
-            Ok((mem, slices)) => {
+            Ok((mem, _slices)) => {
                 gpu.fail_none();
                 assert!(
                     gpu.objects_live().0 > before.0,
                     "the control: a whole memory holds objects"
                 );
-                drop(slices);
                 mem.destroy(gpu);
                 assert_eq!(gpu.objects_live(), before, "{arm:?}: destroyed whole");
                 break;
