@@ -2934,7 +2934,7 @@ struct SizedKey {
     pictured: Vec<crate::Pictured>,
     /// The composition on the line, which a line that joins draws among
     /// its own glyphs ([`Splice`]).
-    composition: Option<Composition>,
+    composition: KeptComposition,
     rest: SizedRest,
 }
 
@@ -3064,7 +3064,7 @@ impl SizedKey {
         self.rest == now.rest
             && self.from.holds(&now.cells)
             && self.pictured[..] == now.pictured[..]
-            && self.composition.as_ref() == now.composition
+            && self.composition.shown() == now.composition
     }
 
     /// The key `now` makes, into this key's buffers.
@@ -3072,21 +3072,91 @@ impl SizedKey {
         self.from.take(&now.cells);
         self.pictured.clear();
         self.pictured.extend_from_slice(now.pictured);
-        match (&mut self.composition, now.composition) {
-            (Some(kept), Some(c)) => kept.clone_from(c),
-            (kept, c) => *kept = c.cloned(),
-        }
+        self.composition.show(now.composition);
         self.rest = now.rest;
     }
 
     /// The key `now` makes, new.
     fn of(now: &SizedNow<'_, '_>) -> SizedKey {
+        let mut composition = KeptComposition::none();
+        composition.show(now.composition);
         SizedKey {
             from: SizedFrom::of(&now.cells),
             pictured: now.pictured.to_vec(),
-            composition: now.composition.cloned(),
+            composition,
             rest: now.rest,
         }
+    }
+}
+
+/// Whether a [`KeptComposition`] shows its composition.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Composing {
+    Off,
+    On,
+}
+
+/// **A composition kept for its holder's life**, shown or not: one that
+/// ends keeps its `text` and `hints`, and the next is copied into them
+/// ([`Composition::clone_from`]), so a composition no longer than any
+/// before it allocates nothing.
+struct KeptComposition {
+    held: Composition,
+    composing: Composing,
+}
+
+impl KeptComposition {
+    /// None shown, and no buffer held yet.
+    fn none() -> KeptComposition {
+        KeptComposition {
+            held: Composition {
+                row: Row::ZERO,
+                col: Col::ZERO,
+                text: Vec::new(),
+                measure: crate::overlay::Measure::default(),
+                hints: Vec::new(),
+                caret: crate::overlay::Caret::End,
+            },
+            composing: Composing::Off,
+        }
+    }
+
+    /// The composition shown, or none.
+    fn shown(&self) -> Option<&Composition> {
+        match self.composing {
+            Composing::On => Some(&self.held),
+            Composing::Off => None,
+        }
+    }
+
+    /// `c` shown, copied into the kept buffers; none keeps them.
+    fn show(&mut self, c: Option<&Composition>) {
+        match c {
+            Some(c) => {
+                self.held.clone_from(c);
+                self.composing = Composing::On;
+            }
+            None => self.composing = Composing::Off,
+        }
+    }
+
+    /// **The shown composition lent out**, for a call that takes the
+    /// renderer whole: its `text` and `hints` moved out, not copied, and
+    /// its cell, measure and caret left in place, which is all such a
+    /// call reads of the kept one ([`Renderer::composed_parts`]). Put
+    /// back by [`KeptComposition::put_back`].
+    fn lend(&mut self) -> Composition {
+        Composition {
+            text: core::mem::take(&mut self.held.text),
+            hints: core::mem::take(&mut self.held.hints),
+            ..self.held
+        }
+    }
+
+    /// A composition [`KeptComposition::lend`] lent, its buffers kept again.
+    fn put_back(&mut self, lent: Composition) {
+        self.held.text = lent.text;
+        self.held.hints = lent.hints;
     }
 }
 
@@ -4633,8 +4703,8 @@ pub struct Renderer<'f, 'a> {
     /// An input method's composition on this frame and the last, and its
     /// records: the rows under either are dirty, and the cells under it are
     /// converted blank so its own glyphs replace theirs ([`Composition`]).
-    composition: Option<Composition>,
-    last_composition: Option<Composition>,
+    composition: KeptComposition,
+    last_composition: KeptComposition,
     compose_inst: Vec<Instance>,
     /// The cells this frame's composition draws ([`crate::overlay::Taken`]):
     /// the letters beside it its words take in, converted blank and drawn
@@ -5272,8 +5342,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
             last_splash_layers: Vec::new(),
             splash_ink: None,
             splash_slabs: None,
-            composition: None,
-            last_composition: None,
+            composition: KeptComposition::none(),
+            last_composition: KeptComposition::none(),
             taken: crate::overlay::Taken::default(),
             compose_inst: Vec::new(),
             splice: None,
@@ -5810,15 +5880,19 @@ impl<'f, 'a> Renderer<'f, 'a> {
     /// the layout's joins ([`crate::bidi::Joins::Seen`]) before it is laid
     /// out, so the frame that first draws one draws it joined, as the same
     /// text written is, on every path.
+    ///
+    /// **Compared first**: the composition shown now returns at once, and a
+    /// changed one is copied into the kept buffers, which a composition
+    /// ended keeps for the next ([`KeptComposition`]).
     pub fn set_composition(&mut self, c: Option<&Composition>) {
-        let c = c.cloned();
-        if c.as_ref().is_some_and(Composition::joins) {
+        if c == self.composition.shown() {
+            return;
+        }
+        if c.is_some_and(Composition::joins) {
             self.joins_seen = crate::bidi::Joins::Seen;
         }
-        if c != self.composition {
-            self.overlay_set(OverlayChanges::IME);
-        }
-        self.composition = c;
+        self.overlay_set(OverlayChanges::IME);
+        self.composition.show(c);
     }
 
     /// **What the layout of the window `back` lines up reads as written**:
@@ -5835,7 +5909,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
             b.written.clear();
         }
         // Nearly every frame: nothing to write, and no row is read.
-        if self.composition.is_none() {
+        if self.composition.shown().is_none() {
             return;
         }
         let back = term.looking_back(back);
@@ -5846,7 +5920,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         let beside = self.beside.get_or_insert_with(Box::default);
         if let Some(c) = self
             .composition
-            .as_ref()
+            .shown()
             .filter(|c| c.row.index() < vp.rows().index())
         {
             let style = vp
@@ -6009,7 +6083,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         changes: crate::bidi::Changes,
     ) -> crate::bidi::Rejoin {
         let was = self.reordered();
-        let rejoin = match self.composition.is_some() || self.beside.is_some() {
+        let rejoin = match self.composition.shown().is_some() || self.beside.is_some() {
             true => self.keep_written(term, back, changes),
             false => {
                 self.bidi
@@ -7688,7 +7762,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         // this frame's phase draws it.
         let live = term.looking_back(term.window_back()).index() == 0;
         let cursor = (term.cursor_visible() && live)
-            .then(|| match &self.composition {
+            .then(|| match self.composition.shown() {
                 Some(c) if c.row.index() < rows => c.cursor(c.width_on(&view)),
                 _ => Some(term.cursor()),
             })
@@ -8638,7 +8712,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 self.badge_holes.push([x, y, x + side(w), y + side(h)]);
             }
         }
-        if let Some(comp) = self.composition.as_ref().filter(|c| c.row.index() < rows) {
+        if let Some(comp) = self.composition.shown().filter(|c| c.row.index() < rows) {
             let (start, end) = comp.columns(self.cols);
             // A cell two wide on a double-width or double-height line.
             let cw =
@@ -12161,15 +12235,12 @@ impl<'f, 'a> Renderer<'f, 'a> {
         // converted blank in their own renditions, so their backgrounds stay
         // and their glyphs give way to its records, built below. The cell it
         // starts on lends the records its rendition.
-        let composition = self
-            .composition
-            .clone()
-            .filter(|c| back.index() == 0 && c.row.index() < main.index());
+        let shown = |c: &&Composition| back.index() == 0 && c.row.index() < main.index();
         // Laid out with it written there (`bidi::Written`), its cells are
         // drawn where the row's order puts them, as the same text written.
         let mut under = PackedCell::EMPTY;
         self.taken = crate::overlay::Taken::default();
-        if let Some(c) = &composition {
+        if let Some(c) = self.composition.shown().filter(shown) {
             let (start, end) = c.columns(c.width_on(&vp));
             let at = self.slot_cells(c.row).start;
             self.veiled_now.push(c.row.index());
@@ -12261,7 +12332,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         let live: Cursor = match on_line {
             Some(at) => (back.index() == 0).then_some(at),
             None => (term.cursor_visible() && back.index() == 0)
-                .then(|| match &composition {
+                .then(|| match self.composition.shown().filter(shown) {
                     Some(c) => c.cursor(c.width_on(&vp)),
                     None => Some(term.cursor()),
                 })
@@ -12420,9 +12491,9 @@ impl<'f, 'a> Renderer<'f, 'a> {
             // the last, and the compare cannot see a cell change under it.
             if let Some(how) = rejoin.filter(|_| r < main.index()) {
                 let row = Row::from_index(r);
-                let on = |c: &Option<Composition>| c.as_ref().is_some_and(|c| c.row == row);
-                let veiled = on(&composition)
-                    || on(&self.last_composition)
+                let on = |c: Option<&Composition>| c.is_some_and(|c| c.row == row);
+                let veiled = on(self.composition.shown().filter(shown))
+                    || on(self.last_composition.shown())
                     || field_on(&self.find, row).is_some()
                     || field_on(&self.last_find, row).is_some()
                     || bar_on(&self.link, row).is_some()
@@ -12442,8 +12513,15 @@ impl<'f, 'a> Renderer<'f, 'a> {
             // The composition's records, once its row's joins are found:
             // on a row that joins, its pages and glyphs drawn in the row's
             // order, which converts it again every frame.
-            if let Some(c) = composition.as_ref().filter(|c| c.row.index() == r) {
-                composed_parts = Some(self.composed_parts(term, c, under, cursor, cols));
+            if self
+                .composition
+                .shown()
+                .filter(shown)
+                .is_some_and(|c| c.row.index() == r)
+            {
+                let lent = self.composition.lend();
+                composed_parts = Some(self.composed_parts(term, &lent, under, cursor, cols));
+                self.composition.put_back(lent);
             }
             let spliced = self.splice.as_ref().is_some_and(|s| s.row.index() == r);
             let cursor_here = cursor_row(cursor) == Some(r);
@@ -12498,10 +12576,12 @@ impl<'f, 'a> Renderer<'f, 'a> {
             // A composition that appeared, changed or went: the row it is on
             // and the row it was on, whether or not a cell word moved -- a
             // composition over the same text changes none.
-            let on = |c: &Option<Composition>| c.as_ref().is_some_and(|c| c.row == row);
-            let composed = ((on(&composition) || on(&self.last_composition))
-                && composition != self.last_composition)
-                || spliced;
+            let on = |c: Option<&Composition>| c.is_some_and(|c| c.row == row);
+            let (now, last) = (
+                self.composition.shown().filter(shown),
+                self.last_composition.shown(),
+            );
+            let composed = ((on(now) || on(last)) && now != last) || spliced;
             // A match marked, unmarked or moved on this row, or the find
             // field come, gone or changed on it.
             let found = find_changed
@@ -12746,7 +12826,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
         self.last_splash = self.splash;
         self.last_splash_inst.clone_from(&self.splash_inst);
         self.last_clusters = clusters;
-        self.last_composition = composition;
+        self.last_composition
+            .show(self.composition.shown().filter(shown));
         self.last_find.clone_from(&self.find);
         self.last_link.clone_from(&self.link);
         self.last_link_lines.clear();
@@ -16069,7 +16150,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         let keep = held
             && !size.is_double()
             && !self.taken.on(r)
-            && self.composition.as_ref().is_none_or(|c| c.row != r)
+            && self.composition.shown().is_none_or(|c| c.row != r)
             && self.bidi.orders().display().is_none();
         // The frame's lent words (`crate::frozen`), which a cell's marks are
         // read through.

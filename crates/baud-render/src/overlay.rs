@@ -3077,7 +3077,7 @@ impl Overlay {
 /// the terminal's cursor, in its own style, on the character it is before;
 /// a range drawn as selected text with no cursor; none at all; or, where
 /// it says nothing, after the composition.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(PartialEq, Eq, Debug)]
 pub struct Composition {
     pub row: Row,
     pub col: Col,
@@ -3089,6 +3089,31 @@ pub struct Composition {
     pub hints: Vec<Hints>,
     /// Where the input method puts the cursor in it.
     pub caret: Caret,
+}
+
+/// **A copy into a kept composition reuses its buffers**: `clone_from`
+/// copies `text` and `hints` into the vectors already held, so a changed
+/// composition no longer than the kept one allocates nothing.
+impl Clone for Composition {
+    fn clone(&self) -> Composition {
+        Composition {
+            row: self.row,
+            col: self.col,
+            text: self.text.clone(),
+            measure: self.measure,
+            hints: self.hints.clone(),
+            caret: self.caret,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Composition) {
+        self.row = source.row;
+        self.col = source.col;
+        self.text.clone_from(&source.text);
+        self.measure = source.measure;
+        self.hints.clone_from(&source.hints);
+        self.caret = source.caret;
+    }
 }
 
 /// **How the core measures the text it writes**, which a composition is
