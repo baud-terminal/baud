@@ -1181,3 +1181,54 @@ impl RingFull {
         self.0 = self.0.saturating_add(1);
     }
 }
+
+/// **A count of events**: how many times something the code already does
+/// happened, held at `u64::MAX` rather than wrapped. Only a count started
+/// at [`EventCount::ZERO`] exists:
+///
+/// ```compile_fail,E0423
+/// let _ = baud_domain::EventCount(5);
+/// ```
+///
+/// and its number is read, never written, by a caller:
+///
+/// ```compile_fail,E0616
+/// let n = baud_domain::EventCount::ZERO;
+/// let _ = n.0;
+/// ```
+///
+/// The legal path:
+///
+/// ```
+/// let mut n = baud_domain::EventCount::ZERO;
+/// n.bump();
+/// n.add(n);
+/// assert_eq!(n.count(), 2);
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
+pub struct EventCount(u64);
+
+impl EventCount {
+    /// None counted.
+    pub const ZERO: EventCount = EventCount(0);
+
+    /// One more.
+    pub fn bump(&mut self) {
+        self.0 = self.0.saturating_add(1);
+    }
+
+    /// `more`'s events, counted as well.
+    pub fn add(&mut self, more: EventCount) {
+        self.0 = self.0.saturating_add(more.0);
+    }
+
+    /// `n` more at once, as a walk that applied `n` records counts them.
+    pub(crate) fn over(&mut self, n: usize) {
+        self.0 = self.0.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+    }
+
+    /// The number counted.
+    pub const fn count(self) -> u64 {
+        self.0
+    }
+}

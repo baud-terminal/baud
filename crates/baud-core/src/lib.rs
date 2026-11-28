@@ -132,6 +132,9 @@ pub use baud_domain::FileHost;
 /// Focus reporting's vocabulary, for the same reason: an embedder that cannot
 /// name a [`Focus`] cannot call [`Term::focus`].
 pub use baud_domain::Focus;
+/// What [`Term::image_traffic`] returns: the image path's compositions,
+/// jumps, refused edits and evictions by cause.
+pub use baud_domain::ImageTraffic;
 /// What [`Term::pointer_shape`] returns: `OSC 22`'s shape.
 pub use baud_domain::PointerShape;
 /// What [`Term::style_reclaims`] returns: the rendition table's evictions,

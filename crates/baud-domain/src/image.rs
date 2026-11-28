@@ -56,7 +56,7 @@
 //! stack.
 
 use crate::pos::LineIdx;
-use crate::quantity::{Col, Cols, Count, Rows};
+use crate::quantity::{Col, Cols, Count, EventCount, Rows};
 
 mod frames;
 use crate::style::Chan;
@@ -1774,6 +1774,90 @@ pub struct ImageView<'a> {
     pub frame: FrameNo,
 }
 
+/// **What the image path did, counted**: each count one event the store
+/// already acts on, added once at that event and never per pixel or byte.
+/// Kept under baud-domain's `traffic` feature; without it every count
+/// stays zero ([`ImageStore::traffic`]).
+///
+/// The counts are read through their readers, never as fields, so no
+/// caller can set one:
+///
+/// ```compile_fail,E0616
+/// let t = baud_domain::ImageTraffic::ZERO;
+/// let _ = t.composed;
+/// ```
+///
+/// The legal path:
+///
+/// ```
+/// let t = baud_domain::ImageTraffic::ZERO;
+/// assert_eq!(t.composed().count(), 0);
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ImageTraffic {
+    composed: EventCount,
+    jumps: EventCount,
+    jump_records: EventCount,
+    edit_refusals: EventCount,
+    evicted_slots: EventCount,
+    evicted_arena: EventCount,
+}
+
+impl ImageTraffic {
+    /// Every count zero.
+    pub const ZERO: ImageTraffic = ImageTraffic {
+        composed: EventCount::ZERO,
+        jumps: EventCount::ZERO,
+        jump_records: EventCount::ZERO,
+        edit_refusals: EventCount::ZERO,
+        evicted_slots: EventCount::ZERO,
+        evicted_arena: EventCount::ZERO,
+    };
+
+    /// Records applied making a picture's canvas the frame it shows, as
+    /// [`ImageStore::compose_frames`] composes it: one on an advance to the
+    /// next frame, the chain's length on a jump.
+    pub fn composed(&self) -> EventCount {
+        self.composed
+    }
+
+    /// Changes of the frame shown that are neither to the next frame nor a
+    /// wrap to the first.
+    pub fn jumps(&self) -> EventCount {
+        self.jumps
+    }
+
+    /// The records those [`ImageTraffic::jumps`] applied.
+    pub fn jump_records(&self) -> EventCount {
+        self.jump_records
+    }
+
+    /// Edits of an animation kept as records refused for space: an
+    /// `a=f` with `r=`, an `a=c`, or a frame delete.
+    pub fn edit_refusals(&self) -> EventCount {
+        self.edit_refusals
+    }
+
+    /// [`ImageStore::images_evicted`] for want of a free image slot.
+    pub fn evicted_slots(&self) -> EventCount {
+        self.evicted_slots
+    }
+
+    /// [`ImageStore::images_evicted`] for want of a gap in the arena, a
+    /// free slot there being.
+    pub fn evicted_arena(&self) -> EventCount {
+        self.evicted_arena
+    }
+
+    /// `f`'s counts added: what [`ImageStore`] does at each event, with
+    /// the `traffic` feature, which alone keeps the counts.
+    #[cfg_attr(not(feature = "traffic"), allow(dead_code))]
+    #[inline(always)]
+    pub(crate) fn add(&mut self, f: impl FnOnce(&mut ImageTraffic)) {
+        f(self);
+    }
+}
+
 /// A bounded, caller-owned store of images and their placements.
 ///
 /// The three caller buffers are the arena (straight ARGB pixels, and after
@@ -1881,6 +1965,9 @@ pub struct ImageStore<'b> {
     epoch: ImageGen,
     /// Placements made ([`ImagePlaced`]).
     placings: ImagePlaced,
+    /// What the image path did ([`ImageStore::traffic`]).
+    #[cfg(feature = "traffic")]
+    traffic: ImageTraffic,
     /// The age the last image stored took ([`ImageAge`]).
     stored: ImageAge,
     /// How many placements are live: the O(1) gate so the per-write
@@ -2030,6 +2117,8 @@ impl<'b> ImageStore<'b> {
             sixel_grids_fixed: 0,
             epoch: ImageGen::ZERO,
             placings: ImagePlaced::ZERO,
+            #[cfg(feature = "traffic")]
+            traffic: ImageTraffic::ZERO,
             stored: ImageAge::ZERO,
             placed: 0,
             placed_on: [0; 2],
@@ -2270,6 +2359,32 @@ impl<'b> ImageStore<'b> {
     pub fn placed(&self) -> ImagePlaced {
         self.placings
     }
+    /// **What the image path has done**: compositions, jumps, refused
+    /// edits and evictions by cause ([`ImageTraffic`]), all zero without
+    /// the `traffic` feature.
+    #[cfg(feature = "traffic")]
+    pub fn traffic(&self) -> ImageTraffic {
+        self.traffic
+    }
+
+    /// **What the image path has done**: all zero, the `traffic` feature
+    /// being off, which keeps no counts.
+    #[cfg(not(feature = "traffic"))]
+    pub fn traffic(&self) -> ImageTraffic {
+        ImageTraffic::ZERO
+    }
+
+    /// `f` added to the counts ([`ImageTraffic::add`]).
+    #[cfg(feature = "traffic")]
+    #[inline(always)]
+    fn traffic_add(&mut self, f: impl FnOnce(&mut ImageTraffic)) {
+        self.traffic.add(f);
+    }
+
+    /// Nothing: the `traffic` feature is off, and `f` is not called.
+    #[cfg(not(feature = "traffic"))]
+    #[inline(always)]
+    fn traffic_add(&mut self, _: impl FnOnce(&mut ImageTraffic)) {}
 
     /// **Whether image `id`, stored at `born`, still shows the pixels it
     /// showed at epoch `then`**: [`ImageSince::Gone`] if no image stored at
@@ -2573,8 +2688,13 @@ impl<'b> ImageStore<'b> {
                         let Some(old) = self.quota_victim(spared) else {
                             break;
                         };
+                        let slot_free = self.slots.iter().any(|s| s.is_empty());
                         self.free(old);
                         self.images_evicted += 1;
+                        self.traffic_add(|c| match slot_free {
+                            true => c.evicted_arena.bump(),
+                            false => c.evicted_slots.bump(),
+                        });
                     }
                 }
             }

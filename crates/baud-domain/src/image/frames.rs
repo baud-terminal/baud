@@ -645,6 +645,15 @@ impl<'b> ImageStore<'b> {
             let old = self.quota_victim(spared)?;
             self.free(old);
             self.images_evicted += 1;
+            self.traffic_add(|c| c.evicted_arena.bump());
+        }
+    }
+
+    /// An edit of an animation kept as records refused `e`, counted
+    /// where `e` is for space ([`ImageTraffic::edit_refusals`]).
+    fn edit_refused(&mut self, e: FrameRefusal) {
+        if e == FrameRefusal::NoSpace {
+            self.traffic_add(|c| c.edit_refusals.bump());
         }
     }
 
@@ -685,7 +694,9 @@ impl<'b> ImageStore<'b> {
         if s.anim.layout == FrameLayout::Rects {
             return match fresh {
                 true => self.record_frame(i, j, load),
-                false => self.record_edit(i, load.edit as usize - 1, j, load),
+                false => self
+                    .record_edit(i, load.edit as usize - 1, j, load)
+                    .inspect_err(|&e| self.edit_refused(e)),
             };
         }
         let k = match fresh {
@@ -836,7 +847,9 @@ impl<'b> ImageStore<'b> {
         if s.anim.layout == FrameLayout::Rects {
             let (w, h) = (w as usize, h as usize);
             let (sx, sy, dx, dy) = (sx as usize, sy as usize, dx as usize, dy as usize);
-            return self.record_compose(i, c, (sx, sy), (dx, dy, w, h));
+            return self
+                .record_compose(i, c, (sx, sy), (dx, dy, w, h))
+                .inspect_err(|&e| self.edit_refused(e));
         }
         let (src_k, dst_k) = (c.source as usize - 1, c.dest as usize - 1);
         let (_, sd) = self.frame_word(&s, src_k);
@@ -2065,8 +2078,22 @@ impl<'b> ImageStore<'b> {
                 continue;
             }
             let span = &mut self.pixels[s.start()..s.end()];
-            if Shape::of(&s).compose(span, s.anim.shown as usize) > 0 {
+            let (shape, t) = (Shape::of(&s), s.anim.shown as usize);
+            let held = span
+                .get(shape.held_at(Canvas::Shown))
+                .map_or(UNKNOWN, |p| p.0) as usize;
+            let len = shape.compose(span, t);
+            if len > 0 {
                 n += 1;
+                // A jump: neither the next frame nor a wrap to the first.
+                let jump = t != 0 && held.wrapping_add(1) != t;
+                self.traffic_add(|c| {
+                    c.composed.over(len);
+                    if jump {
+                        c.jumps.bump();
+                        c.jump_records.over(len);
+                    }
+                });
             }
         }
         self.frames_composed += n;

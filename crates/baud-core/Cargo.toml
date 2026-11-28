@@ -302,7 +302,8 @@ baud-core = { path = ".", default-features = false, features = [
 # source the day the source changes, which is the failure compiling the
 # tables at build time removes. `baud-core` re-exports the types it uses and
 # deliberately not the data.
-baud-domain = { path = "../baud-domain" }
+# `traffic` on, for `tests/image_traffic.rs`'s counts.
+baud-domain = { path = "../baud-domain", features = ["traffic"] }
 # Only to key a `HashSet` on a whole `PackedCell`: it is `Eq` but not `Hash`,
 # and hashing its eight bytes is exact where a key built from the public
 # accessors would silently drop whatever `CellFlags` carries.
