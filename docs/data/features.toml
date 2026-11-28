@@ -354,21 +354,20 @@ tests = ["crates/baud-core/tests/vt220/replies.rs::s8c1t_switches_replies_to_eig
 [[feature]]
 id = "ingest"
 area = "speed"
-name = "Takes in output fast"
-does = "On real recorded program output, baud's core was faster than every other terminal core measured beside it, on every recording: 1.19 to 5.80 times the compared core's rate on six recordings, and 1.65 to 1.70 times on three captured later, in a sweep not comparable with the first; on the Chinese, Japanese and Korean recordings baud also does more work, grouping every character."
+name = "Takes in text output fast"
+does = "On real recorded program text, baud's core was faster than every other terminal core measured beside it: 1.19 to 5.80 times the compared core's rate on six text recordings (2026-09-20), and 1.65 to 1.70 times on three captured later (2026-10-28), in a sweep not comparable with the first; on the Chinese, Japanese and Korean recordings baud also does more work, grouping every character. These compare the part of each terminal that reads output, not the whole application. On two recordings that send pictures, the compared core was faster, by about 1.7 to 1.8 and 1.1 times, on the Mac and on Linux (2026-11-24)."
 status = "built"
 platform = "both"
-measured = ["Against other implementations, on real capture"]
+measured = ["Against other implementations, on real capture", "Pictures, against another core, on real capture, 2026-11-24"]
 
 [[feature]]
 id = "pty-ingest"
 area = "speed"
-name = "Ahead through a real terminal connection"
-does = "On one Mac, through the same kind of connection a shell uses, baud led four other terminals on four of five recordings and used the least CPU on all but one."
-status = "partial"
-gap = "measured on an earlier core, before scrollback."
-platform = "macos"
-measured = ["Five terminals through a pty"]
+name = "Level through a real terminal connection"
+does = "On one Linux PC, through the same kind of connection a shell uses and drawing on the GPU, baud was level with or ahead of five other terminals on scrolling text, a commit log and paging a file, and behind two of them on Chinese, Japanese and Korean text, by 1.27 times at most (2026-11-24)."
+status = "built"
+platform = "linux"
+measured = ["Six terminals through a pty, both drawing arms, Linux x86_64, 2026-11-24"]
 
 [[feature]]
 id = "key-during-flood"

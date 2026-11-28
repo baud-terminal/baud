@@ -15,21 +15,25 @@ printed: code has changed since most of them.
 
 ## In short
 
-- **Taking in output: faster than the other terminals' cores in
-  [the tables](#taking-in-output-against-other-terminals), on every
-  recording measured.** By each table's last column, baud's core was 1.19
-  to 5.80 times as fast on six recordings of real programs, in memory
-  (`e5bc3ef`, 2026-09-20), and 1.65 to 1.70 times on three captured later
-  (`e9af53d9`, 2026-10-28); the two sweeps are not comparable with each
-  other. On Linux it was 2.14 to 8.26 times as fast on four (`f231b87e`,
-  2026-11-15).
-- **Through a real terminal connection: the fastest of five terminals on
-  the Mac, and level with five others on Linux on three of four recordings.**
-  On the Mac, replaying recordings into baud and four other terminals, baud
-  had the highest throughput on every recording, tied with one of them on
-  one, and used the least CPU, or tied for least, on all but one (`46f5e1c`,
-  2026-09-12; before baud kept scrollback). On Linux, drawing on the GPU, its
-  first choice there, baud took in 93.7-116.8 MB/s as each terminal ships:
+- **Taking in output: faster than the other terminals' cores on the
+  text recordings in [the tables](#taking-in-output-against-other-terminals),
+  and slower on two recordings that draw pictures.** By each table's last
+  column, baud's core was 1.19 to 5.80 times as fast on six recordings of
+  real programs' text (paging a file, scrolling text, a commit log, an audio
+  visualiser, and paging and scrolling Chinese, Japanese and Korean text), in memory
+  (`e5bc3ef`, 2026-09-20), and 1.65 to 1.70 times on three captured later (a
+  system monitor, a text editor and an animation; `e9af53d9`, 2026-10-28); the two
+  sweeps are not comparable with each other. On Linux it was 2.14 to 8.26
+  times as fast on four (scrolling text, scrolling Chinese, Japanese and
+  Korean text, paging a file and a commit log; `f231b87e`, 2026-11-15).
+  These compare the part of each terminal that reads output, not the whole
+  application. On two recordings that send pictures, the core in the third
+  column was ahead of baud's, by about 1.7 to 1.8 times on an animated logo
+  and 1.1 times on a gradient, on the Mac and on Linux (`a99f330b`,
+  2026-11-24, [the table](#pictures-against-another-terminals-core)).
+- **Through a real terminal connection: level with five other terminals on
+  Linux on three of four recordings, and behind two of them on the
+  fourth.** Drawing on the GPU, its first choice there, baud took in 93.7-116.8 MB/s as each terminal ships:
   level with or ahead of each of the five other terminals measured on the
   scrolling text, the commit log and the paging recording, and behind two of
   them on the Chinese, Japanese and Korean text, the faster of the two by 1.27
@@ -113,31 +117,30 @@ more work there, not less.
 [MEASUREMENTS.md](../../MEASUREMENTS.md#against-other-implementations-on-real-capture-linux-x86_64-2026-11-15)
 has the method and three more cores.
 
+## Pictures, against another terminal's core
+
+Measured at `a99f330b` on 2026-11-24 the same way, on two recordings that
+send pictures, on the Mac and on Linux. This is the part of each terminal
+that reads output and keeps the screen, not baud drawing the pictures. On
+the Mac, in memory, in megabytes per second, each run's median of 9,
+averaged over the two runs:
+
+| recording | baud | ghostty | ghostty vs baud |
+|---|---|---|---|
+| an animated logo, 319 frames | 50.7 | **88.8** | **1.75x** |
+| a gradient, one picture | 240.9 | **264.9** | **1.10x** |
+
+Both runs put the two cores' ranges apart on both rows. On Linux the same
+build read 1.82 and 1.13 times in memory, and 1.69 and 1.12 times through a
+pty, every pair of ranges apart. Both cores stored the same 54 images and
+the same pixel bytes, and ended on the same screen. They keep different
+numbers of images afterwards, 31 against 5, because each sizes its image
+store its own way, and whether that leaves the work equal for a rate is
+still open.
+[MEASUREMENTS.md](../../MEASUREMENTS.md#pictures-against-another-core-on-real-capture-2026-11-24)
+has the ranges and the counts behind them.
+
 ## Through a real terminal connection, against other terminals
-
-Measured at `46f5e1c` on 2026-09-12: each terminal opened fresh at 200x50 in
-Menlo 13, with a recording replayed twenty times into it through a pty, the
-same connection a shell uses.
-Throughput in MiB per second:
-
-| recording | baud | alacritty 0.17.0 | kitty 0.48.2 | ghostty 1.3.1 | wezterm |
-|---|---|---|---|---|---|
-| [a system monitor](../../MEASUREMENTS.md#five-terminals-through-a-pty) | **88** | 72 | 63 | 71 | 30 |
-| cat-scroll | **81** | 67 | 57 | 66 | 39 |
-| cat-cjk | **72** | 59 | 30 | 62 | 10 |
-| asciiquarium | **68** | 67 | 43 | 53 | 46 |
-| vim-unicode | **42** | 38 | 30 | 35 | 21 |
-
-The first, fourth and fifth rows are of the recordings as they were then;
-the files were captured again, or replaced, on 2026-10-28, and this
-comparison has not been run on the new ones.
-baud leads by 16-22% on the first three rows; on the fourth its lead over
-the terminal in the next column is inside the noise. macOS hands a terminal at most
-1024 bytes at a time, so these rows are bounded by the operating system as
-much as by any terminal: baud reached 89% of what the connection delivers to a
-program that reads and discards. baud did not keep scrollback when this was
-taken. [MEASUREMENTS.md](../../MEASUREMENTS.md#five-terminals-through-a-pty)
-has the CPU time of each run too.
 
 On Linux, baud draws on the GPU, through Vulkan, first, and on the CPU
 when the GPU cannot be used or fails; it was measured both ways at

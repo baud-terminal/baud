@@ -329,6 +329,74 @@ vt100's and wezterm's screens are not checked against baud's. No A/A arm:
 the cores are different programs, and their stability is the round-to-round
 ranges above.
 
+## Pictures, against another core, on real capture, 2026-11-24
+
+**Taken at `a99f330b`, 2026-11-24, on the Mac, on mains,** with the machine
+otherwise idle. `bench-others/multibench` at `936c04fc`, its tests at
+`5c38e523`, from one tree; ghostty at `d9840f3`. `TRANSPORT=memory` and
+through a pty, medians of 9, the cores interleaved and rotated, each pair
+invoked twice as the A/A. These are the parser and screen model fed the
+bytes, not either application drawing them. The memory runs' files, by
+SHA-256:
+
+| file | recording, run | SHA-256 |
+|---|---|---|
+| `memory-p0-1.txt` | grad, 1 | `269fa4087a5d24c015211ea74db8f0358217979fb2370152994c6730ed6308ac` |
+| `memory-p0-2.txt` | grad, 2 | `cb4ab99f83dbfafdf72a32f980b026769c83ea0a4a72bf964d7cac5c5494389d` |
+| `memory-p1-1.txt` | icat, 1 | `7e455d15fdf920a05a9a96a51e0f8f18ab6b50aca5247f1264cb594919e3bd13` |
+| `memory-p1-2.txt` | icat, 2 | `496ba8f631b733dc5142617d62ee6ab1dcf2729b813676d3c3fe8d0ae63eb653` |
+
+**Controls first, on the same build:** all 32 `multibench-tests` pass,
+among them the placement counts (five images placed read five on both
+cores; three placements read three and scroll with the text) and the
+eviction-order checks.
+
+MB/s, median [min-max], run 1 / run 2:
+
+| recording | transport | baud-core | ghostty | reading |
+|---|---|---|---|---|
+| `kitty/icat-logo-dark-140.raw` | memory | 51.2 [49.9-52.0] / 50.2 [49.9-51.3] | **89.2** [87.7-91.7] / **88.3** [86.9-90.9] | ghostty ahead, **1.75x**, apart in both runs |
+| `kitty/icat-logo-dark-140.raw` | pty | 44.6 [41.8-45.6] / 45.3 [43.8-45.8] | **62.1** [53.2-67.3] / **66.3** [60.7-67.2] | ghostty ahead, **1.4x**, apart in both runs (ceiling 200-205) |
+| `kitty/grad-80x24-placeholder.raw` | memory | 241.5 [239.1-244.5] / 240.3 [237.8-243.9] | **265.1** [263.6-269.4] / **264.6** [263.7-268.2] | ghostty ahead, **1.10x**, apart in both runs |
+| `kitty/grad-80x24-placeholder.raw` | pty | 114.4 [110.2-117.2] / 110.4 [106.4-116.3] | 116.2 [110.4-117.2] / 114.1 [103.6-115.4] | ranges overlap: no result (ceiling 197-203) |
+
+**Equal work, by the counters beside each rate:**
+- **icat:** in every invocation, both cores stored 54 images and 2,933,280
+  pixel bytes, ended on the same 50x200 screen, and agreed on every
+  animation frame both hold (5 images, 0 frames differ). They hold
+  different numbers: baud-core 31 images and ghostty 5. Each sizes its
+  image quota its own way, and both evict unplaced and older images first.
+  Whether that difference leaves the work equal for a rate is open.
+- **grad:** every counter agrees, with one virtual placement and the same
+  images and pixel bytes held.
+
+**The same build on Linux agrees.** On the AMD Ryzen Threadripper 9980X,
+Linux 7.2.6, at `a99f330b` with libghostty-vt `d9840f3`, two invocations
+each, ghostty's core was ahead in all four cases with ranges apart in both
+runs: icat 1.82x in memory and 1.69x through a pty, grad 1.13x in memory and
+1.12x through a pty. Run files, SHA-256 prefixes: `mem-1.txt`
+`fa93ad879f113ad2`, `mem-2.txt` `89a0cf4eb65fc02b`, `pty-1.txt`
+`ccc03f4326f68901`, `pty-2.txt` `7c3579e4011755ca`.
+
+**What the rows say:** in memory, ghostty takes in both picture recordings
+faster than baud-core does, with ranges apart in both runs. The text rows
+in the tables above do not extend to pictures. On grad, both cores decode
+the PNG with the same code (ghostty's hook calls baud-domain's decoder), so
+grad's gap lies outside the decode. On icat, each core inflates the zlib
+data with its own code. Where baud-core's time goes on icat is unmeasured.
+
+**Would have proven it wrong:** a baud-core range overlapping ghostty's in
+memory; the two cores storing different images or pixel bytes; or a
+control failing on the build.
+
+**Limits:** one build of each core, on two hosts. These are the cores alone,
+not the applications drawing the pictures, so no claim reaches the whole
+application until a run through the pty, drawn, is taken. Two other picture
+recordings have no rate. On `kitty/mpv-logo-40x6.raw` the two cores differ
+in when they store an upload. On `kitty/mpv-status-in-chunk.raw`, baud-core
+refuses uploads and ghostty has no counter for refusals, so equal work is
+not shown on either.
+
 ## Against other implementations, on generated payloads
 
 **Taken before `multibench` aligned every function to 128 bytes**, like the
@@ -358,6 +426,11 @@ MB/s. **Generated payloads read higher than any real capture**, and their
 escape density matches no real program. The recordings above are the guide.
 
 ## Five terminals through a pty
+
+**Not like for like, and not quoted as a comparison:** baud kept no
+scrollback at this build and the other terminals each kept one, so this
+section is kept as a record. The whole-application comparison quoted in
+`docs/guide` is the Linux pty table at `8e404c38`, 2026-11-24.
 
 **Taken at `46f5e1c`, 2026-09-12, and not re-taken.** No power state was
 recorded for this sweep, and this box's power log (`pmset -g log`) begins
