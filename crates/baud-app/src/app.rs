@@ -15522,7 +15522,6 @@ impl Responder for Driver {
         let phase = dim_off_phases(text_blink(target, self.app.motion), self.app.flashing);
         if phase != self.app.blink {
             if self.app.blink_present.flips(self.app.blink, phase) {
-                self.app.next_damage = Damage::Full;
                 self.app.owe_frame();
             }
             self.app.blink = phase;
