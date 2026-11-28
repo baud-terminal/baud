@@ -265,6 +265,10 @@ name = "ingest2"
 harness = false
 
 [[bench]]
+name = "images"
+harness = false
+
+[[bench]]
 name = "opcost"
 harness = false
 

@@ -115,6 +115,60 @@ kind = "other"
 inputs = "cat cat-cjk less git-log"
 files = ["cat ascii/cat-scroll", "cat-cjk utf8/cat-cjk", "less ascii/less-pager", "git-log ascii/git-log"]
 
+# The kitty image path: the `images` bench's loop, each read fed and the
+# decode it deferred stepped to completion, over `icat` (a logo's raw RGB frames
+# under zlib) and `grad` (one PNG under a Unicode placeholder), at 200x50
+# cells of 10x20 px and the app's image budget. `images::timed` is the whole
+# path; each `image-*` table toggles one stage inside it, so a change to a
+# stage moves its own entry: the kitty graphics payload (`KittyStream::step`, the
+# base64 and the command), inflate (`Inflate::feed`), frame records
+# (`ImageStore::record_frame` and `whole_to_records`) and the PNG decode
+# (`Png::step`). A stage's counts are inclusive of what it calls. Each runs
+# 55 passes, multibench's 32 MiB of `icat`: past the 31 images the store
+# holds, so images are evicted and frames recorded as they are at steady
+# state, where one pass stores one image and records none.
+[gate.image]
+fn = "images::timed"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "icat grad"
+
+[gate.image-kitty]
+fn = "<baud_domain::kitty::KittyStream>::step"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "icat grad"
+
+[gate.image-inflate]
+fn = "<baud_domain::zlib::Inflate>::feed"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "icat grad"
+
+[gate.image-records]
+fn = "<baud_domain::image::ImageStore>::record_frame"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "icat"
+
+[gate.image-whole]
+fn = "<baud_domain::image::ImageStore>::whole_to_records"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "icat"
+
+[gate.image-png]
+fn = "<baud_domain::png::Png>::step"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "grad"
+
 [ingest.cat.x86_64]
 ir = { value = 7843313, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 7893514; fell through code landed since 11-29" }
 d1-64.d1mw = { lo = 64434, hi = 64488, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [64919,65007]; read at the shared build path on development df9cfa4a3" }
@@ -401,3 +455,102 @@ d1-128.d1mw = { value = 32984, set_in = "2026-12-17, x86_64", reason = "lowered 
 d1-128.d1mr = { value = 160076, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmr = { value = 6076, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmw = { value = 467, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+
+[image.icat.x86_64]
+ir = { value = 13193553598, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 86797877, hi = 86886302, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 102288498, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmr = { value = 1830573, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 5669019, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 43860997, hi = 43924586, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 52723468, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmr = { value = 945539, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 2862033, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+
+[image.grad.x86_64]
+ir = { value = 38607071, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 41740, hi = 42150, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 59776, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmr = { value = 1266, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 745, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 21399, hi = 21877, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 34913, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmr = { value = 738, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 373, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+
+[image-kitty.icat.x86_64]
+ir = { value = 7564124768, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 82655479, hi = 82683169, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 99497189, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmr = { value = 1740371, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 5649397, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 41354177, hi = 41374140, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 50741188, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmr = { value = 897459, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 2852100, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+
+[image-kitty.grad.x86_64]
+ir = { value = 32621440, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 22082, hi = 22202, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 20959, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmr = { value = 325, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 533, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 11122, hi = 11411, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 11108, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmr = { value = 182, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 264, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+
+[image-inflate.icat.x86_64]
+ir = { value = 5093008580, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 2815667, hi = 2867315, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 238846, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmr = { value = 6181, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 15222, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 1742679, hi = 1768952, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 190189, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmr = { value = 3736, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 7680, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+
+[image-inflate.grad.x86_64]
+ir = { value = 26713115, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 13598, hi = 13651, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 5748, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmr = { value = 221, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 233, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 6875, hi = 7087, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 3249, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmr = { value = 119, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 114, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+
+[image-records.icat.x86_64]
+ir = { value = 4366065472, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 4182088, hi = 4209221, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 4761667, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmr = { value = 661, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 15711, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 2121339, hi = 2141516, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 2668906, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmr = { value = 344, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 7863, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+
+[image-whole.icat.x86_64]
+ir = { value = 1512908840, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 511296, hi = 511312, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 14026302, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmr = { value = 132, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 9494, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 247124, hi = 247167, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 7226213, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmr = { value = 70, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 4770, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+
+[image-png.grad.x86_64]
+ir = { value = 32482450, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 21958, hi = 22012, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 6078, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmr = { value = 277, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 533, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 11055, hi = 11322, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 3528, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmr = { value = 150, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 264, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
