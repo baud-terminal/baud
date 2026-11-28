@@ -54,7 +54,9 @@ kind = "ingest"
 inputs = "cat cat-cjk less git-log vim btop"
 
 # The frame: `frame`'s timed frame, the seal and the render after each
-# read of a recording, at 200x50 cells, 14 px, the bundled face. One rep,
+# read of a recording, at 200x50 cells, 14 px, the bundled face. It prices
+# the CPU arm, which every `Arm::Cpu` frame draws through
+# (`Renderer::render_at`). One rep,
 # whose first frames fill the atlas: a run takes about 19 s under callgrind,
 # and two reps about 37. `Renderer::render` and `convert_with` are inlined
 # into it in a release build, so the frame is the function a toggle can
@@ -69,6 +71,21 @@ kind = "other"
 bench = "frame"
 args = "{input}"
 inputs = ["btop 1 full", "btop 1 incremental", "cat 1 full", "cat 1 incremental", "yes-1 1 incremental", "yes-3 1 incremental"]
+
+# The cells: `frame`'s timed build, the seal and the cell path's CPU half
+# (`CellState::build`) after each read of the same recordings, at the same
+# size, face and damage as `[gate.frame]`'s twin of each input. The build
+# writes into heap slices the size of the presenter's mappings, lent each
+# frame, with no device. `gate-count` makes the bench refuse a frame that
+# does not reach the build, so `calls` is the recording's frame count. D1mw
+# is the heap slices', not the write-combined mapping's.
+[gate.cells]
+fn = "frame::timed_cells"
+kind = "other"
+bench = "frame"
+features = "gate-count"
+args = "{input}"
+inputs = ["btop 1 full cells", "btop 1 incremental cells", "cat 1 full cells", "cat 1 incremental cells", "yes-1 1 incremental cells", "yes-3 1 incremental cells"]
 
 # The Linux read turn: `baud --turn-bench <recording> <cuts>`, the `baud`
 # binary built with its test-only `turn-bench` feature, feeding a recording
@@ -317,3 +334,69 @@ d1-128.d1mw = { value = 95, set_in = "2026-11-27, x86_64", reason = "first basel
 d1-128.d1mr = { value = 3921, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
 d1-128.llmr = { value = 39, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
 d1-128.llmw = { value = 3, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+
+[cells.btop-1-full-cells.x86_64]
+ir = { value = 169859162, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mw = { value = 128586, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mr = { value = 524822, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmr = { value = 12571, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmw = { value = 1465, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mw = { value = 69407, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mr = { value = 309094, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmr = { value = 6613, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmw = { value = 818, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+
+[cells.btop-1-incremental-cells.x86_64]
+ir = { value = 90538158, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mw = { value = 127517, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mr = { value = 404915, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmr = { value = 12669, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmw = { value = 1467, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mw = { value = 68947, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mr = { value = 243728, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmr = { value = 6669, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmw = { value = 818, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+
+[cells.cat-1-full-cells.x86_64]
+ir = { value = 268059626, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mw = { value = 333661, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mr = { value = 975489, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmr = { value = 13576, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmw = { value = 15963, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mw = { value = 202992, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mr = { value = 777570, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmr = { value = 7177, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmw = { value = 9023, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+
+[cells.cat-1-incremental-cells.x86_64]
+ir = { value = 268361286, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mw = { value = 334844, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mr = { value = 976355, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmr = { value = 13611, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmw = { value = 15963, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mw = { value = 203647, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mr = { value = 778041, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmr = { value = 7197, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmw = { value = 9023, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+
+[cells.yes-1-1-incremental-cells.x86_64]
+ir = { value = 137376110, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mw = { value = 166975, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mr = { value = 868594, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmr = { value = 11620, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmw = { value = 856, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mw = { value = 89291, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mr = { value = 458572, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmr = { value = 6075, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmw = { value = 456, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+
+[cells.yes-3-1-incremental-cells.x86_64]
+ir = { value = 47291079, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mw = { value = 61001, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mr = { value = 302411, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmr = { value = 11624, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.llmw = { value = 877, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mw = { value = 32470, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mr = { value = 160076, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmr = { value = 6076, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.llmw = { value = 467, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
