@@ -28,7 +28,7 @@ use crate::frozen::Words;
 use crate::instance::{Instance, Screen};
 use crate::metrics::Metrics;
 use crate::picture::{Pictured, Pictures};
-use crate::renderer::{BlinkPhases, Blinking, ClusterGlyph, Framed, Renderer};
+use crate::renderer::{BlinkPhases, BlinkSeen, Blinking, ClusterGlyph, Framed, Renderer};
 use crate::seeded::Map;
 use crate::select::Highlight;
 use crate::units::Tally;
@@ -1096,11 +1096,12 @@ impl Overlay {
             }
         }
         // The marked cells the windows did not cover; and whether a cell on
-        // screen blinks, which is `Renderer::blink_seen`'s answer on this
-        // path. Tested only while the table holds a blinking slot at all,
-        // so a screen with none pays one compare a frame.
+        // screen blinks, and on which rows, which is `Renderer::blink_seen`'s
+        // answer on this path and the rows its flip names. Tested only while
+        // the table holds a blinking slot at all, so a screen with none pays
+        // one compare a frame.
         let blinks = r.blink_slots() != Blinking::UNSEEN;
-        let mut seen = Blinking::UNSEEN;
+        let mut seen = BlinkSeen::NONE;
         let paint = Paint {
             styles,
             block,
@@ -1440,7 +1441,7 @@ impl Overlay {
             for (x, cell) in row.iter().enumerate().take(cols) {
                 if blinks {
                     if let Some(s) = styles.at(Row::from_index(y)).get(cell.style.index()) {
-                        seen = seen.with(Blinking::of(s.shapes));
+                        seen = seen.with(Row::from_index(y), Blinking::of(s.shapes));
                     }
                 }
                 if cell.content.cluster_id().is_some()
@@ -2852,7 +2853,7 @@ impl Overlay {
         };
         // The walk sets what the frame's cells blink by; the leaving row's
         // are not the window's.
-        let blinks = r.blink_seen();
+        let blinks = r.blink_walked();
         let mut row_mask = vec![0u8; cols.index()];
         let mut drawn = Vec::new();
         r.swap_leaving_layout();

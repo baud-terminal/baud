@@ -257,6 +257,7 @@ dependencies = [
  "baud-font",
  "baud-render",
  "baud-tablegen",
+ "proptest",
 ]
 
 [[package]]

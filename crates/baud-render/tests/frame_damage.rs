@@ -646,6 +646,41 @@ fn text_whose_blink_flips_is_drawn_again_where_it_is() {
     );
 }
 
+/// **The cell path names only the rows whose text blinks**: SGR 5 on row
+/// 3 of a [`SMALL`] screen, the cursor hidden. The walk that finds what
+/// the screen blinks by names the rows it found it on, so a slow flip
+/// moves row 3 alone, as the CPU path reads it a row at a time. The
+/// control: a frame with nothing flipped moves no row.
+#[test]
+fn the_cell_path_names_only_the_blinking_rows() {
+    let data = font();
+    let faces = [Face::parse(&data).unwrap()];
+    let mut owned = Owned::new(&SMALL);
+    let mut t = Term::new(owned.storage(), &SMALL);
+    feed(&mut t, HIDE);
+    feed(
+        &mut t,
+        b"plain\x1b[4;1H\x1b[5mblinking\x1b[0m\x1b[7;1Hplain\x1b[H",
+    );
+    let mut c = renderer(&faces, SMALL);
+    let mut backing = GlyphMap::backing();
+    let mut cells = Cells::new(&mut backing, &t);
+    for _ in 0..=SETS {
+        cell(&mut c, &mut t, &mut cells);
+    }
+    assert_eq!(
+        listed(c.animated().grid),
+        [0usize; 0],
+        "the control: nothing moved"
+    );
+    c.set_blink(BlinkPhases {
+        slow: Blink::Hidden,
+        rapid: Blink::Shown,
+    });
+    cell(&mut c, &mut t, &mut cells);
+    assert_eq!(listed(c.animated().grid), [3], "cell: row 3 alone");
+}
+
 /// The screen [`a_scroll_copies_no_kept_row`] runs at besides [`WIDE`]: a
 /// 3840x2160 surface in the test face's cells.
 fn four_k(faces: &[Face<'_>]) -> (u16, u16) {

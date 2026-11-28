@@ -308,6 +308,34 @@ impl Blinking {
     }
 }
 
+/// **What the cell path's walk found blinking**: the rates of the cells on
+/// screen that blink, and the window's rows those cells are on, from the
+/// one walk, so a flip names the rows whose text it changes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct BlinkSeen {
+    pub(crate) blinking: Blinking,
+    pub(crate) rows: DirtyRows,
+}
+
+impl BlinkSeen {
+    /// Nothing blinking, on no row.
+    pub(crate) const NONE: BlinkSeen = BlinkSeen {
+        blinking: Blinking::UNSEEN,
+        rows: DirtyRows::NONE,
+    };
+
+    /// The cells of row `r` blinking by `b` among what was seen.
+    pub(crate) fn with(self, r: Row, b: Blinking) -> BlinkSeen {
+        match b == Blinking::UNSEEN {
+            true => self,
+            false => BlinkSeen {
+                blinking: self.blinking.with(b),
+                rows: self.rows.with(r).unwrap_or(self.rows),
+            },
+        }
+    }
+}
+
 /// What [`Renderer::convert`] did, handed to [`Renderer::paint`] or to a
 /// GPU path.
 #[derive(Clone, Copy, Debug, Default)]
@@ -3111,8 +3139,9 @@ enum Prev {
 
 /// **The animations as a frame drew them**: what moves on screen with no
 /// cell of the terminal written -- the cursor, its glow and guide, the
-/// trail and the effect in its slot, the splash, the screen fade and the
-/// blink phases -- and the rows the splash's records met.
+/// trail and the effect in its slot, the splash, the screen fade, the
+/// bell's tint and the blink phases -- and the rows the splash's records
+/// met.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Moving {
     cursor: (Cursor, Chan, CursorLook),
@@ -3121,6 +3150,7 @@ struct Moving {
     trail: Option<Drawn>,
     splash: (Option<SplashLook>, DirtyRows),
     fade: Option<Veil>,
+    bell: Option<crate::bell::BellTint>,
     blink: BlinkPhases,
 }
 
@@ -3406,16 +3436,97 @@ trait Under {
     fn paint(&self, r: &Renderer<'_, '_>, target: &mut Target<'_>, row: Row, page: Page) -> Tally;
 }
 
-/// **How much of a dirty row a frame repaints**: the whole of it, or,
-/// when only the trail's or the splash's records changed over it, the
-/// columns from the leftmost pixel one of them reaches on the row, in this
-/// frame or the last, to the rightmost. The rest of the row is the last
-/// frame's: no record was over it in either, and nothing else on it
-/// changed.
+/// **How much of a row a frame repaints**: the whole of it, or, when only
+/// the trail's or the splash's records changed over it, the columns from
+/// the leftmost pixel one of them reaches on the row, in this frame or the
+/// last, to the rightmost. The rest of the row is the last frame's: no
+/// record was over it in either, and nothing else on it changed. Made by
+/// [`Span::cols`], so no columns are one value, `Cols { 0, 0 }`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Repaint {
+enum Span {
     Whole,
     Cols { left: Px, right: Px },
+}
+
+impl Span {
+    /// The columns `left..right`, none when `right` is not past `left`.
+    fn cols(left: Px, right: Px) -> Span {
+        match left.value() < right.value() {
+            true => Span::Cols { left, right },
+            false => Span::Cols {
+                left: Px::of(0),
+                right: Px::of(0),
+            },
+        }
+    }
+
+    /// Both spans' pixels: `Whole` absorbs, and columns take their hull,
+    /// no columns adding none.
+    fn hull(self, other: Span) -> Span {
+        match (self, other) {
+            (Span::Cols { left, right }, Span::Cols { left: l, right: r }) => {
+                let (a, b, c, d) = (left.value(), right.value(), l.value(), r.value());
+                match (a < b, c < d) {
+                    (false, _) => other,
+                    (_, false) => self,
+                    (true, true) => Span::cols(Px::of(a.min(c)), Px::of(b.max(d))),
+                }
+            }
+            _ => Span::Whole,
+        }
+    }
+}
+
+/// **What a frame does with a row**: leaves it as the last frame drew it,
+/// paints its span from the instances it holds, or converts it from the
+/// terminal and paints its span. A converted row is always painted, so a
+/// row converted and not painted cannot be written, and the rows a frame
+/// changed are rows it painted.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RowWork {
+    Clean,
+    Paint(Span),
+    Convert(Span),
+}
+
+impl RowWork {
+    /// **The one merge of two reasons for a row**: `Clean` adds nothing,
+    /// a convert absorbs a paint, and the spans take their hull.
+    fn union(self, other: RowWork) -> RowWork {
+        match (self, other) {
+            (RowWork::Clean, w) | (w, RowWork::Clean) => w,
+            (RowWork::Paint(a), RowWork::Paint(b)) => RowWork::Paint(a.hull(b)),
+            (RowWork::Convert(a), RowWork::Convert(b) | RowWork::Paint(b))
+            | (RowWork::Paint(a), RowWork::Convert(b)) => RowWork::Convert(a.hull(b)),
+        }
+    }
+
+    /// The pixels the row repaints, none for a clean row.
+    fn span(self) -> Option<Span> {
+        match self {
+            RowWork::Clean => None,
+            RowWork::Paint(s) | RowWork::Convert(s) => Some(s),
+        }
+    }
+
+    /// Whether the frame takes the row from the terminal again.
+    fn converts(self) -> bool {
+        matches!(self, RowWork::Convert(_))
+    }
+
+    /// Whether the frame paints the row.
+    fn paints(self) -> bool {
+        self != RowWork::Clean
+    }
+
+    /// The same work, over the whole row.
+    fn widened(self) -> RowWork {
+        match self {
+            RowWork::Clean => RowWork::Clean,
+            RowWork::Paint(_) => RowWork::Paint(Span::Whole),
+            RowWork::Convert(_) => RowWork::Convert(Span::Whole),
+        }
+    }
 }
 
 /// **The buffer a CPU frame is drawn into**: the frame the last was drawn
@@ -3437,7 +3548,7 @@ struct LentDraw {
 }
 
 /// **A dirty row's pixels as this frame repaints them**: the target held
-/// to the columns the row repaints ([`Repaint`]), the row, and its band.
+/// to the columns the row repaints ([`Span`]), the row, and its band.
 /// **Made by [`Renderer::repainted`] alone, by type**: its fields are this
 /// module's, and `repainted` is the one maker in it. **An image over the
 /// text is blitted only through it** ([`RowTarget::blit`]), into the band
@@ -3448,7 +3559,7 @@ struct LentDraw {
 /// own, and is reached from here and from [`Renderer::paint_under`] alone
 /// (`crates/baud-render/tests/image.rs` reads every crate's sources for it).
 mod row_target {
-    use super::{Band, ImagePlacement, Page, Renderer, Repaint, Row};
+    use super::{Band, ImagePlacement, Page, Renderer, Row, Span};
     use crate::composite::Target;
     use baud_domain::ImageView;
     use baud_font::Px;
@@ -3504,11 +3615,11 @@ mod row_target {
     }
 
     impl Renderer<'_, '_> {
-        /// `target` over what dirty row `row` repaints ([`Repaint`]), with
+        /// `target` over what row `row` repaints ([`Span`]), with
         /// the row and its band: the one place a [`RowTarget`] is made.
         pub(super) fn repainted<'t>(&self, target: &'t mut Target<'_>, row: Row) -> RowTarget<'t> {
-            let target = match self.repaint.get(row.index()) {
-                Some(&Repaint::Cols { left, right }) => target.within(left, right),
+            let target = match self.work.get(row.index()).and_then(|w| w.span()) {
+                Some(Span::Cols { left, right }) => target.within(left, right),
                 _ => target.within(Px::of(0), Px::of(u32::MAX)),
             };
             RowTarget {
@@ -4465,7 +4576,7 @@ pub struct Renderer<'f, 'a> {
     trail_inst: Vec<Instance>,
     /// The trail's and the splash's records the last convert drew: a row
     /// dirty only for them repaints the columns they and this frame's
-    /// reach on it ([`Repaint::Cols`]).
+    /// reach on it ([`Span::Cols`]).
     last_trail_inst: Vec<Instance>,
     last_splash_inst: Vec<Instance>,
     /// The trail the driver asked for, which [`Renderer::trail`] draws
@@ -4628,6 +4739,9 @@ pub struct Renderer<'f, 'a> {
     /// rate actually blinks.
     blink: BlinkPhases,
     blink_seen: Blinking,
+    /// The window rows the cell path's walk found blinking text on
+    /// ([`BlinkSeen`]), none until a walk: what its flip names.
+    blink_rows: DirtyRows,
     /// How many slots of the rendition table the last resolve found
     /// blinking. The cell path's walk tests a cell for blinking only while
     /// this is not zero.
@@ -4734,10 +4848,14 @@ pub struct Renderer<'f, 'a> {
     /// want of scratch past [`crate::atlas::VAR_POINTS_MAX`], cumulative
     /// ([`Renderer::ink_refused`]).
     ink_refused: Tally,
-    /// Which rows the last `convert` found changed; what `paint` repaints.
-    dirty: Vec<bool>,
-    /// How much of each dirty row `paint` repaints.
-    repaint: Vec<Repaint>,
+    /// **What the last `convert` does with each row**: what `paint`
+    /// repaints, and how much of it.
+    work: Vec<RowWork>,
+    /// A row's instances and background words as they were before a
+    /// conversion for the cursor, kept to find what it changed
+    /// ([`Renderer::cursor_reach`]); emptied and refilled, never shrunk.
+    reach_inst: Vec<Instance>,
+    reach_bg: Vec<Argb>,
     /// **The threads a CPU frame draws an effect on, at most**: the
     /// machine's, unless [`Renderer::set_threads`] said otherwise.
     threads: core::num::NonZeroUsize,
@@ -5182,6 +5300,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
             blink_slots: Tally::default(),
             rings: Rings::Unused,
             blink_seen: Blinking::default(),
+            blink_rows: DirtyRows::NONE,
             cursor_blink: CursorPhase::SHOWN,
             glow: None,
             last_glow: None,
@@ -5213,8 +5332,9 @@ impl<'f, 'a> Renderer<'f, 'a> {
             image_snapshots: Tally::of(0),
             marks_unmapped: Tally::of(0),
             ink_refused: Tally::of(0),
-            dirty: Vec::new(),
-            repaint: Vec::new(),
+            work: Vec::new(),
+            reach_inst: Vec::new(),
+            reach_bg: Vec::new(),
             threads: std::thread::available_parallelism().unwrap_or(core::num::NonZeroUsize::MIN),
             redraw: crate::Redraw::Whole,
             drawn: None,
@@ -8098,9 +8218,19 @@ impl<'f, 'a> Renderer<'f, 'a> {
         }
     }
 
-    /// The cell path's answer to [`Renderer::blink_seen`], from its walk.
-    pub(crate) fn set_blink_seen(&mut self, seen: Blinking) {
-        self.blink_seen = seen;
+    /// The cell path's answer to [`Renderer::blink_seen`], and the rows a
+    /// flip of it names, from its walk.
+    pub(crate) fn set_blink_seen(&mut self, seen: BlinkSeen) {
+        self.blink_seen = seen.blinking;
+        self.blink_rows = seen.rows;
+    }
+
+    /// What the last walk set by [`Renderer::set_blink_seen`].
+    pub(crate) fn blink_walked(&self) -> BlinkSeen {
+        BlinkSeen {
+            blinking: self.blink_seen,
+            rows: self.blink_rows,
+        }
     }
 
     /// The cursor's blink phase this frame. The driver owns the clock and
@@ -9353,7 +9483,9 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 self.margins_over(target, all, clear);
             }
             Buffer::Lent(_) => {
-                for r in (0..self.rows.index().min(self.dirty.len())).filter(|&r| self.dirty[r]) {
+                for r in
+                    (0..self.rows.index().min(self.work.len())).filter(|&r| self.work[r].paints())
+                {
                     self.margins_over(target, self.band(Row::from_index(r)), clear);
                 }
             }
@@ -9404,7 +9536,9 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 self.strip_over(target, all, clear);
             }
             Buffer::Lent(_) => {
-                for r in (0..self.rows.index().min(self.dirty.len())).filter(|&r| self.dirty[r]) {
+                for r in
+                    (0..self.rows.index().min(self.work.len())).filter(|&r| self.work[r].paints())
+                {
                     self.strip_over(target, self.band(Row::from_index(r)), clear);
                 }
             }
@@ -9464,12 +9598,12 @@ impl<'f, 'a> Renderer<'f, 'a> {
         self.laid = vec![Vec::new(); rows.index()];
         self.row_worded = vec![crate::word::Worded::No; rows.index()];
         self.row_blinks = vec![Blinking::UNSEEN; rows.index()];
+        self.blink_rows = DirtyRows::NONE;
         self.per_row.reset(rows);
         self.glyph_ends = vec![0; rows.index()];
         self.reach = vec![Reach::NONE; rows.index()];
         self.reach_was = vec![Reach::NONE; rows.index()];
-        self.dirty = vec![false; rows.index()];
-        self.repaint = vec![Repaint::Whole; rows.index()];
+        self.work = vec![RowWork::Clean; rows.index()];
         self.known = Prev::Unknown;
         self.kept.fit(rows);
     }
@@ -9486,13 +9620,65 @@ impl<'f, 'a> Renderer<'f, 'a> {
         self.row_cells(self.cur.ring().slot(r))
     }
 
+    /// **The columns row `r`'s conversion by `convert` changed**, for a row
+    /// converted for the cursor and nothing that paints it whole: the
+    /// instances that differ from those the row held -- between the run
+    /// both lists begin with and the run both end with -- and the cells
+    /// whose background word changed. The cursor's shapes and the cell it
+    /// swaps, now and before, are among them, each glyph with its overhang;
+    /// every other pixel of the row draws as it did.
+    fn cursor_reach(&mut self, r: Row, convert: impl FnOnce(&mut Self)) -> Span {
+        let cells = self.row_cells(r);
+        let mut was = core::mem::take(&mut self.reach_inst);
+        let mut ground = core::mem::take(&mut self.reach_bg);
+        was.clear();
+        was.extend_from_slice(&self.per_row[r]);
+        ground.clear();
+        ground.extend_from_slice(&self.bg.words()[cells.clone()]);
+        convert(self);
+        let now = &self.per_row[r];
+        let head = was.iter().zip(now).take_while(|(a, b)| a == b).count();
+        let tail = was[head..]
+            .iter()
+            .rev()
+            .zip(now[head..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+        for i in was[head..was.len() - tail]
+            .iter()
+            .chain(&now[head..now.len() - tail])
+        {
+            lo = lo.min(i64::from(i.x.0));
+            hi = hi.max(i64::from(i.x.0) + i64::from(i.w.0));
+        }
+        let w = i64::from(self.metrics.cell_w.value());
+        let words = &self.bg.words()[cells];
+        for (c, _) in ground
+            .iter()
+            .zip(words)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+        {
+            let x = i64::try_from(c).unwrap_or(i64::MAX / 2) * w;
+            lo = lo.min(x);
+            hi = hi.max(x + w);
+        }
+        (self.reach_inst, self.reach_bg) = (was, ground);
+        let px = |v: i64| Px::of(u32::try_from(v.max(0)).unwrap_or(u32::MAX));
+        match lo < hi {
+            true => Span::cols(px(lo), px(hi)),
+            false => Span::cols(Px::of(0), Px::of(0)),
+        }
+    }
+
     /// **The columns the trail's and the splash's records reach on
-    /// `band`'s rows**, this frame's and the last's: [`Repaint::Cols`], empty
+    /// `band`'s rows**, this frame's and the last's: [`Span::Cols`], empty
     /// when none of them meets it. A quad's or a sweep's one record is its
     /// bounds, the window's width on a jump across it, so a smear gives the
     /// columns its shape can cover on the rows instead ([`Smear::columns`]),
     /// which hold every pixel it draws.
-    fn records_on(&self, band: Band) -> Repaint {
+    fn records_on(&self, band: Band) -> Span {
         let smear = |d: &Option<Drawn>| match d {
             Some(Drawn::Smear(s)) => Some(*s),
             _ => None,
@@ -9522,14 +9708,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
         }
         let px = |v: i64| Px::of(u32::try_from(v.max(0)).unwrap_or(u32::MAX));
         match lo < hi {
-            true => Repaint::Cols {
-                left: px(lo),
-                right: px(hi),
-            },
-            false => Repaint::Cols {
-                left: Px::of(0),
-                right: Px::of(0),
-            },
+            true => Span::cols(px(lo), px(hi)),
+            false => Span::cols(Px::of(0), Px::of(0)),
         }
     }
 
@@ -9561,14 +9741,14 @@ impl<'f, 'a> Renderer<'f, 'a> {
     /// overlap.
     pub fn painted(&self) -> impl Iterator<Item = Band> + '_ {
         let h = self.metrics.cell_h.value();
-        let rows = self.rows.index().min(self.dirty.len());
+        let rows = self.rows.index().min(self.work.len());
         let mut r = 0;
         let runs = core::iter::from_fn(move || {
-            while r < rows && !self.dirty[r] {
+            while r < rows && !self.work[r].paints() {
                 r += 1;
             }
             let start = r;
-            while r < rows && self.dirty[r] {
+            while r < rows && self.work[r].paints() {
                 r += 1;
             }
             let px = |i: usize| Px::of(u32::try_from(i).unwrap_or(u32::MAX).saturating_mul(h));
@@ -9648,11 +9828,6 @@ impl<'f, 'a> Renderer<'f, 'a> {
         let Some(LentDraw { changed, rows }) = drawn else {
             return crate::Painted::of(crate::SurfaceRows::NONE, crate::SurfaceRows::NONE);
         };
-        debug_assert_eq!(
-            rows.union(changed),
-            rows,
-            "a frame changed rows it did not paint"
-        );
         // Around the whole frame, on every band painted: the band above
         // it, the band below it and the columns beside it.
         let (clear, cell_w) = (self.clear_color(), self.metrics.cell_w);
@@ -9756,8 +9931,9 @@ impl<'f, 'a> Renderer<'f, 'a> {
     /// written: each animation's rows on that frame and on the one before
     /// it, where it changed between them -- the cursor's, its glow's and
     /// guide's, the trail's and the effect's in its slot, the splash's,
-    /// every row under the screen fade, the rows whose blinking text
-    /// flipped -- and the activity lights' line where its records changed.
+    /// every row under the screen fade and the bell's tint, the rows whose
+    /// blinking text flipped -- and the activity lights' line where its
+    /// records changed.
     /// What a frame drawn into a kept buffer repaints beside its damage.
     pub fn animated(&self) -> crate::SurfaceRows {
         self.animated
@@ -9765,9 +9941,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
 
     /// **This frame's animations against the last's**, `cursor` the
     /// cursor it draws, built by `arm`: the rows each moved, now and where
-    /// it was, kept for [`Renderer::animated`]. The cell path reads text
-    /// blink a screen at a time, so a flip there names every row of the
-    /// main display.
+    /// it was, kept for [`Renderer::animated`]. The cell path's flip names
+    /// the rows its walk found blinking text on ([`BlinkSeen`]).
     pub(crate) fn animate(&mut self, cursor: Cursor, arm: crate::drawn::Arm) {
         let rows = self.rows.index();
         let opacity = cursor.map_or(Chan::from_u8(0xFF), |(_, _, s)| self.cursor_opacity(s));
@@ -9785,6 +9960,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
             trail: self.trail,
             splash: (self.splash, splash_rows),
             fade: self.fade,
+            bell: self.bell,
             blink: self.blink,
         };
         let was = self.moving.replace(now);
@@ -9814,7 +9990,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
                         .get(r.index())
                         .is_some_and(|b| b.flips(was.blink, now.blink)),
                     crate::drawn::Arm::Cell => {
-                        r.index() < self.main.index() && self.blink_seen.flips(was.blink, now.blink)
+                        self.blink_rows.contains(r) && self.blink_seen.flips(was.blink, now.blink)
                     }
                 };
                 let moved = (now.guide != was.guide
@@ -9823,6 +9999,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
                     || (now.splash != was.splash
                         && (now.splash.1.contains(r) || was.splash.1.contains(r)))
                     || now.fade != was.fade
+                    || now.bell != was.bell
                     || flips;
                 if moved {
                     grid = add(grid, Some(r));
@@ -9985,8 +10162,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
         // missing join them.
         let converted_rows = match buffer {
             Buffer::Kept => DirtyRows::NONE,
-            Buffer::Lent(_) => (0..self.rows.index().min(self.dirty.len()))
-                .filter(|&r| self.dirty[r])
+            Buffer::Lent(_) => (0..self.rows.index().min(self.work.len()))
+                .filter(|&r| self.work[r].paints())
                 .map(Row::from_index)
                 .fold(DirtyRows::NONE, |s, r| s.with(r).unwrap_or(s)),
         };
@@ -10062,7 +10239,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
     /// pixels moved and `chrome` the bands that did: those, and the status
     /// line's rows when every one of them is among the rows.
     fn changed_rows(&self, grid: DirtyRows, chrome: crate::ChromeBands) -> crate::SurfaceRows {
-        let (rows, main) = (self.rows.index().min(self.dirty.len()), self.main.index());
+        let (rows, main) = (self.rows.index().min(self.work.len()), self.main.index());
         let chrome = match main < rows && (main..rows).all(|r| grid.contains(Row::from_index(r))) {
             true => chrome.union(crate::ChromeBands::STATUS),
             false => chrome,
@@ -10102,7 +10279,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         let (margins, strip) = (self.margins().value() > 0, self.strip().value() > 0);
         let status = stale.chrome.contains(crate::ChromeBands::STATUS);
         let mut marks = DirtyRows::NONE;
-        for r in 0..rows.min(self.dirty.len()).min(self.repaint.len()) {
+        for r in 0..rows.min(self.work.len()) {
             let row = Row::from_index(r);
             let band = self.band(row);
             let marked = (margins && moved(&self.margin_painted, &self.margin_inst, band))
@@ -10110,10 +10287,10 @@ impl<'f, 'a> Renderer<'f, 'a> {
             if marked {
                 marks = marks.with(row).unwrap_or(marks);
             }
-            self.dirty[r] |= stale.grid.contains(row) || (status && r >= main) || marked;
-            if self.dirty[r] {
-                self.repaint[r] = Repaint::Whole;
+            if stale.grid.contains(row) || (status && r >= main) || marked {
+                self.work[r] = self.work[r].union(RowWork::Paint(Span::Whole));
             }
+            self.work[r] = self.work[r].widened();
         }
         marks
     }
@@ -10123,12 +10300,14 @@ impl<'f, 'a> Renderer<'f, 'a> {
     /// names; the status line's rows when every one of them was painted;
     /// and the lights' line when it was painted.
     fn painted_rows(&self, stale: crate::SurfaceRows) -> crate::SurfaceRows {
-        let rows = self.rows.index().min(self.dirty.len());
-        let dirty = (0..rows).filter(|&r| self.dirty[r]).map(Row::from_index);
+        let rows = self.rows.index().min(self.work.len());
+        let dirty = (0..rows)
+            .filter(|&r| self.work[r].paints())
+            .map(Row::from_index);
         let grid = dirty.fold(DirtyRows::NONE, |s, r| s.with(r).unwrap_or(s));
         let mut chrome = stale.chrome;
         let main = self.main.index();
-        if main < rows && (main..rows).all(|r| self.dirty[r]) {
+        if main < rows && (main..rows).all(|r| self.work[r].paints()) {
             chrome = chrome.union(crate::ChromeBands::STATUS);
         }
         if self.lights.fresh == crate::lights::Fresh::Yes {
@@ -12048,9 +12227,10 @@ impl<'f, 'a> Renderer<'f, 'a> {
         // otherwise changes no drawn cell: no cell named it before, and a
         // cell that names it now is a changed word.
         //
-        // The screen fade veils every row, so a change to it -- spawned,
-        // stepped or cleared -- makes the whole frame dirty. It is not a
-        // per-row predicate like the trail's band overlap.
+        // The screen fade and the bell's tint veil every row from records
+        // of their own, so a change to either -- spawned, stepped or
+        // cleared -- paints every row again from the instances it holds,
+        // and converts none for it (`veil_moved`).
         //
         // A moved cluster epoch is the eviction's twin for marks: a slot a
         // sweep or a reset freed can hold another cluster now, under the
@@ -12065,9 +12245,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
                     .cpu_lent
                     .moved_from(&self.held_was, &self.styles, &self.cur[..])
                     == crate::frozen::Moved::Yes)
-            || self.fade != self.last_fade
-            || self.bell != self.last_bell
             || clusters != self.last_clusters;
+        let veil_moved = self.fade != self.last_fade || self.bell != self.last_bell;
         let cursor_row = |c: Cursor| c.map(|(r, _, _)| r.index());
         let find_changed = self.find != self.last_find;
         let link_changed = self.link != self.last_link;
@@ -12082,7 +12261,10 @@ impl<'f, 'a> Renderer<'f, 'a> {
         // animation, its trail or the cursor guide, which makes this frame's
         // redraw whole -- and so does the splash, whose records a GPU path
         // draws whole while it changes.
-        let mut beyond_cursor = full || self.splash != self.last_splash;
+        let mut beyond_cursor = full || veil_moved || self.splash != self.last_splash;
+        // The rows converted for the cursor and nothing that paints them
+        // whole, where it is and where it was: two at most.
+        let mut cursor_rows: [Option<usize>; 2] = [None; 2];
         // The splash's records changed: a row they meet, now or in the last
         // frame, is dirty, for them alone.
         let splash_changed = self.splash_inst != self.last_splash_inst;
@@ -12301,8 +12483,12 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 .is_none_or(|laid| self.bidi.orders().laid_after(row, &laid));
             // Blinking text whose rate's phase flipped, and the rows an
             // animation moved over or left (`Renderer::animate`).
+            // A veil's step moves every row and changes no row's instances
+            // (`Renderer::animate`), so while one moved a row is converted
+            // for the reasons named here alone.
             let blinked = self.blinked.contains(row);
-            let animated = self.animated.grid.contains(row);
+            // The cursor's rows are its own reason (`cursor_moved`).
+            let animated = self.animated.grid.contains(row) && !veil_moved && !cursor_moved;
             // An image the CPU path drew on this row last frame is not
             // there now, or one arrived or changed on it, under the text or
             // over it: see `render_at`.
@@ -12327,17 +12513,34 @@ impl<'f, 'a> Renderer<'f, 'a> {
             beyond_cursor |= beyond;
             let whole = full
                 || beyond
-                || cursor_moved
                 || glow_moved
                 || guide_moved
                 || (animated && !trail_moved && !splashed);
-            self.dirty[r] = whole || trail_moved || splashed;
             // A row dirty only for the trail or the splash repaints the
             // columns their records reach on it, now and in the last frame:
-            // every other pixel of it is the last frame's.
-            self.repaint[r] = match (whole, self.dirty[r]) {
-                (false, true) => self.records_on(band),
-                _ => Repaint::Whole,
+            // every other pixel of it is the last frame's. A row dirty for
+            // the cursor besides is converted whole, and repaints the
+            // columns its conversion changed as well (`cursor_reach`).
+            let work = match (whole, trail_moved || splashed) {
+                (true, _) => RowWork::Convert(Span::Whole),
+                (false, true) => RowWork::Convert(self.records_on(band)),
+                (false, false) => RowWork::Clean,
+            };
+            let work = match (whole, cursor_moved) {
+                (false, true) => {
+                    cursor_rows = match cursor_rows {
+                        [None, b] => [Some(r), b],
+                        [a, _] => [a, Some(r)],
+                    };
+                    work.union(RowWork::Convert(Span::cols(Px::of(0), Px::of(0))))
+                }
+                _ => work,
+            };
+            // A veil's step draws every row again under it, from the
+            // instances the row holds.
+            self.work[r] = match veil_moved {
+                true => work.union(RowWork::Paint(Span::Whole)),
+                false => work,
             };
         }
         self.place_diff = diff;
@@ -12395,18 +12598,28 @@ impl<'f, 'a> Renderer<'f, 'a> {
         self.cpu_veils = veils;
         self.reach_was.clone_from(&self.reach);
         for r in 0..rows.index() {
-            if self.dirty[r] {
-                self.convert_row(term, Row::from_index(r), cursor, &mut exceptions);
-                rows_dirty.bump();
+            if !self.work[r].converts() {
+                continue;
             }
+            let row = Row::from_index(r);
+            match cursor_rows.contains(&Some(r)) {
+                true => {
+                    let reach = self
+                        .cursor_reach(row, |me| me.convert_row(term, row, cursor, &mut exceptions));
+                    self.work[r] = self.work[r].union(RowWork::Convert(reach));
+                }
+                false => self.convert_row(term, row, cursor, &mut exceptions),
+            }
+            rows_dirty.bump();
         }
         self.splice = None;
         // A converted row's glyphs that reach into another row's band, or
         // reached into it before, are drawn there by the CPU compositor:
         // that row is repainted too, from the instances it already holds.
+        // A row painted alone draws the glyphs it drew before.
         let mut reached: Vec<usize> = Vec::new();
         for q in 0..rows.index() {
-            if !self.dirty[q] {
+            if !self.work[q].converts() {
                 continue;
             }
             for e in [self.reach_was[q], self.reach[q]] {
@@ -12419,13 +12632,12 @@ impl<'f, 'a> Renderer<'f, 'a> {
             }
         }
         for r in reached {
-            self.dirty[r] = true;
-            self.repaint[r] = Repaint::Whole;
+            self.work[r] = self.work[r].union(RowWork::Paint(Span::Whole));
         }
         let this = match beyond_cursor {
             true => crate::Redraw::Whole,
             false => (0..rows.index())
-                .filter(|&r| self.dirty[r])
+                .filter(|&r| self.work[r].paints())
                 .fold(crate::Redraw::NOTHING, |d, r| d.with(Row::from_index(r))),
         };
         self.redraw = self.redraw.union(this);
@@ -12502,15 +12714,15 @@ impl<'f, 'a> Renderer<'f, 'a> {
             && self.joins_seen == crate::bidi::Joins::Seen
             && term.bidi_support() == BidiSupport::Explicit
         {
-            let dirtied = self.dirty.clone();
+            let dirtied = self.work.clone();
             let moved = self.animated;
             let mut again = self.convert_with(term, seal, back, damage, images);
-            for (d, was) in self.dirty.iter_mut().zip(dirtied) {
-                *d |= was;
+            // The second pass reads this frame's records as the last's, so
+            // each row it or the first pass names is painted whole.
+            for (w, was) in self.work.iter_mut().zip(dirtied) {
+                *w = w.union(was).widened();
             }
             self.animated = self.animated.union(moved);
-            // The second pass reads this frame's records as the last's.
-            self.repaint.fill(Repaint::Whole);
             // Both passes' rows and time.
             again.rows_dirty.add(rows_dirty);
             again.convert = t0.elapsed();
@@ -12607,8 +12819,10 @@ impl<'f, 'a> Renderer<'f, 'a> {
             let under = cursor_was == Some(r)
                 || records_meet(&was, band)
                 || trail_was.is_some_and(|d| d.overlaps(band.top, band.bottom));
-            self.dirty[r] = under;
-            self.repaint[r] = Repaint::Whole;
+            self.work[r] = match under {
+                true => RowWork::Convert(Span::Whole),
+                false => RowWork::Clean,
+            };
             if under {
                 self.convert_row(term, Row::from_index(r), None, &mut exceptions);
                 converted.bump();
@@ -12617,7 +12831,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         // A converted row's glyphs that reach into another row's band are
         // painted there too, as a convert has them.
         let mut reached: Vec<usize> = Vec::new();
-        for q in (0..rows).filter(|&q| self.dirty[q]) {
+        for q in (0..rows).filter(|&q| self.work[q].converts()) {
             for e in [self.reach_was[q], self.reach[q]] {
                 if !e.leaves(self.band(Row::from_index(q))) {
                     continue;
@@ -12628,7 +12842,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
             }
         }
         for r in reached {
-            self.dirty[r] = true;
+            self.work[r] = self.work[r].union(RowWork::Paint(Span::Whole));
         }
         self.last_cursor = None;
         self.last_glow = None;
@@ -12740,7 +12954,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         cell: Option<(core::ops::Range<usize>, core::ops::Range<usize>)>,
     ) -> Frame {
         let at = |v: i32| usize::try_from(v.max(0)).unwrap_or(0);
-        type Span = (core::ops::Range<usize>, core::ops::Range<usize>);
+        type Area = (core::ops::Range<usize>, core::ops::Range<usize>);
         type Piece = (core::ops::Range<usize>, core::ops::Range<usize>, Vec<u32>);
         // A gone image's piece, its place in `image_places`' order (the
         // order the passes draw in), and what goes back over it.
@@ -12761,15 +12975,14 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 }
                 for r in 0..self.rows.index() {
                     if covers(&p, self.band(Row::from_index(r))) {
-                        self.dirty[r] = true;
-                        self.repaint[r] = Repaint::Whole;
+                        self.work[r] = self.work[r].union(RowWork::Paint(Span::Whole));
                     }
                 }
             }
         }
         let converted = converted.unwrap_or_default();
         // A placement's pixel columns and rows in the grid.
-        let span = |p: &ImagePlacement| -> Span {
+        let span = |p: &ImagePlacement| -> Area {
             let (x, y) = (i32::from(p.x), i32::from(p.y));
             (at(x)..at(x + i32::from(p.w)), at(y)..at(y + i32::from(p.h)))
         };
@@ -12777,7 +12990,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         // pixels, each with its place in `image_places`' order: a gone
         // image's piece is clipped to those after it alone, the ones drawn
         // over it.
-        let redrawn: Vec<(usize, Span)> = self
+        let redrawn: Vec<(usize, Area)> = self
             .image_places
             .iter()
             .enumerate()
@@ -12795,7 +13008,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         {
             let (x, y) = (i32::from(p.x), i32::from(p.y));
             let xs = at(x)..at(x + i32::from(p.w));
-            for r in (0..self.rows.index()).filter(|&r| self.dirty[r]) {
+            for r in (0..self.rows.index()).filter(|&r| self.work[r].paints()) {
                 let band = self.band(Row::from_index(r));
                 let top = at(y).max(usize::try_from(band.top.value()).unwrap_or(0));
                 let bottom =
@@ -12883,9 +13096,9 @@ impl<'f, 'a> Renderer<'f, 'a> {
         // alike, when this frame draws images and repaints enough rows.
         if over.is_some()
             && !self.image_places.is_empty()
-            && self.dirty[..self.rows.index()]
+            && self.work[..self.rows.index()]
                 .iter()
-                .filter(|&&d| d)
+                .filter(|w| w.paints())
                 .count()
                 >= INDEX_ROWS
         {
@@ -12899,7 +13112,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
             (totals.instances(), totals.colored(), totals.solids());
         for r in 0..self.rows.index() {
             let row = Row::from_index(r);
-            if !self.dirty[r] {
+            if !self.work[r].paints() {
                 continue;
             }
             let band = self.band(row);
@@ -12927,8 +13140,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
             // decorations, rows top to bottom -- then the trail; baud's own
             // overlays, the scrollbar and the screen fade over everything,
             // come after the images, below the loop. The trail and the fade
-            // dirtied these rows (`trail_moved`, and a fade makes the frame
-            // full), so a row repainted without them would draw them out.
+            // named these rows (`trail_moved`, and a fade's step paints every
+            // row), so a row repainted without them would draw them out.
             // Only the glyphs whose own rows meet the band: a row that
             // reaches holds mostly glyphs that do not.
             let meets = |g: &&Instance| Reach::of(core::slice::from_ref(*g)).meets(band);
@@ -12976,14 +13189,14 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 .with_alpha(flash::capped(self.cursor_fill.a(), self.flash_cap)),
         };
         let fill = fill.with_alpha(flash::capped(fill.a(), self.opacity()));
-        let dirty = (0..self.rows.index()).filter(|&r| self.dirty[r]);
+        let dirty = (0..self.rows.index()).filter(|&r| self.work[r].paints());
         match self.trail {
             Some(Drawn::Vfx(v, ..)) => {
                 let pieces: Vec<(Band, Px, Px)> = dirty
                     .map(|r| {
                         let band = self.band(Row::from_index(r));
-                        match self.repaint.get(r) {
-                            Some(&Repaint::Cols { left, right }) => (band, left, right),
+                        match self.work[r].span() {
+                            Some(Span::Cols { left, right }) => (band, left, right),
                             _ => (band, Px::of(0), Px::of(u32::MAX)),
                         }
                     })
@@ -13016,7 +13229,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
             }
         }
         self.splash_layers_over(target, splash::Depth::Behind, page);
-        for r in (0..self.rows.index()).filter(|&r| self.dirty[r]) {
+        for r in (0..self.rows.index()).filter(|&r| self.work[r].paints()) {
             let band = self.band(Row::from_index(r));
             let mut target = self.repainted(target, Row::from_index(r));
             for inst in &self.glow_inst {
@@ -13028,12 +13241,12 @@ impl<'f, 'a> Renderer<'f, 'a> {
         // through its own target, so an image lands only on the pixels the
         // row drew again and an overlay a row kept stays uncovered.
         if let Some(imgs) = over {
-            for r in (0..self.rows.index()).filter(|&r| self.dirty[r]) {
+            for r in (0..self.rows.index()).filter(|&r| self.work[r].paints()) {
                 let mut row = self.repainted(target, Row::from_index(r));
                 self.paint_over(imgs, &mut row, page);
             }
         }
-        for r in (0..self.rows.index()).filter(|&r| self.dirty[r]) {
+        for r in (0..self.rows.index()).filter(|&r| self.work[r].paints()) {
             let band = self.band(Row::from_index(r));
             let mut target = self.repainted(target, Row::from_index(r));
             for inst in self
@@ -13175,11 +13388,11 @@ impl<'f, 'a> Renderer<'f, 'a> {
     /// drawn over them.
     fn dirty_pieces(&self) -> Vec<(Band, Px, Px)> {
         (0..self.rows.index())
-            .filter(|&r| self.dirty[r])
+            .filter(|&r| self.work[r].paints())
             .map(|r| {
                 let band = self.band(Row::from_index(r));
-                match self.repaint.get(r) {
-                    Some(&Repaint::Cols { left, right }) => (band, left, right),
+                match self.work[r].span() {
+                    Some(Span::Cols { left, right }) => (band, left, right),
                     _ => (band, Px::of(0), Px::of(u32::MAX)),
                 }
             })
@@ -18230,5 +18443,43 @@ mod no_predicted_echo {
         }
         found.sort();
         assert!(found.is_empty(), "lines naming a predicted echo: {found:?}");
+    }
+}
+
+#[cfg(test)]
+mod row_work {
+    use super::{Px, RowWork, Span};
+    use proptest::prelude::*;
+
+    /// A span: the whole row, or columns made as every span is made
+    /// ([`Span::cols`]), none among them.
+    fn span() -> impl Strategy<Value = Span> {
+        prop_oneof![
+            Just(Span::Whole),
+            (0u32..64, 0u32..64).prop_map(|(a, b)| Span::cols(Px::of(a), Px::of(b))),
+        ]
+    }
+
+    fn work() -> impl Strategy<Value = RowWork> {
+        prop_oneof![
+            Just(RowWork::Clean),
+            span().prop_map(RowWork::Paint),
+            span().prop_map(RowWork::Convert),
+        ]
+    }
+
+    proptest! {
+        /// **`RowWork::union` is a semilattice with `Clean` its identity**:
+        /// the order reasons for a row arrive in never changes what the
+        /// frame does with it, and a reason given twice is given once.
+        #[test]
+        fn row_work_union_is_a_semilattice(a in work(), b in work(), c in work()) {
+            prop_assert_eq!(a.union(b), b.union(a), "commutative");
+            prop_assert_eq!(a.union(b).union(c), a.union(b.union(c)), "associative");
+            prop_assert_eq!(a.union(a), a, "idempotent");
+            prop_assert_eq!(a.union(RowWork::Clean), a, "Clean is the identity");
+            prop_assert!(!a.union(b).converts() || a.converts() || b.converts(), "a convert comes from a reason");
+            prop_assert!(a.union(b).paints() == (a.paints() || b.paints()), "painted is either's");
+        }
     }
 }
