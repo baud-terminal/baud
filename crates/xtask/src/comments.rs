@@ -427,9 +427,8 @@ pub fn run(
             return Ok(Exit(2));
         }
     };
-    let mut git = repo.git();
-    git.args(["-c", "core.quotepath=off", "diff", "-U0", "--no-color"])
-        .args(["--no-ext-diff", "--no-textconv", "--no-relative", "-M"])
+    let mut git = repo.read(&["-c", "core.quotepath=off", "diff", "-U0", "--no-color"])?;
+    git.args(["--no-ext-diff", "--no-textconv", "--no-relative", "-M"])
         .args(["--src-prefix=a/", "--dst-prefix=b/", base, repo.tip(), "--"])
         .args(paths);
     let git = git.output()?;

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::code_map;
 use xtask::no_python;
-use xtask::repo::Repo;
+use xtask::repo::{Fixture as Scratch, Repo};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -39,8 +39,7 @@ impl Fixture {
     }
 
     fn git(&self, args: &[&str]) -> String {
-        let out = self
-            .repo()
+        let out = Scratch::at(&self.0)
             .git()
             .args(["-c", "user.name=x", "-c", "user.email=x@example.org"])
             .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])

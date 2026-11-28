@@ -15,7 +15,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 /// One value: a string, a number as written, or a list of strings.
 #[derive(Clone, Debug, PartialEq)]
@@ -389,13 +389,7 @@ pub struct Tree {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<std::process::Output, String> {
-    Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("git: {e}"))
+    crate::git::Git::at(root).run(args)
 }
 
 /// A full commit name: forty lowercase hexadecimal digits.
@@ -986,17 +980,16 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let run = |args: &[&str]| {
-            let ok = Command::new("git")
-                .arg("-C")
-                .arg(&dir)
-                .args(args)
+            let ok = crate::git::Git::at(&dir)
+                .command(args)
+                .unwrap()
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 .env("GIT_AUTHOR_NAME", "t")
                 .env("GIT_AUTHOR_EMAIL", "t@example.org")
                 .env("GIT_COMMITTER_NAME", "t")
                 .env("GIT_COMMITTER_EMAIL", "t@example.org")
-                .stdout(Stdio::null())
+                .stdout(std::process::Stdio::null())
                 .status()
                 .unwrap();
             assert!(ok.success(), "git {args:?}");
@@ -1037,18 +1030,16 @@ mod tests {
             "{said}"
         );
         assert_eq!(admit(&changed, true), Ok(()));
-        Command::new("git")
-            .arg("-C")
-            .arg(&dir)
-            .args(["checkout", "-q", "a.txt"])
+        crate::git::Git::at(&dir)
+            .command(&["checkout", "-q", "a.txt"])
+            .unwrap()
             .status()
             .unwrap();
         fs::create_dir_all(dir.join("new")).unwrap();
         fs::write(dir.join("new/b.txt"), "b\n").unwrap();
-        let untracked = Command::new("git")
-            .arg("-C")
-            .arg(&dir)
-            .args(["config", "status.showUntrackedFiles", "no"])
+        let untracked = crate::git::Git::at(&dir)
+            .command(&["config", "status.showUntrackedFiles", "no"])
+            .unwrap()
             .status()
             .unwrap();
         assert!(untracked.success());

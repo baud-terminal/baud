@@ -1017,7 +1017,13 @@ fn output(cmd: &str, args: &[&str]) -> Scanned<Vec<u8>> {
 
 /// What [`output`] gives for `c`, the command that runs `cmd`.
 fn checked(mut c: Command, cmd: &str, args: &[&str]) -> Scanned<Vec<u8>> {
-    let out = c.args(args).output().map_err(|e| os_error(&e, cmd))?;
+    c.args(args);
+    ran(c, cmd, args)
+}
+
+/// The bytes `c` prints, `c` already carrying `args`, or why it failed.
+fn ran(mut c: Command, cmd: &str, args: &[&str]) -> Scanned<Vec<u8>> {
+    let out = c.output().map_err(|e| os_error(&e, cmd))?;
     if out.status.success() {
         return Ok(out.stdout);
     }
@@ -1136,17 +1142,16 @@ fn escaped(line: &str) -> bool {
     line.chars().any(|c| u32::from(c) >= ESCAPED)
 }
 
+/// `git args` on the project, refused unless it only reads.
+fn read(repo: &Repo, args: &[&str]) -> Scanned<Command> {
+    repo.read(args).map_err(|e| os_error(&e, "git"))
+}
+
 fn changed(repo: &Repo, rev: &str) -> Scanned<Vec<String>> {
-    let mut raw = checked(
-        repo.git(),
-        "git",
-        &["diff", "--name-only", "--no-renames", "-z", rev, "--"],
-    )?;
-    raw.extend(checked(
-        repo.git(),
-        "git",
-        &["ls-files", "--others", "--exclude-standard", "-z"],
-    )?);
+    let diff = ["diff", "--name-only", "--no-renames", "-z", rev, "--"];
+    let mut raw = ran(read(repo, &diff)?, "git", &diff)?;
+    let others = ["ls-files", "--others", "--exclude-standard", "-z"];
+    raw.extend(ran(read(repo, &others)?, "git", &others)?);
     let mut paths = BTreeSet::new();
     for p in raw.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         paths.insert(fsdecode(p));
@@ -1304,8 +1309,7 @@ pub fn run(repo: &Repo, args: &[&str], out: &mut impl Write) -> io::Result<Exit>
     };
     let spec = format!("{rev}^{{commit}}");
     let known = repo
-        .git()
-        .args(["rev-parse", "--verify", "--quiet", &spec])
+        .read(&["rev-parse", "--verify", "--quiet", &spec])?
         .output()?;
     if !known.status.success() {
         writeln!(out, "FAIL: --since {rev}: git knows no such commit")?;

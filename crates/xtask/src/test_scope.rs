@@ -649,9 +649,8 @@ pub fn plan(i: &Inputs) -> Plan {
 
 fn git(repo: &Repo, args: &[&str]) -> Result<Vec<u8>, String> {
     let out = repo
-        .git()
-        .args(args)
-        .output()
+        .read(args)
+        .and_then(|mut c| c.output())
         .map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {
         return Err(format!(

@@ -231,6 +231,8 @@
 
 // What the headless run reaches, and that it names no AppKit: the walker
 // baud's own tests use (`src/no_appkit.rs`), and the proof that uses it.
+#[path = "../tests/support/git.rs"]
+mod git;
 #[cfg(test)]
 #[allow(dead_code, reason = "shared with baud's tests; each uses its part")]
 #[path = "../src/no_appkit.rs"]

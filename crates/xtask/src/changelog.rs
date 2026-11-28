@@ -254,13 +254,17 @@ pub fn run(
 
 /// What `git args` prints in `repo`, or nothing when it fails.
 fn git(repo: &Repo, args: &[&str]) -> String {
-    repo.git()
-        .args(args)
+    git_out(repo, args).unwrap_or_default()
+}
+
+/// What `git args` prints in `repo`, or `None` when it fails.
+fn git_out(repo: &Repo, args: &[&str]) -> Option<String> {
+    repo.read(args)
+        .ok()?
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
         .ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default()
 }

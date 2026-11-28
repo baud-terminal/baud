@@ -1,7 +1,8 @@
 //! The repository a command reads: its git directory, work tree, index and
 //! tip, named once.
 //!
-//! Every git command xtask runs is made by [`Repo::git`], which sets
+//! Every git command xtask runs on the project is made by [`Repo::read`],
+//! which runs only git's read commands and sets
 //! `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` to this repository's,
 //! so a variable a hook or a caller exported never reaches it. A tree with
 //! no `.git` of its own is reached the same way, through git's variables.
@@ -88,18 +89,128 @@ impl Repo {
     }
 
     /// `c` pointed at this repository: all three of git's variables set,
-    /// whatever was inherited.
+    /// whatever was inherited. For a program that only reads the
+    /// repository, as git's read commands do.
     pub fn env<'c>(&self, c: &'c mut Command) -> &'c mut Command {
         c.env("GIT_DIR", &self.git_dir)
             .env("GIT_WORK_TREE", &self.work_tree)
             .env("GIT_INDEX_FILE", &self.index)
     }
 
-    /// A `git` command for this repository, run in its work tree.
+    /// `git args` for this repository, run in its work tree, when `args`
+    /// names one of [`READS`]; any other command is refused with an error
+    /// and nothing runs. `-c key=value` pairs before the command are
+    /// passed through.
+    pub fn read(&self, args: &[&str]) -> io::Result<Command> {
+        let sub = subcommand(args);
+        if !sub.is_some_and(|s| READS.contains(&s)) {
+            return Err(io::Error::other(format!(
+                "git {}: the project's repository is read only; it runs {}",
+                args.join(" "),
+                READS.join(", ")
+            )));
+        }
+        let mut c = Command::new("git");
+        c.current_dir(&self.work_tree).args(args);
+        self.env(&mut c);
+        Ok(c)
+    }
+}
+
+/// The git commands the project's repository is run with: all read it.
+pub const READS: [&str; 8] = [
+    "ls-files",
+    "diff",
+    "log",
+    "rev-parse",
+    "show",
+    "cat-file",
+    "ls-tree",
+    "symbolic-ref",
+];
+
+/// The command `args` runs: the first argument after any `-c key=value`
+/// pairs, or `None` when an option other than `-c` comes first.
+fn subcommand<'a>(args: &[&'a str]) -> Option<&'a str> {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match *a {
+            "-c" => {
+                it.next()?;
+            }
+            a if a.starts_with('-') => return None,
+            a => return Some(a),
+        }
+    }
+    None
+}
+
+/// A test's own scratch repository: every git command made here has
+/// `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` set to it, so a value
+/// inherited from the caller never reaches its git, and any command runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fixture(Repo);
+
+impl Fixture {
+    /// The scratch repository whose `.git` folder is inside `work_tree`.
+    pub fn at(work_tree: &Path) -> Fixture {
+        Fixture(Repo::at(work_tree))
+    }
+
+    /// The scratch repository at `git_dir`, checked out at `work_tree`
+    /// with the index `index`.
+    pub fn new(
+        git_dir: impl Into<PathBuf>,
+        work_tree: impl Into<PathBuf>,
+        index: impl Into<PathBuf>,
+    ) -> Fixture {
+        Fixture(Repo::new(git_dir, work_tree, index))
+    }
+
+    /// `c` pointed at this scratch repository, whatever was inherited.
+    pub fn env<'c>(&self, c: &'c mut Command) -> &'c mut Command {
+        self.0.env(c)
+    }
+
+    /// A `git` command for this scratch repository, run in its work tree.
     pub fn git(&self) -> Command {
         let mut c = Command::new("git");
-        c.current_dir(&self.work_tree);
-        self.env(&mut c);
+        c.current_dir(self.0.work_tree());
+        self.0.env(&mut c);
         c
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **The project's repository runs only git's read commands**: each of
+    /// [`READS`] is admitted, behind `-c` pairs too; a write, an unknown
+    /// command and a leading option are each refused before anything runs.
+    #[test]
+    fn the_project_handle_refuses_what_is_not_a_read() {
+        let r = Repo::new("/nowhere/.git", "/nowhere", "/nowhere/index");
+        for s in READS {
+            assert!(r.read(&[s]).is_ok(), "{s}");
+        }
+        assert!(r.read(&["-c", "core.quotepath=off", "diff"]).is_ok());
+        for w in [
+            &["init"][..],
+            &["config", "core.worktree", "/x"],
+            &["add", "-A"],
+            &["commit", "-m", "x"],
+            &["worktree", "add", "x"],
+            &["checkout", "x"],
+            &["reset", "--hard"],
+            &["stash"],
+            &["-c", "x=y", "init"],
+            &["--git-dir=/x", "log"],
+            &["-c"],
+            &[],
+        ] {
+            let e = r.read(w).expect_err("refused");
+            assert!(e.to_string().contains("read only"), "{w:?}: {e}");
+        }
     }
 }

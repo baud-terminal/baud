@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::comments::{self, Found, Hit, LineNo, Rule, TermLine, Terms};
 use xtask::features_since::Exit;
-use xtask::repo::Repo as Git;
+use xtask::repo::{Fixture, Repo as Git};
 
 /// Line 2 refuses the invented terminal's name and allows its keyboard
 /// protocol; line 3 is a second term, so a hit has to name the right line.
@@ -379,7 +379,7 @@ impl Repo {
             .current_dir(&self.0)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1");
-        Git::at(&self.0).env(&mut c);
+        Fixture::at(&self.0).env(&mut c);
         let out = c.output().expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }

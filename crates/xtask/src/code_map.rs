@@ -861,9 +861,8 @@ fn module_path(package: Option<&(String, String)>, file: &str) -> String {
 
 fn git(repo: &Repo, args: &[&str]) -> Result<String, String> {
     let out = repo
-        .git()
-        .args(args)
-        .output()
+        .read(args)
+        .and_then(|mut c| c.output())
         .map_err(|e| format!("git {}: {e}", args.join(" ")))?;
     if !out.status.success() {
         return Err(format!(

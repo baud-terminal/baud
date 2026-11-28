@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::changelog::{Commits, Why, check, run};
-use xtask::repo::Repo as Git;
+use xtask::repo::{Fixture, Repo as Git};
 use xtask::third_party::Outcome;
 
 mod exec;
@@ -244,7 +244,7 @@ impl Repo {
                 c.env_remove(v);
             }
         } else {
-            Git::at(dir).env(&mut c);
+            Fixture::at(dir).env(&mut c);
         }
         let out = c.output().expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");

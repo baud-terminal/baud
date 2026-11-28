@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use xtask::repo::Repo;
+use xtask::repo::{Fixture, Repo};
 use xtask::third_party::{self, Mode, Outcome};
 use xtask::{citations, sha256};
 
@@ -215,7 +215,7 @@ impl Tree {
         for args in [&["init", "-q"][..], &["add", "-A"][..]] {
             let mut git = Command::new("git");
             git.current_dir(&self.0).args(args);
-            Repo::at(&self.0).env(&mut git);
+            Fixture::at(&self.0).env(&mut git);
             let out = git.output().expect("git");
             assert!(out.status.success(), "git {args:?}: {out:?}");
         }

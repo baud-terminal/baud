@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::no_python::{self, Form};
-use xtask::repo::Repo;
+use xtask::repo::{Fixture, Repo};
 use xtask::third_party::Outcome;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -34,7 +34,7 @@ impl Tree {
     fn git(&self, args: &[&str]) {
         let mut git = Command::new("git");
         git.current_dir(&self.0).args(args);
-        Repo::at(&self.0).env(&mut git);
+        Fixture::at(&self.0).env(&mut git);
         let out = git.output().expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }

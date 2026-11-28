@@ -577,8 +577,7 @@ pub fn scan(path: &str, bytes: &[u8], pinned: &BTreeSet<String>) -> Vec<Finding>
 
 /// What `git ls-files` lists in `repo`.
 pub fn tracked(repo: &Repo) -> io::Result<Vec<String>> {
-    let mut git = repo.git();
-    git.args(["ls-files", "-z"]);
+    let mut git = repo.read(&["ls-files", "-z"])?;
     let out = git.output()?;
     if !out.status.success() {
         return Err(io::Error::other(format!(

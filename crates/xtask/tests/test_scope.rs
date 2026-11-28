@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::Tree;
-use xtask::repo::Repo as Git;
+use xtask::repo::Fixture;
 use xtask::test_scope::{Depended, Package, Target, binaries_of, is_doc, names};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -84,7 +84,7 @@ impl Repo {
             .current_dir(&self.0.0)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1");
-        Git::at(&self.0.0).env(&mut c);
+        Fixture::at(&self.0.0).env(&mut c);
         let out = c.output().expect("git");
         assert!(out.status.success(), "git {args:?}: {out:?}");
         String::from_utf8_lossy(&out.stdout).trim().to_string()
@@ -112,7 +112,7 @@ impl Repo {
     /// naming a file that holds `list`, when there is one.
     fn scope_from(&self, from: &str, list: Option<&str>) -> Vec<String> {
         let mut c = Command::new(env!("CARGO_BIN_EXE_xtask"));
-        Git::at(&self.0.0).env(&mut c);
+        Fixture::at(&self.0.0).env(&mut c);
         c.args(["test-scope", from, "HEAD"])
             .current_dir(&self.0.0)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
