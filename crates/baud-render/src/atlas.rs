@@ -86,6 +86,19 @@ pub(crate) enum Undrawn {
     Refused,
     /// It has no mask that fits, or the canvas could not be made.
     Unfit,
+    /// Its mask is larger than the coverage buffer may hold.
+    TooBig,
+}
+
+/// **Whether a coverage buffer may grow** for a glyph larger than it holds:
+/// the atlas's does, and a pool slot's, sized once for the largest glyph,
+/// does not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Room {
+    /// Grown to fit any glyph.
+    Grows,
+    /// Held to what it was made with.
+    Held,
 }
 
 /// The working state one glyph's raster draws through: the variation
@@ -101,6 +114,7 @@ pub(crate) fn draw_coverage(
     face: &Face<'_>,
     id: GlyphId,
     (scale, phase, (sx, sy)): (Scale, Phase, (f32, f32)),
+    room: Room,
 ) -> Result<Fit, Undrawn> {
     let mut b = Bounds::new();
     if let Drawn::NeedsScratch(_) | Drawn::Refused = outline(var, face, id, &mut b) {
@@ -109,6 +123,9 @@ pub(crate) fn draw_coverage(
     let fit = Fit::stretched(&b, scale, phase, sx, sy).ok_or(Undrawn::Unfit)?;
     let cells = fit.extent.cells().ok_or(Undrawn::Unfit)?;
     if coverage.len() < cells {
+        if room == Room::Held && cells > coverage.capacity() {
+            return Err(Undrawn::TooBig);
+        }
         coverage.resize(cells, 0);
     }
     let need = fit.extent.scratch().ok_or(Undrawn::Unfit)?;
@@ -1823,6 +1840,7 @@ impl Atlas {
             face,
             id,
             (scale, phase, (sx, sy)),
+            Room::Grows,
         );
         match drawn {
             Ok(fit) => {
@@ -1833,7 +1851,7 @@ impl Atlas {
                 self.stats.refused.bump();
                 None
             }
-            Err(Undrawn::Unfit) => None,
+            Err(Undrawn::Unfit | Undrawn::TooBig) => None,
         }
     }
 

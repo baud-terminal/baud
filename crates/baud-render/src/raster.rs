@@ -20,12 +20,12 @@
 //! [`RasterFrame`] is the frame end, and its holder implements it over
 //! whatever carries the jobs.
 
-use crate::atlas::{Stretch, draw_coverage};
+use crate::atlas::{Room, Stretch, Undrawn, draw_coverage};
 use crate::cellmap::CellKey;
 use crate::stack::{FaceId, FaceList};
 use crate::units::Tally;
 use baud_domain::GlyphId;
-use baud_font::{Face, Fit, Phase, Scale, VarPoint};
+use baud_font::{Extent, Face, Fit, Phase, Scale, VarPoint};
 use core::time::Duration;
 
 /// **A glyph the frame needs and has not placed**: its cell's key, and the
@@ -49,6 +49,19 @@ pub struct RasterOut {
     pub fit: Option<Fit>,
     pub glyph: Option<GlyphId>,
     pub coverage: Vec<u8>,
+}
+
+impl RasterOut {
+    /// **An output with room for a mask of `largest`**, made once: a worker
+    /// draws into it without growing it, and a glyph larger than it answers
+    /// [`Stepped::TooBig`] for the frame to draw.
+    pub fn room_for(largest: Extent) -> RasterOut {
+        RasterOut {
+            fit: None,
+            glyph: None,
+            coverage: Vec::with_capacity(largest.cells().unwrap_or(0)),
+        }
+    }
 }
 
 /// **A raster worker's own state**: the face list it draws from and its own
@@ -88,6 +101,9 @@ pub enum Stepped {
     Undrawn,
     /// It named another face list, and was dropped and counted.
     Stale,
+    /// Its mask is larger than the output's coverage may hold: the frame
+    /// draws it itself.
+    TooBig,
 }
 
 /// **One job drawn into `out`**: its face found in the stage's own list,
@@ -113,13 +129,18 @@ pub fn raster_step(
         face,
         job.glyph,
         (job.size, job.phase, stretch),
+        Room::Held,
     );
     match drawn {
         Ok(fit) => {
             out.fit = Some(fit);
             Stepped::Drawn
         }
-        Err(_) => {
+        Err(Undrawn::TooBig) => {
+            out.fit = None;
+            Stepped::TooBig
+        }
+        Err(Undrawn::Refused | Undrawn::Unfit) => {
             out.fit = None;
             Stepped::Undrawn
         }

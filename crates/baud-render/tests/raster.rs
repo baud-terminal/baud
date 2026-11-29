@@ -18,6 +18,11 @@ fn repo_file(path: &str) -> Vec<u8> {
 /// The cell size the jobs are drawn at.
 const PX: f32 = 16.0;
 
+/// An output with room for any glyph of the cell size.
+fn room() -> RasterOut {
+    RasterOut::room_for(baud_font::Extent::new(Px::of(256), Px::of(256)))
+}
+
 /// The atlas's mask bytes under `slot`, row by row.
 fn placed(atlas: &Atlas, slot: &Slot) -> Vec<u8> {
     let side = usize::try_from(atlas.side().value()).expect("a side");
@@ -61,7 +66,7 @@ fn raster_step_answers_each_job_with_its_coverage() {
     let size = Scale::of(PX, face.units_per_em());
     let mut stage = RasterStage::new(&faces, FaceList::FIRST);
     let mut atlas = Atlas::new();
-    let mut out = RasterOut::default();
+    let mut out = room();
     let mut compared = 0;
     for c in 0x21..0x7f {
         let Some(glyph) = face.glyph(Codepoint::new(c).expect("a codepoint")) else {
@@ -131,7 +136,7 @@ fn the_two_stacks_agree_on_every_face_id() {
     let glyph = face
         .glyph(Codepoint::new(0x41).expect("A"))
         .expect("A in the face");
-    let mut out = RasterOut::default();
+    let mut out = room();
     let old = job(glyph, size, Phase::ZERO, Stretch::One);
     assert_eq!(raster_step(&mut stage, &old, &mut out), Stepped::Stale);
     assert_eq!(stage.stale().value(), 1, "counted stale");
@@ -178,10 +183,13 @@ enum Answers {
     Never,
 }
 
-/// A worker's frame end that draws each job as it is pushed and answers
-/// it at the next take, or takes jobs and never answers.
+/// A worker's frame end over a pool of outputs: a job takes a free output,
+/// is drawn into it as it is pushed and answered at the next take, which
+/// frees the output again; with no output free the push answers full.
+/// `Never` takes jobs and never answers.
 struct InPlace {
     stage: RasterStage<'static, 'static>,
+    free: Vec<RasterOut>,
     ready: Vec<(CellKey, RasterOut)>,
     answers: Answers,
     jobs: std::rc::Rc<std::cell::RefCell<Vec<RasterJob>>>,
@@ -189,9 +197,11 @@ struct InPlace {
 
 impl baud_render::RasterFrame for InPlace {
     fn push(&mut self, job: RasterJob) -> baud_render::Pushed {
+        let Some(mut out) = self.free.pop() else {
+            return baud_render::Pushed::Full;
+        };
         self.jobs.borrow_mut().push(job);
         if self.answers == Answers::Each {
-            let mut out = RasterOut::default();
             raster_step(&mut self.stage, &job, &mut out);
             self.ready.push((job.key, out));
         }
@@ -199,8 +209,10 @@ impl baud_render::RasterFrame for InPlace {
     }
 
     fn take(&mut self, place: &mut dyn FnMut(baud_render::Rastered<'_>)) {
-        for (key, mut out) in self.ready.drain(..) {
+        let ready = std::mem::take(&mut self.ready);
+        for (key, mut out) in ready {
             place(baud_render::Rastered { key, out: &mut out });
+            self.free.push(out);
         }
     }
 
@@ -232,7 +244,8 @@ fn renderer(faces: &'static [Face<'static>]) -> baud_render::Renderer<'static, '
     .expect("a renderer")
 }
 
-/// A link over `faces` that records each job pushed.
+/// A link over `faces` with eight outputs of room for any glyph, that
+/// records each job pushed.
 fn link(
     faces: &'static [Face<'static>],
     answers: Answers,
@@ -240,9 +253,22 @@ fn link(
     Box<InPlace>,
     std::rc::Rc<std::cell::RefCell<Vec<RasterJob>>>,
 ) {
+    link_over(faces, answers, (0..8).map(|_| room()).collect())
+}
+
+/// A link over `faces` whose pool is `free`.
+fn link_over(
+    faces: &'static [Face<'static>],
+    answers: Answers,
+    free: Vec<RasterOut>,
+) -> (
+    Box<InPlace>,
+    std::rc::Rc<std::cell::RefCell<Vec<RasterJob>>>,
+) {
     let jobs = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let l = InPlace {
         stage: RasterStage::new(faces, FaceList::FIRST),
+        free,
         ready: Vec::new(),
         answers,
         jobs: jobs.clone(),
@@ -399,4 +425,66 @@ fn a_job_after_a_face_list_change_names_the_new_list() {
     );
     let named: Vec<FaceList> = jobs.borrow().iter().map(|j| j.face.list).collect();
     assert_eq!(named, vec![next], "the job names the new list");
+}
+
+/// **A full pool draws the rest on the frame, and nothing waits**: a pool
+/// of two outputs, four new glyphs; the first two are handed to the worker,
+/// and the other two, finding no output free, are drawn on the frame at
+/// once and counted in `inline`, with no job handed on for them.
+#[test]
+fn a_full_pool_rasterises_inline_and_never_blocks() {
+    let faces = leaked(MONO);
+    let mut r = renderer(faces);
+    let (l, jobs) = link_over(faces, Answers::Each, vec![room(), room()]);
+    r.offload(l, budget());
+    let style = baud_render::TextFace::default();
+    let span = baud_render::CellSpan::One;
+    let slots: Vec<bool> = "WXYZ"
+        .chars()
+        .map(|c| {
+            let cp = Codepoint::new(u32::from(c)).expect("a codepoint");
+            r.single(cp, style, span).expect("drawn").slot.is_some()
+        })
+        .collect();
+    assert_eq!(
+        slots,
+        [false, false, true, true],
+        "two handed on, two drawn on the frame"
+    );
+    assert_eq!(jobs.borrow().len(), 2, "no job handed on past the pool");
+    assert_eq!(r.glyph_waits().inline.value(), 2, "the two counted inline");
+    assert_eq!(
+        r.atlas_stats().rasterised.value(),
+        2,
+        "and rasterised by the atlas"
+    );
+}
+
+/// **A glyph larger than an output's room is drawn on the frame**: one
+/// output with room for a mask of two by two pixels; the worker answers the
+/// glyph too big, and the wait draws it on the frame, counted in `inline`.
+#[test]
+fn an_oversized_glyph_rasterises_inline() {
+    let faces = leaked(MONO);
+    let mut r = renderer(faces);
+    let tiny = RasterOut::room_for(baud_font::Extent::new(Px::of(2), Px::of(2)));
+    let (l, jobs) = link_over(faces, Answers::Each, vec![tiny]);
+    r.offload(l, budget());
+    let w = Codepoint::new(0x57).expect("W");
+    let style = baud_render::TextFace::default();
+    let span = baud_render::CellSpan::One;
+    assert!(
+        r.single(w, style, span).expect("W").slot.is_none(),
+        "handed to the worker"
+    );
+    assert_eq!(jobs.borrow().len(), 1, "the premise: one job");
+    let mut backing = baud_render::GlyphMap::backing();
+    let mut map = baud_render::GlyphMap::over(&mut backing);
+    let waits = map.wait_glyphs(&mut r);
+    assert_eq!(waits.inline.value(), 1, "drawn on the frame");
+    assert_eq!(r.atlas_stats().rasterised.value(), 1, "by the atlas");
+    assert!(
+        r.single(w, style, span).expect("W").slot.is_some(),
+        "placed"
+    );
 }
