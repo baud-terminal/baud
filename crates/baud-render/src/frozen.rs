@@ -42,6 +42,7 @@
 use crate::seeded::Map;
 use crate::{Orders, Renderer, Resolved, StyleStamp};
 use baud_domain::TermRead;
+use baud_domain::WriteOnly;
 use baud_domain::{
     Col, Cols, FrozenSerial, PackedCell, Row, RowStyles, Rows, SlotSet, Stride, StyleId, StyleWord,
 };
@@ -693,6 +694,17 @@ impl Renderer<'_, '_> {
     /// resolved table they were lent from, before the table is brought up to
     /// date for the next frame built into it.
     pub fn give_back(&mut self, out: &mut [Resolved], stamp: &mut StyleStamp, lent: &mut Lent) {
+        self.give_back_into(out, stamp, lent);
+    }
+
+    /// [`Renderer::give_back`] into any table written through [`WriteOnly`]:
+    /// a slice stores plainly, and a lent table marks each slot put back.
+    pub(crate) fn give_back_into(
+        &mut self,
+        mut out: impl WriteOnly<Resolved> + AsRef<[Resolved]>,
+        stamp: &mut StyleStamp,
+        lent: &mut Lent,
+    ) {
         lent.rewrote.clear();
         lent.frozen = FrozenLent::No;
         // The frame's readers held these words through the last frame
@@ -718,10 +730,10 @@ impl Renderer<'_, '_> {
             if let Some(w) = words.get_mut(k.index()) {
                 *w = None;
             }
-            if let Some(dst) = out.get_mut(k.index()) {
+            if let Some(&dst) = out.as_ref().get(k.index()) {
                 stamp.lent_lose(dst.shapes);
                 stamp.lent_gain(was.shapes);
-                *dst = was;
+                out.set(k.index(), was);
             }
         }
         lent.lending = Lending::default();

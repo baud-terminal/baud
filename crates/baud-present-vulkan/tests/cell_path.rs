@@ -622,3 +622,49 @@ fn staged_typing_draws_alike() {
         assert_eq!(differing(s, p), 0, "frame {k}: staged and in place differ");
     }
 }
+
+/// **Staged, a new rendition uploads its one resolved slot**: after the
+/// set was given the screen and a typed character its row, a character
+/// under a rendition not seen before uploads that row again and the one
+/// slot the rendition took, not the table.
+#[test]
+fn staged_sgr_uploads_one_resolved() {
+    let gpu = lavapipe();
+    let data = jetbrains_mono();
+    let faces = [Face::parse(&data).expect("the face")];
+    let mut owned = Owned::new(&WS);
+    let mut t = Term::new(owned.storage(), &WS);
+    let mut arms = Arms::new(&gpu, Arm::Staging, renderer(&faces), &t);
+    let steps: [&[u8]; 4] = [&screen(text), b"", b"x", b"\x1b[38;5;196mY"];
+    let sent: Vec<u64> = steps
+        .iter()
+        .map(|bytes| {
+            feed(&mut t, bytes);
+            arms.build(&mut t);
+            arms.with_frame(&t, |d, input| {
+                let (w, h) = d.renderer.whole_size();
+                let target = d
+                    .gpu
+                    .target(Px(w.value()), Px(h.value()))
+                    .expect("a target");
+                let before = d.mem.uploaded();
+                d.draw(input, &target);
+                let s = d.mem.uploaded().0 - before.0;
+                d.mem.forget(d.gpu, &target);
+                d.gpu.drop_target(target);
+                s
+            })
+        })
+        .collect();
+    let cu = u64::try_from(4 * CU_WORDS).expect("bytes");
+    assert_eq!(
+        sent[1], cu,
+        "the premise: an unchanged frame sends its CU alone: {sent:?}"
+    );
+    let slot = u64::try_from(core::mem::size_of::<baud_render::Resolved>()).expect("a size");
+    assert_eq!(
+        sent[3].checked_sub(sent[2]),
+        Some(slot),
+        "a new rendition uploads its one slot more than a plain character: {sent:?}"
+    );
+}

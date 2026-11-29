@@ -375,7 +375,7 @@ fn the_app_syncs_and_never_resolves_the_whole_table() {
         app.contains("baud_render::cell_frame::build_with("),
         "the app builds its cell frame through the one that syncs"
     );
-    assert!(frame.contains("sync_styles("), "the app does not sync");
+    assert!(frame.contains("sync_styles_into("), "the app does not sync");
     for src in [&app, &frame] {
         assert!(
             !src.contains("resolve_styles_into("),

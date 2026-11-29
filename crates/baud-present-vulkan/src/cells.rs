@@ -447,7 +447,7 @@ struct CellSet {
     /// it was last given (empty before the first frame). On either arm, the
     /// bases `seg_base` was last written at.
     grid_given: Option<WrittenSerial>,
-    styled: Option<StyleStamp>,
+    styles_given: Option<WrittenSerial>,
     based: Option<BaseStamp>,
     overlay_given: Vec<u8>,
 }
@@ -616,6 +616,10 @@ pub struct CellDraw<'a> {
     /// The cells the set's build wrote into its copy (`Screens::written`):
     /// what a staged frame owes a device copy given the build before it.
     pub grid_written: &'a WrittenRuns,
+    /// The slots the set's build wrote into its resolved table
+    /// (`Screens::styles_written`): what a staged frame owes a device table
+    /// given the build before it.
+    pub styles_written: &'a WrittenRuns,
     /// The set's overlay as the frame wrote it, through the slice it was
     /// lent.
     pub overlay: &'a [u8],
@@ -1072,7 +1076,7 @@ impl CellMemory {
                 map_bound: None,
                 last: Cu([Word(0); CU_WORDS]),
                 grid_given: None,
-                styled: None,
+                styles_given: None,
                 based: None,
                 overlay_given: Vec::new(),
             };
@@ -2171,25 +2175,18 @@ impl Gpu {
         // each overlay row that differs from the last
         // given; `CU` always, its 152 bytes. In place, owing is nothing.
         if s.grid.arm() == Arm::Staging {
-            let whole = ring.saturating_mul(stride);
-            match input.grid_written.owes(s.grid_given) {
-                RunsOwed::Whole => s.grid.owe(0..whole),
-                RunsOwed::Runs(runs) => {
-                    for r in runs {
-                        let (Ok(start), Ok(end)) =
-                            (usize::try_from(r.start), usize::try_from(r.end))
-                        else {
-                            continue;
-                        };
-                        s.grid.owe(start.min(whole)..end.min(whole));
-                    }
-                }
-            }
+            owe_runs(
+                &mut s.grid,
+                input.grid_written.owes(s.grid_given),
+                Elems(ring.saturating_mul(stride)),
+            );
             s.grid_given = Some(input.grid_written.serial());
-            if s.styled != Some(input.table) {
-                s.styles.owe(0..s.styles_len.0);
-                s.styled = Some(input.table);
-            }
+            owe_runs(
+                &mut s.styles,
+                input.styles_written.owes(s.styles_given),
+                Elems(s.styles_len.0),
+            );
+            s.styles_given = Some(input.styles_written.serial());
             let span = ncols
                 .saturating_mul(draw_rows + 1)
                 .div_ceil(4)
@@ -2697,5 +2694,23 @@ impl Gpu {
             drawn,
             met,
         })
+    }
+}
+
+/// **What `owed` names of a staged buffer of `whole` elements**, owed to
+/// its device copy: each run, held to the buffer, or all of it.
+fn owe_runs<T: Plain>(lent: &mut Lent<T>, owed: RunsOwed<'_>, Elems(whole): Elems) {
+    match owed {
+        RunsOwed::Whole => lent.owe(0..whole),
+        RunsOwed::Runs(runs) => {
+            for r in runs {
+                let (Ok(start), Ok(end)) = (usize::try_from(r.start), usize::try_from(r.end))
+                else {
+                    lent.owe(0..whole);
+                    return;
+                };
+                lent.owe(start.min(whole)..end.min(whole));
+            }
+        }
     }
 }

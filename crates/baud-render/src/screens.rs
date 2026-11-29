@@ -42,14 +42,14 @@
 
 use crate::counters::{Counter, Site, add, compared};
 use crate::rebreak::Display;
-use crate::{LaidSeal, Leaving, Lending, Orders, Rejoin, Tally, WalkKey};
+use crate::{LaidSeal, Leaving, Lending, Orders, Rejoin, Resolved, Tally, WalkKey};
 use baud_core::StatusLine;
 use baud_domain::TermRead;
-use baud_domain::WrittenRuns;
 use baud_domain::{
     Cols, DirtyRows, LineRendition, PackedCell, Row, RowGens, RowRot, Rows, Seal, StatusGen,
     Stride, StyleId, Viewport, WindowAt,
 };
+use baud_domain::{MarkedSlice, WrittenRuns};
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -508,16 +508,47 @@ pub struct Screens {
     /// the set's build begins ([`Screens::begin_written`]): what a staged
     /// upload owes the device copy that set was last given.
     written: [WrittenRuns; SETS],
+    /// **The slots each set's build wrote into its resolved table**, begun
+    /// with its cells.
+    styles_written: [WrittenRuns; SETS],
     /// Each set's copy as its last build left it, which a build's writes
     /// are checked against ([`Screens::check_written`]).
     #[cfg(debug_assertions)]
     seen: [Vec<PackedCell>; SETS],
+    /// Each set's resolved table as its last build left it.
+    #[cfg(debug_assertions)]
+    seen_styles: [Vec<Resolved>; SETS],
 }
 
 impl Default for Screens {
     fn default() -> Screens {
         Screens::new()
     }
+}
+
+/// **Every element of `now` that differs from `seen` is one `w`'s runs
+/// name**, when `w` kept its runs and `seen` is as long; `now` is kept in
+/// `seen` for the next build.
+#[cfg(debug_assertions)]
+fn check_runs<T: PartialEq + Copy>(
+    seen: &mut Vec<T>,
+    w: &WrittenRuns,
+    now: &[T],
+    (what, set): (&str, SetIx),
+) {
+    if let (baud_domain::RunsOwed::Runs(runs), true) =
+        (w.owes(Some(w.base())), seen.len() == now.len())
+    {
+        let named = |i: usize| u32::try_from(i).is_ok_and(|i| runs.iter().any(|r| r.contains(&i)));
+        let unmarked = (0..now.len()).find(|&i| seen[i] != now[i] && !named(i));
+        assert_eq!(
+            unmarked, None,
+            "set {}'s build wrote a {what} it did not mark",
+            set.0
+        );
+    }
+    seen.clear();
+    seen.extend_from_slice(now);
 }
 
 /// Cells `r` of a copy marked in `w`; a copy past `u32` cells is owed whole.
@@ -544,8 +575,11 @@ impl Screens {
             differ: None,
             lending: Lending::default(),
             written: core::array::from_fn(|_| WrittenRuns::new()),
+            styles_written: core::array::from_fn(|_| WrittenRuns::new()),
             #[cfg(debug_assertions)]
             seen: core::array::from_fn(|_| Vec::new()),
+            #[cfg(debug_assertions)]
+            seen_styles: core::array::from_fn(|_| Vec::new()),
         }
     }
 
@@ -561,6 +595,9 @@ impl Screens {
         if let Some(w) = self.written.get_mut(set.0) {
             w.begin();
         }
+        if let Some(w) = self.styles_written.get_mut(set.0) {
+            w.begin();
+        }
     }
 
     /// **Cells `cells` of set `set`'s copy written** by its build.
@@ -570,29 +607,44 @@ impl Screens {
         }
     }
 
-    /// **Every cell of set `set`'s copy that differs from its last build
-    /// is one its runs name**, `stride` cells a row: a write the build did
-    /// not mark is a cell a staged upload would not send. Checked in builds
-    /// with debug assertions, and the copy kept for the next.
-    #[cfg(debug_assertions)]
-    pub(crate) fn check_written(&mut self, set: SetIx, copy: &[PackedCell]) {
-        let (Some(seen), Some(w)) = (self.seen.get_mut(set.0), self.written.get(set.0)) else {
-            return;
-        };
-        if let (baud_domain::RunsOwed::Runs(runs), true) =
-            (w.owes(Some(w.base())), seen.len() == copy.len())
-        {
-            let named =
-                |i: usize| u32::try_from(i).is_ok_and(|i| runs.iter().any(|r| r.contains(&i)));
-            let unmarked = (0..copy.len()).find(|&i| seen[i] != copy[i] && !named(i));
-            assert_eq!(
-                unmarked, None,
-                "set {}'s build wrote a cell it did not mark",
-                set.0
-            );
+    /// **The slots set `set`'s last build wrote into its resolved table**:
+    /// what a staged upload owes a device table given the build before it.
+    pub fn styles_written(&self, set: SetIx) -> &WrittenRuns {
+        &self.styles_written[set.0]
+    }
+
+    /// Set `set`'s resolved table lent so each slot written is marked.
+    pub(crate) fn styles_marked<'s>(
+        &'s mut self,
+        set: SetIx,
+        table: &'s mut [Resolved],
+    ) -> MarkedSlice<'s, Resolved> {
+        MarkedSlice::new(table, &mut self.styles_written[set.0])
+    }
+
+    /// **Every slot of set `set`'s resolved table written** by its build,
+    /// by a writer that names no slots.
+    pub(crate) fn styles_all_written(&mut self, set: SetIx) {
+        if let Some(w) = self.styles_written.get_mut(set.0) {
+            w.mark_all();
         }
-        seen.clear();
-        seen.extend_from_slice(copy);
+    }
+
+    /// **Every cell of set `set`'s copy, and every slot of its resolved
+    /// table, that differs from its last build is one its runs name**: a
+    /// write the build did not mark is one a staged upload would not send.
+    /// Checked in builds with debug assertions, and both kept for the next.
+    #[cfg(debug_assertions)]
+    pub(crate) fn check_written(&mut self, set: SetIx, copy: &[PackedCell], table: &[Resolved]) {
+        if let (Some(seen), Some(w)) = (self.seen.get_mut(set.0), self.written.get(set.0)) {
+            check_runs(seen, w, copy, ("cell", set));
+        }
+        if let (Some(seen), Some(w)) = (
+            self.seen_styles.get_mut(set.0),
+            self.styles_written.get(set.0),
+        ) {
+            check_runs(seen, w, table, ("slot", set));
+        }
     }
 
     /// **One key a buffer set, each set's copy a ring**: draw row `d` at

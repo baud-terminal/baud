@@ -252,8 +252,9 @@ pub fn build_with(
     cell.screens.begin_written(at);
     mark_rewrites(cell.screens, at, &cell.lent[set], term.stride());
     cell.lent[set].restore_ringed(cell.copies_mem[set], (term.stride(), cell.screens.ring(at)));
-    renderer.give_back(
-        &mut cell.styles_mem[set][..],
+    renderer.give_back_into(
+        cell.screens
+            .styles_marked(at, &mut cell.styles_mem[set][..]),
         &mut cell.style_stamps[set],
         &mut cell.lent[set],
     );
@@ -267,9 +268,10 @@ pub fn build_with(
     let banded = term.styles().bands().len() > 1;
     match banded {
         false => {
-            renderer.sync_styles(
+            renderer.sync_styles_into(
                 term,
-                &mut cell.styles_mem[set][..],
+                cell.screens
+                    .styles_marked(at, &mut cell.styles_mem[set][..]),
                 &mut cell.style_stamps[set],
             );
         }
@@ -288,6 +290,8 @@ pub fn build_with(
                 &struck,
                 (&mut cell.styles_mem[set][..], &mut cell.style_stamps[set]),
             );
+            // The band window writes the slots of each band it draws.
+            cell.screens.styles_all_written(at);
         }
     }
     // **The leaving row**: the line just above the window,
@@ -452,6 +456,11 @@ pub fn build_with(
         }
     };
     renderer.put_struck(struck);
+    // A lending writes the slots it lends; a frame of more bands than one
+    // marked its table whole with the band window.
+    if !matches!(lend, crate::Lend::Nothing) {
+        screens.styles_all_written(at);
+    }
     // **A display line joining two bands**, numbered its own in the set's
     // copy (`crate::band_window::Joined`), each rewrite kept with the
     // set's lending, so its next build puts it back and a compare reads
@@ -546,7 +555,7 @@ pub fn build_with(
     // assertions, every cell that differs from its last build is one it
     // marked.
     #[cfg(debug_assertions)]
-    screens.check_written(at, cell.copies_mem[set]);
+    screens.check_written(at, cell.copies_mem[set], cell.styles_mem[set]);
     // **The set's rows in the overlay's order** (`Renderer::overlay_rows`).
     let overlay = renderer.overlay_rows(term, at, leaving);
     // The copy the walk reads: the set's, where its lending rewrote ids or

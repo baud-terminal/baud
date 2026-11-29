@@ -39,6 +39,7 @@ use crate::transition::{self, Transition, Veil};
 use crate::units::{Band, Tally, slots};
 use baud_core::{BidiSupport, PaintRole, ProgramPaint};
 use baud_domain::TermRead;
+use baud_domain::WriteOnly;
 use baud_domain::contrast::CurveRow;
 use baud_domain::themefile::CellPaint;
 use baud_domain::{
@@ -14939,7 +14940,18 @@ impl<'f, 'a> Renderer<'f, 'a> {
         out: &mut [Resolved],
         stamp: &mut StyleStamp,
     ) -> StyleSync {
-        self.sync_band(term, baud_domain::Band::FIRST, out, stamp)
+        self.sync_band_into(term, baud_domain::Band::FIRST, out, stamp)
+    }
+
+    /// [`Renderer::sync_styles`] into a lent table that marks what it
+    /// writes, as a staged set's does.
+    pub(crate) fn sync_styles_into(
+        &mut self,
+        term: &impl TermRead,
+        out: impl WriteOnly<Resolved> + AsRef<[Resolved]>,
+        stamp: &mut StyleStamp,
+    ) -> StyleSync {
+        self.sync_band_into(term, baud_domain::Band::FIRST, out, stamp)
     }
 
     /// **[`Renderer::sync_styles`] for band `band`'s table**: `out` is a
@@ -14951,6 +14963,18 @@ impl<'f, 'a> Renderer<'f, 'a> {
         term: &impl TermRead,
         band: baud_domain::Band,
         out: &mut [Resolved],
+        stamp: &mut StyleStamp,
+    ) -> StyleSync {
+        self.sync_band_into(term, band, out, stamp)
+    }
+
+    /// [`Renderer::sync_band`] into any table written through [`WriteOnly`]:
+    /// a slice stores plainly, and a lent table marks each slot it writes.
+    pub(crate) fn sync_band_into(
+        &mut self,
+        term: &impl TermRead,
+        band: baud_domain::Band,
+        mut out: impl WriteOnly<Resolved> + AsRef<[Resolved]>,
         stamp: &mut StyleStamp,
     ) -> StyleSync {
         self.refresh_screen(term);
@@ -14981,7 +15005,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
         match term.band_styles_written(band, since) {
             baud_core::Written::Slots(parts) => {
                 for &k in parts.iter().flat_map(|p| p.iter()) {
-                    let Some(dst) = out.get_mut(k.index()) else {
+                    let Some(&dst) = out.as_ref().get(k.index()) else {
                         continue;
                     };
                     let new = self.resolve_slot(
@@ -15003,7 +15027,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
                         stamp.decorated.bump();
                     }
                     self.rings = self.rings.after(new.shapes);
-                    *dst = new;
+                    out.set(k.index(), new);
                     sync.resolved.bump();
                 }
                 // **A copy resolved afresh from the log** resolved the slots
@@ -15014,7 +15038,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 // counted if it carries a decoration.
                 if !fresh {
                     stamp.decorated = Tally::of(
-                        out.iter()
+                        out.as_ref()
+                            .iter()
                             .take(slots.len())
                             .filter(|d| d.shapes.any(Shapes::DECORATIONS))
                             .count(),
@@ -15025,9 +15050,10 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 sync.pass = Pass::Full;
                 stamp.blinking = Tally::default();
                 stamp.decorated = Tally::default();
-                for (slot, dst) in slots.iter().zip(out.iter_mut()) {
-                    *dst = self
+                for (i, slot) in slots.iter().enumerate().take(out.len()) {
+                    let dst = self
                         .resolve_slot(term, slot.word().unwrap_or(baud_domain::StyleWord::DEFAULT));
+                    out.set(i, dst);
                     if dst.shapes.blinks() {
                         stamp.blinking.bump();
                     }
