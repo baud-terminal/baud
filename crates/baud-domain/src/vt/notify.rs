@@ -658,8 +658,9 @@ impl<'a> NoticeMeta<'a> {
 /// `out`: kitty's own sanitiser removes them (`sanitize_id`, `[[source:
 /// kitty-notifications-py]]`), one of the two the text allows. `None` when
 /// what is left does not fit, which refuses the notification rather than
-/// echo a different id.
-fn sanitised<'o>(id: &[u8], out: &'o mut [u8; NOTICE_ID_MAX]) -> Option<&'o [u8]> {
+/// echo a different id. `OSC 5522` echoes its id by the same rule
+/// (`[[source: kitty-clipboard]]` 245-252).
+pub fn sanitised_id<'o>(id: &[u8], out: &'o mut [u8; NOTICE_ID_MAX]) -> Option<&'o [u8]> {
     let mut n = 0;
     for &b in id {
         if b.is_ascii_alphanumeric() || b"_-+.".contains(&b) {
@@ -1557,7 +1558,7 @@ impl NoticeDesk {
         };
         let mut idbuf = [0u8; NOTICE_ID_MAX];
         let id = match k.id {
-            Some(i) => match sanitised(i, &mut idbuf) {
+            Some(i) => match sanitised_id(i, &mut idbuf) {
                 Some(s) => s,
                 None => return self.refuse(NoticeRefusal::TooLong),
             },
@@ -1717,7 +1718,7 @@ impl NoticeDesk {
         let after_names = s + NOTICE_NAME_MAX * (2 + NOTICE_ICON_NAMES);
         if let Some(g) = k.icon_key {
             let mut buf = [0u8; NOTICE_ID_MAX];
-            if let Some(g) = sanitised(g, &mut buf) {
+            if let Some(g) = sanitised_id(g, &mut buf) {
                 area[after_names..after_names + g.len()].copy_from_slice(g);
                 a.lens.icon_key = g.len();
             }
@@ -2371,7 +2372,7 @@ fn id_of<'a>(area: &'a [u8], l: Layout, a: &Assembly) -> &'a [u8] {
 fn continues(area: &[u8], l: Layout, a: &Assembly, id: Option<&[u8]>) -> bool {
     let mut buf = [0u8; NOTICE_ID_MAX];
     let want = match id {
-        Some(i) => match sanitised(i, &mut buf) {
+        Some(i) => match sanitised_id(i, &mut buf) {
             Some(w) => w,
             None => return false,
         },
@@ -2593,9 +2594,9 @@ mod tests {
     #[test]
     fn ids_are_sanitised_and_refused_when_too_long() {
         let mut b = [0u8; NOTICE_ID_MAX];
-        assert_eq!(sanitised(b"a$b(c)", &mut b), Some(&b"abc"[..]));
+        assert_eq!(sanitised_id(b"a$b(c)", &mut b), Some(&b"abc"[..]));
         let long = [b'a'; NOTICE_ID_MAX + 1];
-        assert_eq!(sanitised(&long, &mut b), None);
+        assert_eq!(sanitised_id(&long, &mut b), None);
     }
 
     #[test]

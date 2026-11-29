@@ -125,8 +125,10 @@ fn the_typesetting_functions_each_have_an_out_row() {
 
 /// **The control strings note BF read and rows `out` are counted and
 /// answered with silence**: DECSTUI, DECPFK and DECPAK, VS Code's
-/// `OSC 633`, kitty's `OSC 5522` read and its `OSC 5113` file transfer.
-/// `DECRQM ? 5522` answers not recognized.
+/// `OSC 633`, an `OSC 5522` read whose payload is not padded base64
+/// (`[[source: kitty-clipboard]]` 38-39), an `OSC 5522` write, which is not
+/// built, and `OSC 5113` file transfer. `DECRQM ? 5522` answers not
+/// recognized.
 #[test]
 fn the_refused_strings_are_counted_and_answered_with_silence() {
     let without = after(b"AB\x1b[2;3HCD");
@@ -138,10 +140,11 @@ fn the_refused_strings_are_counted_and_answered_with_silence() {
         ("OSC 633 D", b"\x1b]633;D;0\x07"),
         ("OSC 633 P", b"\x1b]633;P;Cwd=/tmp\x07"),
         (
-            "OSC 5522 read",
-            b"\x1b]5522;type=read;dGV4dC9wbGFpbg==\x1b\\",
+            "OSC 5522 read, bad base64",
+            b"\x1b]5522;type=read;dGV4d\x1b\\",
         ),
-        ("OSC 5522 list", b"\x1b]5522;type=read;Lg==\x1b\\"),
+        ("OSC 5522 read, unpadded", b"\x1b]5522;type=read;Lg\x1b\\"),
+        ("OSC 5522 write", b"\x1b]5522;type=write\x1b\\"),
         ("OSC 5113 send", b"\x1b]5113;ac=send;id=x\x1b\\"),
     ] {
         let mut bytes = b"AB\x1b[2;3H".to_vec();
@@ -167,4 +170,68 @@ fn the_refused_strings_are_counted_and_answered_with_silence() {
     }
     let reply = support::render(&WS, b"\x1b[?5522$p", |t| t.reply().to_vec());
     assert_eq!(reply, b"\x1b[?5522;0$y", "DECRQM ? 5522: not recognized");
+}
+
+/// **A well-formed `OSC 5522` read is refused with `status=EPERM`**, the
+/// error packet sent in place of `status=OK` when permission to read is
+/// denied (`[[source: kitty-clipboard]]` 83-92), with the id echoed
+/// sanitised when the request carried one (245-252). A data read and the
+/// `.` list are answered alike, in the C1 form under S8C1T, and each is a
+/// clipboard read refused.
+#[test]
+fn a_refused_5522_read_answers_eperm() {
+    for (what, s, want) in [
+        (
+            "a data read",
+            &b"\x1b]5522;type=read;dGV4dC9wbGFpbg==\x1b\\"[..],
+            &b"\x1b]5522;type=read:status=EPERM\x1b\\"[..],
+        ),
+        (
+            "the list",
+            b"\x1b]5522;type=read;Lg==\x07",
+            b"\x1b]5522;type=read:status=EPERM\x1b\\",
+        ),
+        (
+            "a data read with an id",
+            b"\x1b]5522;type=read:id=a$b(c)_-+.9;dGV4dC9wbGFpbg==\x1b\\",
+            b"\x1b]5522;type=read:status=EPERM:id=abc_-+.9\x1b\\",
+        ),
+        (
+            "the list with an id",
+            b"\x1b]5522;id=w1:type=read;Lg==\x1b\\",
+            b"\x1b]5522;type=read:status=EPERM:id=w1\x1b\\",
+        ),
+        (
+            "the list under S8C1T",
+            b"\x1b G\x1b]5522;type=read:id=w1;Lg==\x1b\\",
+            b"\x9d5522;type=read:status=EPERM:id=w1\x9c",
+        ),
+    ] {
+        let mut bytes = b"AB".to_vec();
+        bytes.extend_from_slice(s);
+        bytes.extend_from_slice(b"CD");
+        let (screen, reply, reads, ignored) = support::render(&WS, &bytes, |t| {
+            (
+                support::screen(t),
+                t.reply().to_vec(),
+                t.clipboard_reads_refused,
+                t.strings_ignored,
+            )
+        });
+        assert_eq!(screen, after(b"ABCD").0, "{what} writes nothing");
+        assert_eq!(reply, want, "{what} is answered EPERM");
+        assert_eq!(reads, 1, "{what} is a clipboard read refused");
+        assert_eq!(ignored, 0, "{what} is acted on");
+    }
+}
+
+/// **An `OSC 52` read stays silent**: its protocol has no error shape, and
+/// a reply of the wrong shape is worse than none. It is counted.
+#[test]
+fn an_osc_52_read_stays_silent() {
+    let (reply, reads) = support::render(&WS, b"\x1b]52;c;?\x1b\\", |t| {
+        (t.reply().to_vec(), t.clipboard_reads_refused)
+    });
+    assert!(reply.is_empty(), "an OSC 52 read answers nothing");
+    assert_eq!(reads, 1, "an OSC 52 read is counted");
 }

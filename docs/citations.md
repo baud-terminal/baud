@@ -5326,7 +5326,7 @@ kitty: Copying all data types to the clipboard -- OSC 5522. Kovid Goyal, 2026, k
 - **sha256:** `a39c5000237a51b35bde98b07b0c335547013c9df92c290ab28598500b29afa9` (12096 bytes)
 - **Copy:** not committed; cited by URL and sha256
 - **Read:** 2026-10-28
-- **Cited in:** `docs/vt-coverage.md`
+- **Cited in:** `crates/baud-core/src/osc.rs`, `crates/baud-core/tests/typesetting.rs`, `crates/baud-domain/src/vt/notify.rs`, `crates/baud-domain/src/vt/osc.rs`, `docs/vt-coverage.md`
 
 <a id="kitty-color-names-1e1486e"></a>
 ### kitty-color-names-1e1486e

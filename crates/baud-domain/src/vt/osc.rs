@@ -112,6 +112,10 @@ pub enum Osc<'a> {
     /// query: the value is not the one sent, so it is not acted on
     /// ([`OscBody::Cut`]).
     Cut,
+    /// `OSC 5522 ; type=read[:id=..] ; Pt`: a clipboard read whose payload
+    /// is padded base64 (`[[source: kitty-clipboard]]` 26-39), with its `id`
+    /// as sent, not yet sanitised.
+    KittyClipRead { id: Option<&'a [u8]> },
     /// Recognised as an OSC and not acted on.
     Unsupported,
 }
@@ -1650,8 +1654,41 @@ impl<'a> Osc<'a> {
             b"61" | b"62" if rest.is_empty() => Osc::Allowed(AllowQuery::Malformed),
             b"61" => Osc::Allowed(AllowQuery::Disallowed(AllowCategory::of(rest))),
             b"62" => Osc::Allowed(AllowQuery::Allowable(AllowCategory::of(rest))),
+            b"5522" => kitty_clip(rest),
             _ => Osc::Unsupported,
         }
+    }
+}
+
+/// `OSC 5522`'s body after `5522;`, as a read when it is one: metadata of
+/// `key=value` pairs separated by `:` whose `type` is `read`, then `;` and a
+/// payload of padded base64 (`[[source: kitty-clipboard]]` 26-39). A read
+/// whose payload is not padded base64 is ignored (38-39); a write is not
+/// acted on.
+fn kitty_clip(rest: &[u8]) -> Osc<'_> {
+    let Some(i) = rest.iter().position(|&b| b == b';') else {
+        return Osc::Unsupported;
+    };
+    let (meta, payload) = (&rest[..i], &rest[i + 1..]);
+    let mut kind = None;
+    let mut id = None;
+    for pair in meta.split(|&b| b == b':') {
+        match pair.iter().position(|&b| b == b'=') {
+            Some(e) if pair[..e] == *b"type" => kind = Some(&pair[e + 1..]),
+            Some(e) if pair[..e] == *b"id" => id = Some(&pair[e + 1..]),
+            _ => {}
+        }
+    }
+    let mut d = crate::base64::Base64::NEW;
+    let padded = payload.len().is_multiple_of(4)
+        && !payload.is_empty()
+        && payload
+            .iter()
+            .all(|&b| d.push(b) != crate::base64::Base64Step::Invalid)
+        && d.finish().is_ok();
+    match kind {
+        Some(b"read") if padded => Osc::KittyClipRead { id },
+        _ => Osc::Unsupported,
     }
 }
 

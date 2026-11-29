@@ -1007,12 +1007,36 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
             // A value cut at the bound, refused: `string_truncations` counted
             // the cut, and this the request not honoured.
             Osc::Cut => self.unsupported_total += 1,
+            Osc::KittyClipRead { id } => self.clip_read_refused(id),
             Osc::KittyNotifyMalformed | Osc::Unsupported => {
                 self.strings_ignored += 1;
                 self.unsupported_total += 1;
             }
         }
         self.strs.pending = pending;
+    }
+
+    /// Refuse an `OSC 5522` read with the packet sent in place of
+    /// `status=OK` when permission to read is denied
+    /// (`[[source: kitty-clipboard]]` 83-92), the id echoed sanitised when one was sent
+    /// (245-252), and count it. An id too long once sanitised is not echoed
+    /// altered: that read is refused unanswered.
+    fn clip_read_refused(&mut self, id: Option<&[u8]>) {
+        self.clipboard_reads_refused += 1;
+        let mut buf = [0; NOTICE_ID_MAX];
+        let id = match id.map(|i| sanitised_id(i, &mut buf)) {
+            None => None,
+            Some(Some(i)) => Some(i),
+            Some(None) => return,
+        };
+        let frame = StringReply::osc(StringTerm::St);
+        let mut b = self.reply.lend(self.cold).body(frame);
+        b.put(b"5522;type=read:status=EPERM");
+        if let Some(i) = id {
+            b.put(b":id=");
+            b.put(i);
+        }
+        b.finish();
     }
 
     /// Answer `OSC 60`, `61` or `62` in xterm's shape, with baud's fixed

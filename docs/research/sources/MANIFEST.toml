@@ -37982,9 +37982,11 @@ bytes  = 12096
 status = "external"
 group  = "C"
 # Fetched 2026-10-28 (lane b240), not committed (kitty's files were removed from
-# the tree); read [text]: reads 'should ask the user for permission', 'a terminal
-# that rejects a read request must simply ignore it' (39), writes 'must accept at least
-# 64MB of data' (154), the ?5522 paste-event mode and its DECRQM detection.
+# the tree); read [text]: reads 'should ask the user for permission', a refused read is
+# answered 'status=EPERM' (83-92) with the id sanitised and sent back (245-252), 'a
+# terminal that rejects a read request must simply ignore it' is said of a read whose
+# payload is invalid base64 (38-39), writes 'must accept at least 64MB of data' (154),
+# the ?5522 paste-event mode and its DECRQM detection.
 
 [sources.kitty-file-transfer]
 key    = "kitty-file-transfer"
