@@ -104,17 +104,10 @@ impl Tree {
     /// The passing workspace, its NOTICEs written by the command.
     pub fn base() -> Tree {
         let t = Tree::bare();
-        // The unpublished members, written out rather than read from
-        // `UNPUBLISHED`: a name added to or dropped from the list there
-        // fails the base tree here until this list says the same.
-        let unpub = [
-            "baud-bench",
-            "baud-difftest",
-            "baud-pipeline",
-            "baud-sfte-difftest",
-            "baud-x11",
-            "xtask",
-        ];
+        // The unpublished members are `UNPUBLISHED`'s, so a crate added to
+        // the list there needs no change here; `crate_lists` holds the list
+        // to the workspace.
+        let unpub = publish::UNPUBLISHED;
         let mut members: Vec<&str> = vec!["baud"];
         members.extend(REACHED);
         members.extend(unpub);

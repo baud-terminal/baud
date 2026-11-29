@@ -71,7 +71,7 @@ pub const CRATES: [(&str, Floor); 15] = [
     ("baud-font", Floor(0)),
     ("baud-render", Floor(4)),
     ("baud-present-macos", Floor(2)),
-    ("baud-app", Floor(4)),
+    ("baud-app", Floor(5)),
     ("baud-wayland", Floor(0)),
     ("baud-xkb", Floor(0)),
     ("baud-x11", Floor(1)),

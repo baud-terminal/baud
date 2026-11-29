@@ -35,7 +35,10 @@ fn the_base_tree_passes_and_exits_0_under_release() {
         t.run(flags()),
         (
             Exit::Passed,
-            "checked: 10 crates to publish, 6 not\nok\n".to_string()
+            format!(
+                "checked: 10 crates to publish, {} not\nok\n",
+                publish::UNPUBLISHED.len()
+            )
         )
     );
     assert_eq!(t.run(release()).0, Exit::Passed);
@@ -111,13 +114,23 @@ fn a_published_crate_baud_does_not_reach() {
         "c7 = { path = \"../c7\", version = \"0.1.0\" }\n",
         "",
     );
+    let quoted = |names: &[&str]| {
+        let mut names = names.to_vec();
+        names.sort_unstable();
+        let names: Vec<String> = names.iter().map(|n| format!("'{n}'")).collect();
+        format!("[{}]", names.join(", "))
+    };
+    let with_c7: Vec<&str> = publish::UNPUBLISHED.into_iter().chain(["c7"]).collect();
+    let unreached = format!(
+        "FAIL unpublished members are {}, UNPUBLISHED says {}",
+        quoted(&with_c7),
+        quoted(&publish::UNPUBLISHED)
+    );
     fires_all(
         &t,
         &[
             "FAIL c7: published, and `baud` does not depend on it",
-            "FAIL unpublished members are ['baud-bench', 'baud-difftest', 'baud-pipeline', \
-             'baud-sfte-difftest', 'baud-x11', 'c7', 'xtask'], UNPUBLISHED says ['baud-bench', \
-             'baud-difftest', 'baud-pipeline', 'baud-sfte-difftest', 'baud-x11', 'xtask']",
+            &unreached,
             "FAIL only 9 crates reached from `baud`: the dependency walk has stopped working",
         ],
     );
