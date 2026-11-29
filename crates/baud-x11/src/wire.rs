@@ -20,6 +20,11 @@ pub struct MajorOpcode(pub u8);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct MinorOpcode(pub u8);
 
+/// An extension's first event code, which QueryExtension reports; the
+/// extension's events are numbered from it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct FirstEvent(pub u8);
+
 /// A length in bytes.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct WireLen(pub usize);
@@ -237,10 +242,6 @@ impl Outbox {
         self.buf.len() - s.start - extra
     }
 
-    #[allow(
-        dead_code,
-        reason = "a request with an aligned pad is in the extensions"
-    )]
     pub(crate) fn align(&mut self, s: &Started, a: usize) {
         let at = self.logical(s);
         self.pad(at.div_ceil(a) * a - at);
@@ -324,6 +325,26 @@ pub(crate) fn event_frame(b: &[u8], code: Option<u8>) -> Result<&[u8], Malformed
     }
 }
 
+/// A Generic Event's bytes, cut to the 32 bytes and the length its header
+/// gives: code 35, the bit SendEvent sets aside, and, for an extension's
+/// event, its type in bytes 8 and 9.
+pub(crate) fn generic_frame(b: &[u8], evtype: Option<u16>) -> Result<&[u8], Malformed> {
+    fit(b, 32, Frame::Open)?;
+    if r8(b, 0) & 0x7f != 35 {
+        return Err(Malformed::WrongCode);
+    }
+    if evtype.is_some_and(|t| r16(b, 8) != t) {
+        return Err(Malformed::WrongCode);
+    }
+    let total = usize::try_from(r32(b, 4))
+        .ok()
+        .and_then(|n| n.checked_mul(4))
+        .and_then(|n| n.checked_add(32))
+        .ok_or(Malformed::BadLength)?;
+    fit(b, total, Frame::Open)?;
+    Ok(&b[..total])
+}
+
 /// An error's 32 bytes; a core error's code is checked.
 pub(crate) fn error_frame(b: &[u8], code: Option<u8>) -> Result<&[u8], Malformed> {
     fit(b, 32, Frame::Open)?;
@@ -359,7 +380,6 @@ pub(crate) fn r16(b: &[u8], off: usize) -> u16 {
 pub(crate) fn r32(b: &[u8], off: usize) -> u32 {
     u32::from_le_bytes(get(b, off))
 }
-#[allow(dead_code, reason = "the 64-bit fields are in the extensions")]
 pub(crate) fn r64(b: &[u8], off: usize) -> u64 {
     u64::from_le_bytes(get(b, off))
 }
@@ -372,7 +392,6 @@ pub(crate) fn w16(b: &mut [u8], off: usize, v: u16) {
 pub(crate) fn w32(b: &mut [u8], off: usize, v: u32) {
     set(b, off, &v.to_le_bytes());
 }
-#[allow(dead_code, reason = "the 64-bit fields are in the extensions")]
 pub(crate) fn w64(b: &mut [u8], off: usize, v: u64) {
     set(b, off, &v.to_le_bytes());
 }

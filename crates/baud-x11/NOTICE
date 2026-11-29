@@ -25,3 +25,34 @@ way
   Notice:  LICENSES/xcb-proto-COPYING.txt
   Status:  kept: redistributable, and its notice is satisfied
   From:    https://gitlab.freedesktop.org/xorg/proto/xcbproto
+
+xcb-proto's XML descriptions of RandR, SHAPE, MIT-SHM, XFIXES, XInput and
+XKB, carried unmodified and read the same way
+  Files:   protocols/randr.xml, protocols/shape.xml, protocols/shm.xml,
+           protocols/xfixes.xml, protocols/xinput.xml, protocols/xkb.xml
+  Holder:  Jeremy Kolb and Ian Osgood; Bart Massey, Jamey Sharp and Josh
+           Triplett; Josh Triplett; Peter Hutterer and Daniel Martin; Open
+           Text Corporation
+  Licence: X11
+  Notice:  in each file
+  Status:  kept: redistributable, and its notice is satisfied
+  From:    https://gitlab.freedesktop.org/xorg/proto/xcbproto
+
+xcb-proto's XML descriptions of DRI3 and Present, carried unmodified and
+read the same way
+  Files:   protocols/dri3.xml, protocols/present.xml
+  Holder:  Keith Packard
+  Licence: HPND
+  Notice:  in each file
+  Status:  kept: redistributable, and its notice is satisfied
+  From:    https://gitlab.freedesktop.org/xorg/proto/xcbproto
+
+xcb-proto's XML descriptions of RENDER and SYNC, carried unmodified and read
+the same way
+  Files:   protocols/render.xml, protocols/sync.xml
+  Holder:  Carl D. Worth, Jamey Sharp, Bart Massey and Josh Triplett; Mikko
+           Torni and Josh Triplett
+  Licence: X11
+  Notice:  LICENSES/xcb-proto-COPYING.txt
+  Status:  kept: redistributable, and its notice is satisfied
+  From:    https://gitlab.freedesktop.org/xorg/proto/xcbproto

@@ -12,6 +12,16 @@ fn all() -> Vec<&'static Decoder> {
         crate::bigreq::DECODERS,
         crate::xc_misc::DECODERS,
         crate::ge::DECODERS,
+        crate::render::DECODERS,
+        crate::shape::DECODERS,
+        crate::xfixes::DECODERS,
+        crate::randr::DECODERS,
+        crate::sync::DECODERS,
+        crate::dri3::DECODERS,
+        crate::present::DECODERS,
+        crate::shm::DECODERS,
+        crate::xkb::DECODERS,
+        crate::xinput::DECODERS,
     ]
     .into_iter()
     .flatten()
@@ -22,7 +32,7 @@ fn all() -> Vec<&'static Decoder> {
 /// accepted.
 fn check(d: &Decoder, mut bytes: Vec<u8>, len_word: u8) -> Result<bool, TestCaseError> {
     bytes[..d.head.len()].copy_from_slice(d.head);
-    if d.head == [1] {
+    if matches!(d.head.first(), Some(1 | 35)) {
         bytes[4..8].copy_from_slice(&[len_word, 0, 0, 0]);
     }
     let accepted = (d.run)(&bytes);
@@ -48,7 +58,7 @@ fn check(d: &Decoder, mut bytes: Vec<u8>, len_word: u8) -> Result<bool, TestCase
 #[test]
 fn every_decoder_is_listed_and_accepts_zeroed_bytes() {
     let ds = all();
-    assert!(ds.len() >= 115, "{} decoders", ds.len());
+    assert!(ds.len() >= 446, "{} decoders", ds.len());
     for d in ds {
         let b = alloc::vec![0u8; 512];
         let ok = check(d, b, 120).unwrap_or_else(|e| panic!("{e}"));

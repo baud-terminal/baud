@@ -4,7 +4,7 @@
 //! generated alias of one, or as an array, slice or `Option` of one -- are
 //! held at a pinned count, which may go down and never up.
 
-const MODULES: [(&str, &str); 4] = [
+const MODULES: [(&str, &str); 14] = [
     (
         "xproto",
         include_str!(concat!(env!("OUT_DIR"), "/xproto.rs")),
@@ -18,6 +18,28 @@ const MODULES: [(&str, &str); 4] = [
         include_str!(concat!(env!("OUT_DIR"), "/xc_misc.rs")),
     ),
     ("ge", include_str!(concat!(env!("OUT_DIR"), "/ge.rs"))),
+    (
+        "render",
+        include_str!(concat!(env!("OUT_DIR"), "/render.rs")),
+    ),
+    ("shape", include_str!(concat!(env!("OUT_DIR"), "/shape.rs"))),
+    (
+        "xfixes",
+        include_str!(concat!(env!("OUT_DIR"), "/xfixes.rs")),
+    ),
+    ("randr", include_str!(concat!(env!("OUT_DIR"), "/randr.rs"))),
+    ("sync", include_str!(concat!(env!("OUT_DIR"), "/sync.rs"))),
+    ("dri3", include_str!(concat!(env!("OUT_DIR"), "/dri3.rs"))),
+    (
+        "present",
+        include_str!(concat!(env!("OUT_DIR"), "/present.rs")),
+    ),
+    ("shm", include_str!(concat!(env!("OUT_DIR"), "/shm.rs"))),
+    ("xkb", include_str!(concat!(env!("OUT_DIR"), "/xkb.rs"))),
+    (
+        "xinput",
+        include_str!(concat!(env!("OUT_DIR"), "/xinput.rs")),
+    ),
 ];
 
 const RAW: [&str; 10] = [
@@ -25,7 +47,7 @@ const RAW: [&str; 10] = [
 ];
 
 /// The raw-integer fields of the generated modules.
-const RAW_FIELDS: usize = 543;
+const RAW_FIELDS: usize = 2483;
 
 /// Every struct field of every module, as its name and its type with any
 /// `Option`, array or slice taken off.

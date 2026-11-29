@@ -3460,6 +3460,49 @@ public   = "xcb-proto's XML description of XC-MISC, carried unmodified and read 
 holder   = "Mikko Torni and Josh Triplett"
 
 [[tree]]
+what     = "baud-x11's build reads the extensions' xcb-proto XMLs whose notice is the X11 licence in the file (RandR, SHAPE, MIT-SHM, XFIXES, XInput and XKB) the same way"
+paths    = [
+  "crates/baud-x11/protocols/randr.xml",
+  "crates/baud-x11/protocols/shape.xml",
+  "crates/baud-x11/protocols/shm.xml",
+  "crates/baud-x11/protocols/xfixes.xml",
+  "crates/baud-x11/protocols/xinput.xml",
+  "crates/baud-x11/protocols/xkb.xml",
+]
+licence  = "X11"
+notice   = "in file"
+upstream = "https://gitlab.freedesktop.org/xorg/proto/xcbproto"
+status   = "kept"
+public   = "xcb-proto's XML descriptions of RandR, SHAPE, MIT-SHM, XFIXES, XInput and XKB, carried unmodified and read the same way"
+holder   = "Jeremy Kolb and Ian Osgood; Bart Massey, Jamey Sharp and Josh Triplett; Josh Triplett; Peter Hutterer and Daniel Martin; Open Text Corporation"
+
+[[tree]]
+what     = "baud-x11's build reads xcb-proto's DRI3 and Present XMLs the same way; each carries its notice"
+paths    = [
+  "crates/baud-x11/protocols/dri3.xml",
+  "crates/baud-x11/protocols/present.xml",
+]
+licence  = "HPND"
+notice   = "in file"
+upstream = "https://gitlab.freedesktop.org/xorg/proto/xcbproto"
+status   = "kept"
+public   = "xcb-proto's XML descriptions of DRI3 and Present, carried unmodified and read the same way"
+holder   = "Keith Packard"
+
+[[tree]]
+what     = "baud-x11's build reads xcb-proto's RENDER and SYNC XMLs the same way; the files defer to xcb-proto's COPYING, which the crate carries in LICENSES/"
+paths    = [
+  "crates/baud-x11/protocols/render.xml",
+  "crates/baud-x11/protocols/sync.xml",
+]
+licence  = "X11"
+notice   = "LICENSES/xcb-proto-COPYING.txt"
+upstream = "https://gitlab.freedesktop.org/xorg/proto/xcbproto"
+status   = "kept"
+public   = "xcb-proto's XML descriptions of RENDER and SYNC, carried unmodified and read the same way"
+holder   = "Carl D. Worth, Jamey Sharp, Bart Massey and Josh Triplett; Mikko Torni and Josh Triplett"
+
+[[tree]]
 what     = "bash-preexec 0.6.0 (b73ed5f) and 0.7.0 (d866eee), unmodified, which baud-app's shell tests load into a bash baud starts; kept without the .sh extension, so the formatters leave them byte for byte. Its LICENSE.md is the same text at both tags"
 paths    = ["crates/baud-app/fixtures/bash-preexec/bash-preexec-0.6.0", "crates/baud-app/fixtures/bash-preexec/bash-preexec-0.7.0"]
 licence  = "MIT"

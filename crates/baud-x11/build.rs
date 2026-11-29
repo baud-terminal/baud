@@ -6,7 +6,8 @@
 //! The reader follows the shape `xcb.xsd` gives the files: `xcb` holds
 //! `xidtype`, `xidunion`, `typedef`, `enum`, `struct`, `union`, `request`
 //! (with its `reply`), `event`, `eventcopy`, `error` and `errorcopy`, and a
-//! body holds `field`, `pad`, `list`, `exprfield`, `switch` and `fd`. A tag
+//! body holds `field`, `pad`, `list`, `exprfield`, `switch`, `fd` and
+//! `length`. A tag
 //! the schema does not name, or a file that does not parse, fails the build
 //! rather than producing a module with a hole in it. A construct the schema
 //! names and this generator does not yet emit skips its item by name, and
@@ -24,11 +25,21 @@ const FILES: &[(&str, &str)] = &[
     ("bigreq", "bigreq.xml"),
     ("xc_misc", "xc_misc.xml"),
     ("ge", "ge.xml"),
+    ("render", "render.xml"),
+    ("shape", "shape.xml"),
+    ("xfixes", "xfixes.xml"),
+    ("randr", "randr.xml"),
+    ("sync", "sync.xml"),
+    ("dri3", "dri3.xml"),
+    ("present", "present.xml"),
+    ("shm", "shm.xml"),
+    ("xkb", "xkb.xml"),
+    ("xinput", "xinput.xml"),
 ];
 
 // ---------------------------------------------------------------- the XML
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct El {
     name: String,
     attrs: Vec<(String, String)>,
@@ -437,6 +448,15 @@ impl Ft {
     }
 }
 
+/// A wire word read by `raw`, as `u64`.
+fn wide(p: Prim, raw: &str) -> String {
+    if p.size() == 8 {
+        raw.to_string()
+    } else {
+        format!("u64::from({raw})")
+    }
+}
+
 fn rd(p: Prim, b: &str, off: &str) -> String {
     format!("r{}({b}, {off})", p.size() * 8)
 }
@@ -472,6 +492,44 @@ enum Expr {
     Op(String, Box<Expr>, Box<Expr>),
     Unop(String, Box<Expr>),
     Popcount(Box<Expr>),
+    /// The sum over a list's elements of an expression of each, or of the
+    /// elements themselves.
+    Sumof(String, Option<Box<Expr>>),
+    /// The element `Sumof` is at.
+    Elem,
+}
+
+impl Expr {
+    /// Whether every field and list it names is in scope.
+    fn in_scope(&self, vals: &BTreeSet<String>, lists: &BTreeMap<String, Prim>) -> bool {
+        match self {
+            Expr::Field(f) => vals.contains(&bare(f)),
+            Expr::Value(_) | Expr::Elem => true,
+            Expr::Op(_, a, b) => a.in_scope(vals, lists) && b.in_scope(vals, lists),
+            Expr::Unop(_, a) | Expr::Popcount(a) => a.in_scope(vals, lists),
+            Expr::Sumof(l, e) => {
+                lists.contains_key(&bare(l)) && e.as_ref().is_none_or(|e| e.in_scope(vals, lists))
+            }
+        }
+    }
+    fn has_sumof(&self) -> bool {
+        match self {
+            Expr::Sumof(..) | Expr::Elem => true,
+            Expr::Op(_, a, b) => a.has_sumof() || b.has_sumof(),
+            Expr::Unop(_, a) | Expr::Popcount(a) => a.has_sumof(),
+            _ => false,
+        }
+    }
+}
+
+/// One branch of a decoder's switch: a `bitcase` is taken when the switch's
+/// value has any of its bits, a `case` when the value is one of its values.
+#[derive(Clone, Debug)]
+struct Case {
+    bits: bool,
+    values: Vec<u64>,
+    name: String,
+    nodes: Vec<Node>,
 }
 
 #[derive(Clone, Debug)]
@@ -484,7 +542,16 @@ enum Node {
     /// A request's value list: the mask field it reads and, per bit, one
     /// field.
     Switch(String, String, Vec<(u64, String, Ft)>),
+    /// A request's switch over an expression of its fields: per branch,
+    /// its bits and its fixed-size fields.
+    Select(String, Expr, Vec<(u64, Vec<Node>)>),
+    /// A decoder's switch: its name, the value it reads and its branches.
+    Cond(String, Expr, Vec<Case>),
+    /// A struct's own extent, which may run past its fields.
+    Length(Expr),
     Fd,
+    /// Descriptors as many as the expression, beside the bytes.
+    FdList(Expr),
 }
 
 impl Node {
@@ -494,9 +561,12 @@ impl Node {
             Node::Field(_, ft) | Node::ExprField(_, ft, _) => ft.wire.size(),
             Node::Pad(n) => Some(*n),
             Node::List(_, ft, Some(Expr::Value(n))) => ft.wire.size().map(|s| s * *n as usize),
-            Node::Fd => Some(0),
+            Node::Fd | Node::FdList(_) => Some(0),
             _ => None,
         }
+    }
+    fn is_fd(&self) -> bool {
+        matches!(self, Node::Fd | Node::FdList(_))
     }
 }
 
@@ -508,6 +578,10 @@ struct Proto {
     names: BTreeSet<String>,
     out: String,
     skipped: Vec<String>,
+    /// The structs a request can carry, as their values.
+    ins: BTreeSet<String>,
+    /// The XML names of the types not generated, which nothing may name.
+    failed: BTreeSet<String>,
     decoders: Vec<String>,
 }
 
@@ -523,6 +597,9 @@ struct Gen<'a> {
 
 impl Gen<'_> {
     fn ty(&self, name: &str) -> Result<Ty, Unsupported> {
+        if self.p.failed.contains(name) {
+            return Err(format!("`{name}` is not generated"));
+        }
         if name == "fd" {
             return Err("fd".into());
         }
@@ -546,7 +623,11 @@ impl Gen<'_> {
                 continue;
             }
             if let Some(t) = self.done.get(imp).and_then(|(t, _)| t.get(n)) {
-                return Ok(t.clone());
+                let mut t = t.clone();
+                if !t.path.contains("::") && t.path.starts_with(|c: char| c.is_ascii_uppercase()) {
+                    t.path = format!("{imp}::{}", t.path);
+                }
+                return Ok(t);
             }
         }
         panic!("{}: unknown type `{name}`", self.p.module)
@@ -563,8 +644,15 @@ impl Gen<'_> {
             }
         }
         for imp in &self.p.imports {
+            if m.is_some_and(|m| m != imp) {
+                continue;
+            }
             if let Some(e) = self.done.get(imp).and_then(|(_, e)| e.get(n)) {
-                return e.clone();
+                let mut e = e.clone();
+                if !e.path.contains("::") {
+                    e.path = format!("{imp}::{}", e.path);
+                }
+                return e;
             }
         }
         panic!("{}: unknown enum `{name}`", self.p.module)
@@ -622,7 +710,15 @@ impl Gen<'_> {
             }
             "unop" => Expr::Unop(el.need("op").into(), Box::new(self.expr(kids[0])?)),
             "popcount" => Expr::Popcount(Box::new(self.expr(kids[0])?)),
-            "sumof" | "paramref" | "listelement-ref" => return Err(el.name.clone()),
+            "sumof" => Expr::Sumof(
+                el.need("ref").into(),
+                match kids.first() {
+                    Some(k) => Some(Box::new(self.expr(k)?)),
+                    None => None,
+                },
+            ),
+            "listelement-ref" => Expr::Elem,
+            "paramref" => return Err(el.name.clone()),
             other => panic!("{}: `{other}` is not an expression", self.p.module),
         })
     }
@@ -637,6 +733,10 @@ impl Gen<'_> {
                     (_, Some(a)) => out.push(Node::Align(num(a) as usize)),
                     _ => panic!("<pad> with neither `bytes` nor `align`"),
                 },
+                "list" if k.need("type") == "fd" => {
+                    let e = k.elems().next().ok_or("an fd list of no length")?;
+                    out.push(Node::FdList(self.expr(e)?));
+                }
                 "list" => {
                     let ft = self.ft(k)?;
                     let len = match k.elems().next() {
@@ -657,18 +757,102 @@ impl Gen<'_> {
                     ));
                 }
                 "fd" => out.push(Node::Fd),
-                "switch" => {
-                    if !request {
-                        return Err("switch outside a request".into());
-                    }
-                    out.push(self.value_list(k)?);
+                "switch" if request => out.push(self.value_list(k).or_else(|_| self.select(k))?),
+                "switch" => out.push(self.cond(k)?),
+                "length" => {
+                    let e = k.elems().next().ok_or("an empty <length>")?;
+                    out.push(Node::Length(self.expr(e)?));
                 }
                 "reply" | "required_start_align" => {}
-                "length" | "eventstruct" => return Err(k.name.clone()),
+                "eventstruct" => return Err(k.name.clone()),
                 other => panic!("{}: `<{other}>` is not a body element", self.p.module),
             }
         }
         Ok(out)
+    }
+
+    /// A decoder's switch, each branch named by its `name` or by the first
+    /// enum item it tests.
+    fn cond(&self, sw: &El) -> Result<Node, Unsupported> {
+        let mut kids = sw.elems().filter(|k| k.name != "required_start_align");
+        let on = self.expr(kids.next().ok_or("an empty <switch>")?)?;
+        let mut cases = Vec::new();
+        for c in kids {
+            let bits = match c.name.as_str() {
+                "bitcase" => true,
+                "case" => false,
+                other => return Err(format!("<{other}> in a switch")),
+            };
+            let mut values = Vec::new();
+            let mut first = None;
+            let mut body = El {
+                name: c.name.clone(),
+                ..El::default()
+            };
+            for e in c.elems() {
+                match e.name.as_str() {
+                    "enumref" | "value" | "bit" | "op" => {
+                        if e.name == "enumref" && first.is_none() {
+                            first = Some(e.text.trim().to_string());
+                        }
+                        match self.expr(e)? {
+                            Expr::Value(v) => values.push(v),
+                            _ => return Err("a case over a field".into()),
+                        }
+                    }
+                    _ => body.kids.push(e.clone()),
+                }
+            }
+            let name = c
+                .attr("name")
+                .map(str::to_string)
+                .or(first)
+                .ok_or("a case with no name")?;
+            cases.push(Case {
+                bits,
+                values,
+                name,
+                nodes: self.body(&body, false)?,
+            });
+        }
+        Ok(Node::Cond(snake(sw.need("name")), on, cases))
+    }
+
+    /// A request's switch whose branches hold fixed-size fields, over any
+    /// expression of the request's fields.
+    fn select(&self, sw: &El) -> Result<Node, Unsupported> {
+        let mut kids = sw.elems();
+        let on = self.expr(kids.next().ok_or("an empty <switch>")?)?;
+        let mut cases = Vec::new();
+        for c in kids {
+            if c.name != "bitcase" {
+                return Err(format!("<{}> in a switch", c.name));
+            }
+            let mut bit = 0u64;
+            let mut body = Vec::new();
+            for e in c.elems() {
+                match e.name.as_str() {
+                    "enumref" | "value" | "bit" | "op" => match self.expr(e)? {
+                        Expr::Value(v) => bit |= v,
+                        _ => return Err("a bitcase over a field".into()),
+                    },
+                    "field" => {
+                        let ft = self.ft(e)?;
+                        if ft.wire.prim().is_none() {
+                            return Err("a selected field that is not a word".into());
+                        }
+                        body.push(Node::Field(snake(e.need("name")), ft));
+                    }
+                    "pad" => body
+                        .push(Node::Pad(
+                            num(e.attr("bytes").ok_or("an aligned pad in a branch")?) as usize,
+                        )),
+                    other => return Err(format!("<{other}> in a selected branch")),
+                }
+            }
+            cases.push((bit, body));
+        }
+        Ok(Node::Select(snake(sw.need("name")), on, cases))
     }
 
     fn value_list(&self, sw: &El) -> Result<Node, Unsupported> {
@@ -801,6 +985,15 @@ fn declare(g: &mut Gen<'_>, root: &El) {
                     Ty {
                         path: camel(el.need("newname")),
                         kind: t.kind,
+                    },
+                );
+            }
+            "eventstruct" => {
+                g.p.types.insert(
+                    el.need("name").into(),
+                    Ty {
+                        path: camel(el.need("name")),
+                        kind: Kind::Union(32),
                     },
                 );
             }
@@ -939,7 +1132,12 @@ fn gen_enum(g: &mut Gen<'_>, el: &El) {
         let mut seen_v = BTreeSet::new();
         let mut seen_n = BTreeSet::new();
         for (item, v) in &d.items {
-            let c = camel(item);
+            // `Unknown(u32)` is the catch-all, so an item of that name takes
+            // another.
+            let c = match camel(item) {
+                c if c == "Unknown" => "UnknownItem".to_string(),
+                c => c,
+            };
             if !seen_n.insert(c.clone()) {
                 continue;
             }
@@ -968,6 +1166,32 @@ fn gen_enum(g: &mut Gen<'_>, el: &El) {
              }}\n\n"
         );
     }
+    g.emit(&s);
+}
+
+/// An event struct: any of the events it allows, as the 32 bytes an event
+/// takes.
+fn gen_eventstruct(g: &mut Gen<'_>, el: &El) {
+    let n = camel(el.need("name"));
+    g.claim(&n);
+    let s = format!(
+        "/// The `{}` event struct: one of the events it allows, as its 32 bytes.\n\
+         #[derive(Clone, Copy, PartialEq, Eq, Debug)]\n\
+         pub struct {n}(pub [u8; 32]);\n\
+         impl {n} {{\n    \
+             pub(crate) const SIZE: usize = 32;\n    \
+             pub(crate) fn load(b: &[u8]) -> Self {{\n        \
+                 Self(core::array::from_fn(|i| r8(b, i)))\n    \
+             }}\n    \
+             pub(crate) fn store(&self, b: &mut [u8]) {{\n        \
+                 for (i, v) in self.0.iter().enumerate() {{ w8(b, i, *v); }}\n    \
+             }}\n    \
+             pub(crate) fn to_bytes(self) -> [u8; 32] {{\n        \
+                 self.0\n    \
+             }}\n\
+         }}\n\n",
+        el.need("name")
+    );
     g.emit(&s);
 }
 
@@ -1010,6 +1234,7 @@ fn fixed_layout(nodes: &[Node], start: usize) -> Option<(Vec<Slot>, usize)> {
                 off += ft.wire.size()?;
             }
             Node::Pad(b) => off += b,
+            Node::Fd | Node::FdList(_) => {}
             Node::List(name, ft, Some(Expr::Value(c))) => {
                 slots.push(Slot {
                     name: name.clone(),
@@ -1067,6 +1292,9 @@ enum Shape {
     Reply,
     Event(Option<u8>),
     Error(Option<u8>),
+    /// A Generic Event, by its type within its extension; the core's
+    /// GeGeneric takes any.
+    Generic(Option<u16>),
 }
 
 impl Shape {
@@ -1082,16 +1310,23 @@ impl Shape {
             Shape::Reply => "        let b = reply_frame(bytes)?;\n".into(),
             Shape::Event(code) => format!("        let b = event_frame(bytes, {code:?})?;\n"),
             Shape::Error(code) => format!("        let b = error_frame(bytes, {code:?})?;\n"),
+            Shape::Generic(t) => format!("        let b = generic_frame(bytes, {t:?})?;\n"),
         }
     }
 }
 
 /// Nodes with the header's bytes made explicit, as pads.
 fn with_header(nodes: &[Node], shape: Shape, no_seq: bool) -> Vec<Node> {
-    let one = |n: &Node| n.fixed() == Some(1) && !matches!(n, Node::Fd);
+    let one = |n: &Node| n.fixed() == Some(1) && !n.is_fd();
     let mut out = Vec::new();
     match shape {
         Shape::Struct => return nodes.to_vec(),
+        Shape::Generic(_) => {
+            // Code, extension, sequence, length and event type.
+            out.push(Node::Pad(10));
+            out.extend_from_slice(nodes);
+            return out;
+        }
         Shape::Error(_) => {
             out.push(Node::Pad(4));
             out.extend_from_slice(nodes);
@@ -1188,14 +1423,21 @@ fn gen_value(
             );
         }
         Shape::Event(code) => {
-            let c = code.map_or_else(|| "self.code".to_string(), |c| c.to_string());
+            let (code, doc, arg) = match code {
+                Some(c) => (format!("        out[0] = {c};\n"), "", ""),
+                None => (
+                    "        out[0] = first.0.wrapping_add(Self::NUMBER);\n".to_string(),
+                    "\n    /// Its code is `first`, the extension's first event from\n    \
+                     /// QueryExtension, plus `NUMBER`.",
+                    ", first: FirstEvent",
+                ),
+            };
             let _ = writeln!(
                 s,
                 "    /// Encodes it as the 32 bytes SendEvent carries; the sequence\n    \
-                     /// number is the server's to fill.\n    \
-                     pub fn encode(&self, out: &mut [u8; 32]) {{\n        \
-                         *out = [0u8; 32];\n        \
-                         out[0] = {c};\n        \
+                     /// number is the server's to fill.{doc}\n    \
+                     pub fn encode(&self, out: &mut [u8; 32]{arg}) {{\n        \
+                         *out = [0u8; 32];\n{code}        \
                          self.store(out);\n    \
                      }}"
             );
@@ -1250,96 +1492,169 @@ fn count_expr(e: &Expr) -> String {
             format!("({}).map(|x| !x)", count_expr(a))
         }
         Expr::Popcount(a) => format!("({}).map(|x| u64::from(x.count_ones()))", count_expr(a)),
+        Expr::Elem => "Some(x)".into(),
+        Expr::Sumof(l, e) => {
+            let l = bare(l);
+            let each = e
+                .as_ref()
+                .map_or_else(|| "Some(x)".to_string(), |e| count_expr(e));
+            format!(
+                "(0..n_{l}).try_fold(0u64, |acc, i| {{ let x = el_{l}(i); ({each}).and_then(|v| acc.checked_add(v)) }})"
+            )
+        }
     }
 }
 
-/// A type whose bytes depend on the data: a view over them, checked whole
-/// when it is made, with fixed fields by accessor and lists as iterators.
-fn gen_view(
-    g: &mut Gen<'_>,
-    name: &str,
-    doc: &str,
-    nodes: &[Node],
-    shape: Shape,
-) -> Result<(), Unsupported> {
-    let frame = shape.frame();
-    let mut fields = String::new();
-    let mut walk = String::new();
-    let mut init = String::new();
-    let mut acc = String::new();
-    let mut known: Option<usize> = Some(0);
-    let mut lists_seen: Vec<String> = Vec::new();
-    walk.push_str("        let mut off: usize = 0;\n");
-    if shape == Shape::Reply {
-        walk.push_str("        let v_length = u64::from(r32(b, 4));\n");
+/// What walking a body writes: the view's offset fields, the walk, the
+/// fields' initialisers, the accessors, and the views of its branches; and
+/// what the walk has in scope.
+struct Walk {
+    fields: String,
+    walk: String,
+    init: String,
+    acc: String,
+    extra: String,
+    known: Option<usize>,
+    vals: BTreeSet<String>,
+    lists: BTreeMap<String, Prim>,
+    names: BTreeSet<String>,
+}
+
+impl Walk {
+    fn new(known: Option<usize>) -> Self {
+        Walk {
+            fields: String::new(),
+            walk: String::new(),
+            init: String::new(),
+            acc: String::new(),
+            extra: String::new(),
+            known,
+            vals: BTreeSet::new(),
+            lists: BTreeMap::new(),
+            names: BTreeSet::new(),
+        }
     }
+    fn name(&mut self, n: &str) -> Result<(), Unsupported> {
+        if self.names.insert(n.to_string()) {
+            Ok(())
+        } else {
+            Err(format!("two accessors named `{n}`"))
+        }
+    }
+    /// An expression of the walk, as `u64`, or the item's skip.
+    fn count(&self, e: &Expr) -> Result<String, Unsupported> {
+        if !e.in_scope(&self.vals, &self.lists) {
+            return Err("a length naming what is not in scope".into());
+        }
+        Ok(format!("({}).ok_or(Malformed::BadLength)?", count_expr(e)))
+    }
+}
+
+/// Walks `nodes`, writing into `w`; `parent` names the view, for its
+/// branches' views.
+fn walk_nodes(
+    g: &mut Gen<'_>,
+    w: &mut Walk,
+    nodes: &[Node],
+    frame: &str,
+    parent: &str,
+) -> Result<(), Unsupported> {
     for n in nodes {
         match n {
             Node::Pad(p) => {
-                let _ = writeln!(walk, "        off += {p};");
-                known = known.map(|k| k + p);
+                let _ = writeln!(w.walk, "        off += {p};");
+                w.known = w.known.map(|k| k + p);
             }
             Node::Align(a) => {
                 let _ = writeln!(
-                    walk,
+                    w.walk,
                     "        off = off.div_ceil({a}) * {a};\n        fit(b, off, {frame})?;"
                 );
-                known = known.map(|k| k.div_ceil(*a) * a);
+                w.known = w.known.map(|k| k.div_ceil(*a) * a);
+            }
+            Node::Fd | Node::FdList(_) => {}
+            Node::Field(f, ft) if matches!(ft.wire.kind, Kind::Struct(None)) => {
+                // A field of variable size: its view, decoded as the walk
+                // reaches it.
+                let fb = bare(f);
+                w.name(f)?;
+                let t = &ft.wire.path;
+                let _ = writeln!(
+                    w.walk,
+                    "        let (f_{fb}, used) = within(b, off, {frame}, <{t} as Item>::read)?;\n        off += used;"
+                );
+                let _ = writeln!(w.fields, "    f_{fb}: {t}<'b>,");
+                let _ = writeln!(w.init, "            f_{fb},");
+                let _ = writeln!(
+                    w.acc,
+                    "    /// `{fb}`.\n    pub fn {f}(&self) -> {t}<'b> {{\n        self.f_{fb}\n    }}"
+                );
+                w.known = None;
             }
             Node::Field(f, ft) => {
+                let fb = bare(f);
+                w.name(f)?;
                 let size = ft.wire.size().ok_or("a field of variable size")?;
-                let at = match known {
+                let at = match w.known {
                     Some(k) => k.to_string(),
                     None => {
-                        let _ = writeln!(fields, "    o_{}: usize,", bare(f));
-                        let _ = writeln!(init, "            o_{}: o_{},", bare(f), bare(f));
-                        let _ = writeln!(walk, "        let o_{} = off;", bare(f));
-                        format!("self.o_{}", bare(f))
+                        let _ = writeln!(w.fields, "    o_{fb}: usize,");
+                        let _ = writeln!(w.init, "            o_{fb},");
+                        let _ = writeln!(w.walk, "        let o_{fb} = off;");
+                        format!("self.o_{fb}")
                     }
                 };
-                let _ = writeln!(walk, "        fit(b, off + {size}, {frame})?;");
+                let _ = writeln!(w.walk, "        fit(b, off + {size}, {frame})?;");
                 if let Some(p) = ft.wire.prim() {
                     let _ = writeln!(
-                        walk,
-                        "        let v_{} = u64::from({});",
-                        bare(f),
-                        rd(p, "b", "off")
+                        w.walk,
+                        "        let v_{fb} = {};",
+                        wide(p, &rd(p, "b", "off"))
                     );
+                    w.vals.insert(fb.clone());
                 }
-                let _ = writeln!(walk, "        off += {size};");
-                known = known.map(|k| k + size);
+                let _ = writeln!(w.walk, "        off += {size};");
+                w.known = w.known.map(|k| k + size);
                 let _ = writeln!(
-                    acc,
-                    "    /// `{}`.\n    pub fn {f}(&self) -> {} {{\n        let b = self.bytes;\n        {}\n    }}",
-                    bare(f),
+                    w.acc,
+                    "    /// `{fb}`.\n    pub fn {f}(&self) -> {} {{\n        let b = self.bytes;\n        {}\n    }}",
                     ft.rust(),
                     load(ft, "b", &at)
                 );
             }
             Node::List(l, ft, len) => {
                 let lb = bare(l);
+                w.name(l)?;
                 let count = match len {
                     Some(e) => format!(
-                        "usize::try_from(({}).ok_or(Malformed::BadLength)?).map_err(|_| Malformed::BadLength)?",
-                        count_expr(e)
+                        "usize::try_from({}).map_err(|_| Malformed::BadLength)?",
+                        w.count(e)?
                     ),
                     None => {
                         let size = ft.wire.size().ok_or("an unbounded list of variable size")?;
                         format!("b.len().saturating_sub(off) / {size}")
                     }
                 };
-                let _ = writeln!(walk, "        let n_{lb}: usize = {count};");
-                let _ = writeln!(walk, "        let o_{lb} = off;");
+                let _ = writeln!(w.walk, "        let n_{lb}: usize = {count};");
+                let _ = writeln!(w.walk, "        let o_{lb} = off;");
                 match ft.wire.size() {
                     Some(size) => {
                         let _ = writeln!(
-                            walk,
+                            w.walk,
                             "        off = n_{lb}.checked_mul({size}).and_then(|n| n.checked_add(off)).ok_or(Malformed::BadLength)?;\n        fit(b, off, {frame})?;"
                         );
+                        if let Some(p) = ft.wire.prim() {
+                            let _ = writeln!(
+                                w.walk,
+                                "        let el_{lb} = |i: usize| {};",
+                                wide(p, &rd(p, "b", &format!("o_{lb} + i * {size}")))
+                            );
+                            w.lists.insert(lb.clone(), p);
+                        }
                     }
                     None => {
                         let _ = writeln!(
-                            walk,
+                            w.walk,
                             "        for _ in 0..n_{lb} {{\n            \
                                  let (_, used) = within(b, off, {frame}, <{} as Item>::read)?;\n            \
                                  off += used;\n        \
@@ -1348,20 +1663,19 @@ fn gen_view(
                         );
                     }
                 }
-                let _ = writeln!(walk, "        let e_{lb} = off;");
+                let _ = writeln!(w.walk, "        let e_{lb} = off;");
                 let _ = writeln!(
-                    fields,
+                    w.fields,
                     "    o_{lb}: usize,\n    e_{lb}: usize,\n    n_{lb}: usize,"
                 );
                 let _ = writeln!(
-                    init,
+                    w.init,
                     "            o_{lb},\n            e_{lb},\n            n_{lb},"
                 );
-                known = None;
-                lists_seen.push(lb.clone());
+                w.known = None;
                 if ft.wire.is_byte() && matches!(ft.view, View::Base) {
                     let _ = writeln!(
-                        acc,
+                        w.acc,
                         "    /// `{lb}`.\n    pub fn {l}(&self) -> &'b [u8] {{\n        \
                              self.bytes.get(self.o_{lb}..self.e_{lb}).unwrap_or(&[])\n    }}"
                     );
@@ -1371,34 +1685,127 @@ fn gen_view(
                         _ => ft.wire.path.clone(),
                     };
                     let _ = writeln!(
-                        acc,
+                        w.acc,
                         "    /// `{lb}`.\n    pub fn {l}(&self) -> List<'b, {et}> {{\n        \
                              List::new(self.bytes.get(self.o_{lb}..self.e_{lb}).unwrap_or(&[]), self.n_{lb})\n    }}"
                     );
                 }
             }
-            Node::ExprField(..) | Node::Switch(..) => {
-                return Err("switch or exprfield in a view".into());
+            Node::Cond(sw, on, cases) => {
+                let swb = bare(sw);
+                let _ = writeln!(w.walk, "        let s_{swb}: u64 = {};", w.count(on)?);
+                for c in cases {
+                    // A branch named like a field of its message takes the
+                    // switch's name before its own.
+                    let (cn, ty) = if w.names.contains(&snake(&c.name)) {
+                        (
+                            snake(&format!("{swb}_{}", snake(&c.name))),
+                            format!("{parent}{}{}", camel(sw), camel(&c.name)),
+                        )
+                    } else {
+                        (snake(&c.name), format!("{parent}{}", camel(&c.name)))
+                    };
+                    let cb = bare(&cn);
+                    w.name(&cn)?;
+                    let test = if c.bits {
+                        let m = c.values.iter().fold(0u64, |a, v| a | v);
+                        format!("s_{swb} & {m:#x} != 0")
+                    } else {
+                        c.values
+                            .iter()
+                            .map(|v| format!("s_{swb} == {v}"))
+                            .collect::<Vec<_>>()
+                            .join(" || ")
+                    };
+                    let mut inner = Walk::new(None);
+                    inner.vals = w.vals.clone();
+                    inner.lists = w.lists.clone();
+                    walk_nodes(g, &mut inner, &c.nodes, frame, &ty)?;
+                    g.claim(&ty);
+                    let _ = writeln!(
+                        w.walk,
+                        "        let c_{cb} = if {test} {{\n{}            Some({ty} {{\n                bytes: b,\n{}            }})\n        }} else {{\n            None\n        }};",
+                        inner.walk, inner.init
+                    );
+                    let _ = writeln!(w.fields, "    c_{cb}: Option<{ty}<'b>>,");
+                    let _ = writeln!(w.init, "            c_{cb},");
+                    let _ = writeln!(
+                        w.acc,
+                        "    /// The `{}` branch of `{swb}`, when the message carries it.\n    \
+                             pub fn {cn}(&self) -> Option<{ty}<'b>> {{\n        self.c_{cb}\n    }}",
+                        c.name
+                    );
+                    let _ = writeln!(
+                        w.extra,
+                        "/// The `{}` branch of `{parent}`'s `{swb}`.\n#[derive(Clone, Copy, Debug)]\npub struct {ty}<'b> {{\n    bytes: &'b [u8],\n{}}}\nimpl<'b> {ty}<'b> {{\n{}}}\n",
+                        c.name, inner.fields, inner.acc
+                    );
+                    w.extra.push_str(&inner.extra);
+                }
+                w.known = None;
             }
-            Node::Fd => return Err("fd".into()),
+            // Read once the fields it names are.
+            Node::Length(_) => {}
+            Node::ExprField(..) | Node::Switch(..) | Node::Select(..) => {
+                return Err("a request's value list or exprfield in a view".into());
+            }
         }
     }
+    for n in nodes {
+        if let Node::Length(e) = n {
+            let _ = writeln!(
+                w.walk,
+                "        let end = usize::try_from({}).map_err(|_| Malformed::BadLength)?;\n        \
+                     if end > off {{\n            off = end;\n            fit(b, off, {frame})?;\n        }}",
+                w.count(e)?
+            );
+            w.known = None;
+        }
+    }
+    Ok(())
+}
+
+/// A type whose bytes depend on the data: a view over them, checked whole
+/// when it is made, with fixed fields by accessor, lists as iterators and
+/// switch branches as `Option` views. A struct's view holds only its own
+/// bytes; one with a `length` holds what that says when it is more than
+/// its fields.
+fn gen_view(
+    g: &mut Gen<'_>,
+    name: &str,
+    doc: &str,
+    nodes: &[Node],
+    shape: Shape,
+) -> Result<(), Unsupported> {
+    let frame = shape.frame();
+    let mut w = Walk::new(Some(0));
+    w.walk.push_str("        let mut off: usize = 0;\n");
+    if matches!(shape, Shape::Reply | Shape::Generic(_)) {
+        w.walk
+            .push_str("        let v_length = u64::from(r32(b, 4));\n");
+        w.vals.insert("length".into());
+    }
+    walk_nodes(g, &mut w, nodes, frame, name)?;
+    let _ = writeln!(w.walk, "        fit(b, off, {frame})?;");
     let mut s = String::new();
     let _ = writeln!(
         s,
-        "/// {doc}\n#[derive(Clone, Copy, Debug)]\npub struct {name}<'b> {{\n    bytes: &'b [u8],\n{fields}}}"
+        "/// {doc}\n#[derive(Clone, Copy, Debug)]\npub struct {name}<'b> {{\n    bytes: &'b [u8],\n{}}}",
+        w.fields
     );
     let _ = writeln!(s, "impl<'b> {name}<'b> {{");
+    let (pre, keep) = if shape == Shape::Struct {
+        ("        let b = bytes;\n", "b.get(..off).unwrap_or(b)")
+    } else {
+        ("", "b")
+    };
     let _ = writeln!(
         s,
-        "    fn walk(bytes: &'b [u8]) -> Result<(Self, usize), Malformed> {{\n{}{}{walk}        \
-             Ok((Self {{\n            bytes: b,\n{init}        }}, off))\n    }}",
+        "    fn walk(bytes: &'b [u8]) -> Result<(Self, usize), Malformed> {{\n{}{pre}{}        \
+             Ok((Self {{\n            bytes: {keep},\n{}        }}, off))\n    }}",
         shape.prologue(),
-        if shape == Shape::Struct {
-            "        let b = bytes;\n"
-        } else {
-            ""
-        }
+        w.walk,
+        w.init
     );
     let _ = writeln!(
         s,
@@ -1406,7 +1813,7 @@ fn gen_view(
              pub fn parse(bytes: &'b [u8]) -> Result<Self, Malformed> {{\n        \
                  Self::walk(bytes).map(|(v, _)| v)\n    }}"
     );
-    s.push_str(&acc);
+    s.push_str(&w.acc);
     s.push_str("}\n");
     if shape == Shape::Struct {
         let _ = writeln!(
@@ -1417,6 +1824,7 @@ fn gen_view(
         );
     }
     s.push('\n');
+    s.push_str(&w.extra);
     g.emit(&s);
     Ok(())
 }
@@ -1437,6 +1845,7 @@ fn gen_decoder(
         Ok(false)
     } else {
         if matches!(shape, Shape::Event(_) | Shape::Error(_)) {
+            // A 32-byte message cannot hold a list.
             return Err("an event or error of variable size".into());
         }
         gen_view(g, name, doc, &full, shape)?;
@@ -1496,6 +1905,126 @@ fn gen_union(g: &mut Gen<'_>, el: &El) -> Result<(), Unsupported> {
     Ok(())
 }
 
+/// Writes a list of fixed-size elements from `src`, a slice or an array.
+fn put_list(src: &str, ft: &Ft, array: bool) -> String {
+    match ft.wire.kind {
+        Kind::Struct(_) | Kind::Union(_) => {
+            format!("for &x in {src}.iter() {{ out.put(&x.to_bytes()); }}")
+        }
+        Kind::Prim(Prim::U8) if matches!(ft.view, View::Base) && array => {
+            format!("out.put(&{src});")
+        }
+        Kind::Prim(Prim::U8) if matches!(ft.view, View::Base) => format!("out.put({src});"),
+        _ => format!(
+            "for &x in {src}.iter() {{ out.put(&{}.to_le_bytes()); }}",
+            ft.word("x")
+        ),
+    }
+}
+
+/// A variable-size struct as a request carries it: its fields as values,
+/// its lists as slices, and each length field taken from its list.
+fn gen_struct_in(g: &mut Gen<'_>, n: &str, xml: &str, nodes: &[Node]) -> Result<(), Unsupported> {
+    let mut computed: BTreeMap<String, String> = BTreeMap::new();
+    for node in nodes {
+        if let Node::List(l, ft, len) = node {
+            if ft.wire.size().is_none() {
+                return Err("a list of variable-size elements".into());
+            }
+            if let Some(Expr::Field(f)) = len {
+                if computed.insert(snake(f), l.clone()).is_some() {
+                    return Err("two lists share a length".into());
+                }
+            }
+        }
+    }
+    let (mut fields, mut check, mut size, mut put) =
+        (String::new(), String::new(), String::new(), String::new());
+    for node in nodes {
+        match node {
+            Node::Pad(p) => {
+                let _ = writeln!(size, "        size += {p};");
+                let _ = writeln!(put, "        out.pad({p});");
+            }
+            Node::Field(f, ft) => {
+                let s = ft.wire.size().ok_or("a field of variable size")?;
+                let _ = writeln!(size, "        size += {s};");
+                match (computed.get(f), ft.wire.prim()) {
+                    (Some(l), Some(p)) => {
+                        let w = p.word();
+                        let _ = writeln!(
+                            check,
+                            "        {w}::try_from(self.{l}.len()).map_err(|_| TooLong)?;"
+                        );
+                        let _ = writeln!(
+                            put,
+                            "        out.put(&{w}::try_from(self.{l}.len()).unwrap_or({w}::MAX).to_le_bytes());"
+                        );
+                    }
+                    (Some(_), None) => return Err("a length of a struct type".into()),
+                    (None, Some(_)) => {
+                        let _ = writeln!(
+                            fields,
+                            "    /// `{}`.\n    pub {f}: {},",
+                            bare(f),
+                            ft.rust()
+                        );
+                        let _ = writeln!(
+                            put,
+                            "        out.put(&{}.to_le_bytes());",
+                            ft.word(&format!("self.{f}"))
+                        );
+                    }
+                    (None, None) => {
+                        let _ = writeln!(
+                            fields,
+                            "    /// `{}`.\n    pub {f}: {},",
+                            bare(f),
+                            ft.rust()
+                        );
+                        let _ = writeln!(put, "        out.put(&self.{f}.to_bytes());");
+                    }
+                }
+            }
+            Node::List(l, ft, len) => {
+                let s = ft.wire.size().unwrap_or(0);
+                let t = ft.rust();
+                match len {
+                    Some(Expr::Value(c)) => {
+                        let _ =
+                            writeln!(fields, "    /// `{}`.\n    pub {l}: [{t}; {c}],", bare(l));
+                        let _ = writeln!(size, "        size += {};", s * *c as usize);
+                        let _ =
+                            writeln!(put, "        {}", put_list(&format!("self.{l}"), ft, true));
+                    }
+                    Some(Expr::Field(_)) | None => {
+                        let _ = writeln!(fields, "    /// `{}`.\n    pub {l}: &'a [{t}],", bare(l));
+                        let _ = writeln!(size, "        size += self.{l}.len() * {s};");
+                        let _ =
+                            writeln!(put, "        {}", put_list(&format!("self.{l}"), ft, false));
+                    }
+                    Some(_) => return Err("a list counted by an expression".into()),
+                }
+            }
+            _ => return Err("a struct body a request cannot write".into()),
+        }
+    }
+    let ty = format!("{n}In");
+    g.claim(&ty);
+    let s = format!(
+        "/// The `{xml}` struct as a request carries it; each length is its list's.\n\
+         #[derive(Clone, Copy, Debug)]\npub struct {ty}<'a> {{\n{fields}}}\n\
+         impl {ty}<'_> {{\n    \
+             /// Its bytes, or `TooLong` when a list outgrows its length field.\n    \
+             pub(crate) fn size(&self) -> Result<usize, TooLong> {{\n{check}        \
+                 let mut size = 0usize;\n{size}        Ok(size)\n    }}\n    \
+             pub(crate) fn put(&self, out: &mut Outbox) {{\n{put}    }}\n\
+         }}\n\n"
+    );
+    g.emit(&s);
+    Ok(())
+}
+
 /// A request's struct and encoder.
 fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
     let name = camel(el.need("name"));
@@ -1506,14 +2035,24 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
     let mut computed: BTreeMap<String, String> = BTreeMap::new();
     let mut implicit: BTreeSet<String> = BTreeSet::new();
     for n in &nodes {
+        if let Node::Field(_, ft) | Node::List(_, ft, _) = n {
+            if matches!(ft.wire.kind, Kind::Struct(None)) && !g.p.ins.contains(&ft.wire.path) {
+                return Err("a struct the request cannot write from values".into());
+            }
+        }
         match n {
             Node::List(l, ft, len) => {
-                if ft.wire.size().is_none() {
-                    return Err("a request list of variable-size elements".into());
+                if ft.wire.size().is_none() && matches!(len, Some(Expr::Value(_))) {
+                    return Err("an array of variable-size elements".into());
                 }
                 match len {
                     Some(Expr::Field(f)) => {
-                        computed.insert(snake(f), format!("self.{l}.len()"));
+                        if computed
+                            .insert(snake(f), format!("self.{l}.len()"))
+                            .is_some()
+                        {
+                            return Err("two lists share a length".into());
+                        }
                     }
                     None => {
                         implicit.insert(format!("{}_len", bare(l)));
@@ -1534,12 +2073,14 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
     for n in &nodes {
         match n {
             Node::Field(f, ft) if !computed.contains_key(f) => {
-                let _ = writeln!(
-                    fields,
-                    "    /// `{}`.\n    pub {f}: {},",
-                    bare(f),
-                    ft.rust()
-                );
+                let t = match ft.wire.kind {
+                    Kind::Struct(None) => {
+                        life = true;
+                        format!("{}In<'a>", ft.rust())
+                    }
+                    _ => ft.rust(),
+                };
+                let _ = writeln!(fields, "    /// `{}`.\n    pub {f}: {t},", bare(f));
             }
             Node::List(l, ft, len) => {
                 let t = ft.rust();
@@ -1550,7 +2091,26 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
                     }
                     _ => {
                         life = true;
+                        let t = match ft.wire.kind {
+                            Kind::Struct(None) => format!("{t}In<'a>"),
+                            _ => t,
+                        };
                         let _ = writeln!(fields, "    /// `{}`.\n    pub {l}: &'a [{t}],", bare(l));
+                    }
+                }
+            }
+            Node::Select(sw, _, cases) => {
+                for (bit, body) in cases {
+                    for b in body {
+                        if let Node::Field(f, ft) = b {
+                            let _ = writeln!(
+                                fields,
+                                "    /// `{}`, sent when `{}` selects {bit:#x}.\n    pub {f}: {},",
+                                bare(f),
+                                bare(sw),
+                                ft.rust()
+                            );
+                        }
                     }
                 }
             }
@@ -1611,7 +2171,7 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
     );
     // The encoder: the header, then the body in order.
     let (first, rest): (Option<&Node>, &[Node]) = match nodes.first() {
-        Some(f) if !ext && f.fixed() == Some(1) && !matches!(f, Node::Fd) => (Some(f), &nodes[1..]),
+        Some(f) if !ext && f.fixed() == Some(1) && !f.is_fd() => (Some(f), &nodes[1..]),
         _ => (None, &nodes[..]),
     };
     let mut pre = String::new();
@@ -1630,6 +2190,37 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
             bare(f)
         );
     }
+    // A switch over an expression of the request's own fields: the
+    // expression is evaluated from them, and a branch is written when it
+    // selects the branch's bits.
+    for n in &nodes {
+        if let Node::Select(sw, on, _) = n {
+            let mut vals = BTreeSet::new();
+            for m in &nodes {
+                if let Node::Field(f, ft) = m {
+                    if computed.contains_key(f) || ft.wire.prim().is_none() {
+                        continue;
+                    }
+                    let _ = writeln!(
+                        pre,
+                        "        let v_{}: u64 = {}.into();",
+                        bare(f),
+                        ft.word(&format!("self.{f}"))
+                    );
+                    vals.insert(bare(f));
+                }
+            }
+            if !on.in_scope(&vals, &BTreeMap::new()) {
+                return Err("a switch over what the request does not carry".into());
+            }
+            let _ = writeln!(
+                pre,
+                "        let s_{} = ({}).unwrap_or(0);",
+                bare(sw),
+                count_expr(on)
+            );
+        }
+    }
     // The unsigned word a scalar node writes.
     let word = |n: &Node| -> Result<Option<String>, Unsupported> {
         Ok(match n {
@@ -1647,7 +2238,7 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
                         &format!("Some(self.{l}.len() as u64)"),
                     );
                 }
-                if ex.contains("v_") {
+                if ex.contains("v_") || e.has_sumof() {
                     return Err("exprfield over a field".into());
                 }
                 let p = ft.wire.prim().ok_or("exprfield of a struct type")?;
@@ -1663,9 +2254,16 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
             Node::Align(a) => format!("out.align(&frame, {a});"),
             Node::Field(f, _) | Node::ExprField(f, _, _) => match word(n)? {
                 Some(w) => format!("out.put(&{w}.to_le_bytes());"),
+                None if matches!(n, Node::Field(_, ft) if matches!(ft.wire.kind, Kind::Struct(None))) =>
+                {
+                    format!("self.{f}.put(out);")
+                }
                 None => format!("out.put(&self.{f}.to_bytes());"),
             },
             Node::List(l, ft, len) => match ft.wire.kind {
+                Kind::Struct(None) => {
+                    format!("for x in self.{l}.iter() {{ x.put(out); }}")
+                }
                 Kind::Struct(_) | Kind::Union(_) => {
                     format!("for &x in self.{l}.iter() {{ out.put(&x.to_bytes()); }}")
                 }
@@ -1678,18 +2276,56 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
                     ft.word("x")
                 ),
             },
+            Node::Select(sw, _, cases) => {
+                let mut s = String::new();
+                for (bit, body) in cases {
+                    let mut w = String::new();
+                    for b in body {
+                        match b {
+                            Node::Pad(p) => {
+                                let _ = write!(w, "out.pad({p}); ");
+                            }
+                            _ => {
+                                let v = word(b)?.ok_or("a struct in a selected branch")?;
+                                let _ = write!(w, "out.put(&{v}.to_le_bytes()); ");
+                            }
+                        }
+                    }
+                    let _ = write!(s, "if s_{} & {bit:#x} != 0 {{ {w}}}\n        ", bare(sw));
+                }
+                s
+            }
             Node::Switch(sw, _, _) => format!("self.{sw}.put(Some(out));"),
-            Node::Fd => String::new(),
+            Node::Fd | Node::FdList(_) => String::new(),
+            Node::Cond(..) | Node::Length(_) => {
+                return Err("a decoder's switch in a request".into());
+            }
         })
     };
     let size_of = |n: &Node| -> String {
         match n {
             Node::Pad(p) => format!("size += {p};"),
             Node::Align(a) => format!("size = size.div_ceil({a}) * {a};"),
-            Node::List(l, ft, _) => {
-                format!("size += self.{l}.len() * {};", ft.wire.size().unwrap_or(0))
-            }
+            Node::List(l, ft, _) => match ft.wire.kind {
+                Kind::Struct(None) => {
+                    format!(
+                        "size += self.{l}.iter().try_fold(0usize, |a, x| x.size().map(|s| a + s))?;"
+                    )
+                }
+                _ => format!("size += self.{l}.len() * {};", ft.wire.size().unwrap_or(0)),
+            },
+            Node::Select(sw, _, cases) => cases
+                .iter()
+                .map(|(bit, body)| {
+                    let n: usize = body.iter().filter_map(Node::fixed).sum();
+                    format!("if s_{} & {bit:#x} != 0 {{ size += {n}; }}", bare(sw))
+                })
+                .collect::<Vec<_>>()
+                .join("\n        "),
             Node::Switch(sw, _, _) => format!("size += self.{sw}.put(None);"),
+            Node::Field(f, ft) if matches!(ft.wire.kind, Kind::Struct(None)) => {
+                format!("size += self.{f}.size()?;")
+            }
             other => format!("size += {};", other.fixed().unwrap_or(0)),
         }
     };
@@ -1722,7 +2358,31 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
             "/// A core request carries its own opcode, so `major` is ignored.",
         )
     };
-    let fds = nodes.iter().filter(|n| matches!(n, Node::Fd)).count();
+    let mut fds = nodes
+        .iter()
+        .filter(|n| matches!(n, Node::Fd))
+        .count()
+        .to_string();
+    for n in &nodes {
+        if let Node::FdList(e) = n {
+            match e {
+                Expr::Field(f) if !computed.contains_key(&snake(f)) => {
+                    let ft = nodes
+                        .iter()
+                        .find_map(|n| match n {
+                            Node::Field(x, ft) if *x == snake(f) => Some(ft.clone()),
+                            _ => None,
+                        })
+                        .ok_or("an fd count that is not a field")?;
+                    if !ft.wire.is_byte() {
+                        return Err("an fd count wider than a byte".into());
+                    }
+                    fds = format!("{fds} + self.{}", snake(f));
+                }
+                _ => return Err("an fd count of an expression".into()),
+            }
+        }
+    }
     let reply_ty = match reply {
         None => "()".to_string(),
         Some(_) => format!("{name}Reply<'b>"),
@@ -1759,8 +2419,9 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
             &rnodes,
             Shape::Reply,
             false,
-        )?;
+        );
         replies = std::mem::replace(&mut g.p.out, saved);
+        let view = view?;
         if !view {
             imp = imp.replace("REPLY", &rn);
         }
@@ -1773,7 +2434,7 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
     Ok(())
 }
 
-fn generate(module: &str, root: &El, done: &Done) -> Proto {
+fn generate(module: &str, root: &El, done: &Done, roots: &BTreeMap<String, El>) -> Proto {
     let mut imports: Vec<String> = root
         .elems()
         .filter(|e| e.name == "import")
@@ -1790,6 +2451,8 @@ fn generate(module: &str, root: &El, done: &Done) -> Proto {
             names: BTreeSet::new(),
             out: String::new(),
             skipped: Vec::new(),
+            failed: BTreeSet::new(),
+            ins: BTreeSet::new(),
             decoders: Vec::new(),
         },
     };
@@ -1817,11 +2480,23 @@ fn generate(module: &str, root: &El, done: &Done) -> Proto {
         .filter(|e| e.name == "event")
         .map(|e| (e.need("name").to_string(), e))
         .collect();
-    let errors: BTreeMap<String, &El> = root
-        .elems()
-        .filter(|e| e.name == "error")
-        .map(|e| (e.need("name").to_string(), e))
-        .collect();
+    // An errorcopy may name an imported module's error, as `module:Name`
+    // or bare.
+    let mut errors: BTreeMap<String, &El> = BTreeMap::new();
+    let own = module.to_string();
+    for (m, r) in roots.iter().chain([(&own, root)]) {
+        if m != module
+            && !root
+                .elems()
+                .any(|e| e.name == "import" && e.text.trim() == m)
+        {
+            continue;
+        }
+        for e in r.elems().filter(|e| e.name == "error") {
+            errors.insert(e.need("name").to_string(), e);
+            errors.insert(format!("{m}:{}", e.need("name")), e);
+        }
+    }
     for el in root.elems() {
         let xml = el.attr("name").unwrap_or_default().to_string();
         let r: Result<(), Unsupported> = match el.name.as_str() {
@@ -1846,15 +2521,20 @@ fn generate(module: &str, root: &El, done: &Done) -> Proto {
                 let n = camel(&xml);
                 g.claim(&n);
                 g.body(el, false).and_then(|nodes| {
-                    gen_decoder(
+                    let view = gen_decoder(
                         &mut g,
                         &n,
                         &format!("The `{xml}` struct."),
                         &nodes,
                         Shape::Struct,
                         false,
-                    )
-                    .map(|_| ())
+                    )?;
+                    // A view is decoded; a request carries the struct as
+                    // values, when its body can be written from them.
+                    if view && gen_struct_in(&mut g, &n, &xml, &nodes).is_ok() {
+                        g.p.ins.insert(n.clone());
+                    }
+                    Ok(())
                 })
             }
             "union" => gen_union(&mut g, el).inspect(|_| {
@@ -1871,34 +2551,43 @@ fn generate(module: &str, root: &El, done: &Done) -> Proto {
                         .copied()
                         .unwrap_or_else(|| panic!("eventcopy of an unknown event"))
                 };
-                if src.attr("xge") == Some("true") {
-                    Err("a generic event".into())
-                } else {
-                    let n = format!("{}Event", camel(&xml));
-                    let number = num(el.need("number")) as u8;
-                    let code = if ext.is_some() { None } else { Some(number) };
-                    let no_seq = src.attr("no-sequence-number") == Some("true");
-                    g.body(src, false).and_then(|nodes| {
-                        let saved = std::mem::take(&mut g.p.out);
-                        let r = gen_decoder(
-                            &mut g,
-                            &n,
-                            &format!("The `{xml}` event."),
-                            &nodes,
-                            Shape::Event(code),
-                            no_seq,
-                        );
-                        let body = std::mem::replace(&mut g.p.out, saved);
-                        r.map(|_| {
-                            g.claim(&n);
-                            g.emit(&body);
-                            g.emit(&format!(
-                                "impl {n} {{\n    /// The event's number{}.\n    pub const NUMBER: u8 = {number};\n}}\n\n",
-                                if ext.is_some() { ", from the extension's first event" } else { "" }
-                            ));
-                        })
+                let generic = src.attr("xge") == Some("true");
+                let n = format!("{}Event", camel(&xml));
+                let number = num(el.need("number"));
+                let shape = match (generic, ext.is_some()) {
+                    (true, true) => Shape::Generic(Some(number as u16)),
+                    (true, false) => Shape::Generic(None),
+                    (false, true) => Shape::Event(None),
+                    (false, false) => Shape::Event(Some(number as u8)),
+                };
+                let no_seq = src.attr("no-sequence-number") == Some("true");
+                g.body(src, false).and_then(|nodes| {
+                    let saved = std::mem::take(&mut g.p.out);
+                    let r = gen_decoder(
+                        &mut g,
+                        &n,
+                        &format!("The `{xml}` event."),
+                        &nodes,
+                        shape,
+                        no_seq,
+                    );
+                    let body = std::mem::replace(&mut g.p.out, saved);
+                    r.map(|view| {
+                        let lt = if view { "<'_>" } else { "" };
+                        let (ty, what) = match shape {
+                            Shape::Generic(Some(_)) => {
+                                ("u16", "type among its extension's Generic Events")
+                            }
+                            _ if ext.is_some() => ("u8", "number, from the extension's first event"),
+                            _ => ("u8", "number"),
+                        };
+                        g.claim(&n);
+                        g.emit(&body);
+                        g.emit(&format!(
+                            "impl {n}{lt} {{\n    /// The event's {what}.\n    pub const NUMBER: {ty} = {number};\n}}\n\n"
+                        ));
                     })
-                }
+                })
             }
             "error" | "errorcopy" => {
                 let src = if el.name == "error" {
@@ -1926,10 +2615,15 @@ fn generate(module: &str, root: &El, done: &Done) -> Proto {
                     })
                 })
             }
+            "eventstruct" => {
+                gen_eventstruct(&mut g, el);
+                Ok(())
+            }
             other => panic!("{module}: `<{other}>` is not a top-level element"),
         };
         if let Err(why) = r {
             g.p.skipped.push(format!("{module}::{}", camel(&xml)));
+            g.p.failed.insert(xml.clone());
             let _ = writeln!(g.p.out, "// Not generated: `{xml}` ({why}).\n");
         }
     }
@@ -1951,11 +2645,18 @@ fn register(g: &mut Gen<'_>, name: &str, shape: Shape, view: bool) {
         Shape::Event(Some(c)) => format!("&[{c}]"),
         Shape::Error(Some(c)) => format!("&[0, {c}]"),
         Shape::Error(None) => "&[0]".to_string(),
+        Shape::Generic(None) => "&[35]".to_string(),
+        Shape::Generic(Some(t)) => {
+            let [lo, hi] = t.to_le_bytes();
+            format!("&[35, 0, 0, 0, 0, 0, 0, 0, {lo}, {hi}]")
+        }
     };
     let run = match (shape, view) {
         (Shape::Struct, false) => format!("|b| {name}::parse(b).map(|_| {name}::SIZE)"),
         (Shape::Struct, true) => format!("|b| {name}::walk(b).map(|(_, n)| n)"),
-        (Shape::Reply, _) => format!("|b| {name}::parse(b).map(|_| reply_len(b))"),
+        (Shape::Reply | Shape::Generic(_), _) => {
+            format!("|b| {name}::parse(b).map(|_| reply_len(b))")
+        }
         _ => format!("|b| {name}::parse(b).map(|_| 32)"),
     };
     g.p.decoders.push(format!(
@@ -1968,6 +2669,7 @@ fn main() {
     let out_dir = env::var("OUT_DIR").expect("OUT_DIR");
     let dir = Path::new("protocols");
     let mut done = BTreeMap::new();
+    let mut roots = BTreeMap::new();
     let mut skipped = Vec::new();
     println!("cargo:rerun-if-changed=build.rs");
     for (module, file) in FILES {
@@ -1975,11 +2677,12 @@ fn main() {
         println!("cargo:rerun-if-changed={}", path.display());
         let xml = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let root = parse_xml(&xml, file);
-        let p = generate(module, &root, &done);
+        let p = generate(module, &root, &done, &roots);
         fs::write(Path::new(&out_dir).join(format!("{module}.rs")), &p.out)
             .unwrap_or_else(|e| panic!("{module}.rs: {e}"));
         skipped.extend(p.skipped);
         done.insert(module.to_string(), (p.types, p.enums));
+        roots.insert(module.to_string(), root);
     }
     let mut s = String::from("&[\n");
     for k in &skipped {

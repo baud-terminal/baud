@@ -1981,9 +1981,9 @@ THIS SOFTWARE.
 | status | research sources | other entries | meaning |
 |---|---|---|---|
 | nc | 1 | 0 | kept verbatim under CC BY-NC-SA 3.0, which allows a verbatim copy that carries its attribution and the licence's URI; its NonCommercial term binds every copy of this file, whatever the repository's licence |
-| kept | 391 | 72 | redistributable, and its notice is satisfied |
+| kept | 391 | 75 | redistributable, and its notice is satisfied |
 | own | 10 | 11 | the work of baud's author |
-| total | 402 | 83 | |
+| total | 402 | 86 | |
 
 ## Licence texts in LICENSES/
 
@@ -2629,6 +2629,30 @@ they were built from.
 - **Notice:** [LICENSES/xcb-proto-COPYING.txt](LICENSES/xcb-proto-COPYING.txt)
 - **From:** https://gitlab.freedesktop.org/xorg/proto/xcbproto
 - **Files:** [crates/baud-x11/protocols/xc_misc.xml](crates/baud-x11/protocols/xc_misc.xml)
+
+### baud-x11's build reads the extensions' xcb-proto XMLs whose notice is the X11 licence in the file (RandR, SHAPE, MIT-SHM, XFIXES, XInput and XKB) the same way
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** X11
+- **Notice:** in the file
+- **From:** https://gitlab.freedesktop.org/xorg/proto/xcbproto
+- **Files:** [crates/baud-x11/protocols/randr.xml](crates/baud-x11/protocols/randr.xml), [crates/baud-x11/protocols/shape.xml](crates/baud-x11/protocols/shape.xml), [crates/baud-x11/protocols/shm.xml](crates/baud-x11/protocols/shm.xml), [crates/baud-x11/protocols/xfixes.xml](crates/baud-x11/protocols/xfixes.xml), [crates/baud-x11/protocols/xinput.xml](crates/baud-x11/protocols/xinput.xml), [crates/baud-x11/protocols/xkb.xml](crates/baud-x11/protocols/xkb.xml)
+
+### baud-x11's build reads xcb-proto's DRI3 and Present XMLs the same way; each carries its notice
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** HPND
+- **Notice:** in the file
+- **From:** https://gitlab.freedesktop.org/xorg/proto/xcbproto
+- **Files:** [crates/baud-x11/protocols/dri3.xml](crates/baud-x11/protocols/dri3.xml), [crates/baud-x11/protocols/present.xml](crates/baud-x11/protocols/present.xml)
+
+### baud-x11's build reads xcb-proto's RENDER and SYNC XMLs the same way; the files defer to xcb-proto's COPYING, which the crate carries in LICENSES/
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** X11
+- **Notice:** [LICENSES/xcb-proto-COPYING.txt](LICENSES/xcb-proto-COPYING.txt)
+- **From:** https://gitlab.freedesktop.org/xorg/proto/xcbproto
+- **Files:** [crates/baud-x11/protocols/render.xml](crates/baud-x11/protocols/render.xml), [crates/baud-x11/protocols/sync.xml](crates/baud-x11/protocols/sync.xml)
 
 ### bash-preexec 0.6.0 (b73ed5f) and 0.7.0 (d866eee), unmodified, which baud-app's shell tests load into a bash baud starts; kept without the .sh extension, so the formatters leave them byte for byte. Its LICENSE.md is the same text at both tags
 

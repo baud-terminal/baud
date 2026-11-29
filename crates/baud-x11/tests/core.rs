@@ -436,14 +436,40 @@ fn an_unknown_enum_value_reads_as_unknown() {
     assert_eq!(WindowClass::from_wire(7), WindowClass::Unknown(7));
 }
 
-/// The items the build does not generate: the Generic Event, whose framing
-/// the extensions' events bring, and SetFontPath, whose list holds
-/// variable-size elements, which no request encoder takes.
+/// The items the build does not generate. Requests whose lists share one
+/// length field, which an encoder of separate slices cannot keep equal:
+/// AddGlyphs, the three gradients and SetCrtcGamma. Requests whose switch
+/// branches hold lists, or that switch by `case`: xkb's SetMap and
+/// SetNames, and xinput's ChangeDeviceProperty and XIChangeProperty.
+/// Requests carrying a struct that holds a switch, which no request-side
+/// struct is built for: xkb's SetDeviceInfo and xinput's
+/// ChangeFeedbackControl, ChangeDeviceControl and XIChangeHierarchy.
+/// DeviceTimeCoord, whose list is counted by a parameter its container
+/// passes (`paramref`), and GetDeviceMotionEvents, which carries it;
+/// ListInputDevices, whose list is counted by a sum over another list's
+/// structs.
 #[test]
 fn skipped_is_exactly_what_the_build_leaves_out() {
     assert_eq!(
         baud_x11::SKIPPED,
-        ["xproto::GeGeneric", "xproto::SetFontPath"]
+        [
+            "render::AddGlyphs",
+            "render::CreateLinearGradient",
+            "render::CreateRadialGradient",
+            "render::CreateConicalGradient",
+            "randr::SetCrtcGamma",
+            "xkb::SetMap",
+            "xkb::SetNames",
+            "xkb::SetDeviceInfo",
+            "xinput::ListInputDevices",
+            "xinput::DeviceTimeCoord",
+            "xinput::GetDeviceMotionEvents",
+            "xinput::ChangeFeedbackControl",
+            "xinput::ChangeDeviceControl",
+            "xinput::ChangeDeviceProperty",
+            "xinput::XIChangeHierarchy",
+            "xinput::XIChangeProperty",
+        ]
     );
 }
 

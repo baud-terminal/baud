@@ -12572,6 +12572,7 @@ The DRI3 Extension protocol. X.Org Foundation, 2026, xorgproto / xcb-proto, free
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/master/dri3proto.txt>
 - **sha256:** `be877b06ceb8a9255260920718767da07037e3a2705e08d6f29d1e2245190893` (21113 bytes)
 - **Copy:** [docs/research/sources/xorg-dri3proto.txt](research/sources/xorg-dri3proto.txt)
+- **Cited in:** `crates/baud-x11/tests/extensions.rs`
 
 <a id="xorg-fixesproto"></a>
 ### xorg-fixesproto
@@ -12590,6 +12591,7 @@ The X Keyboard Extension: Protocol Specification, appendix D, Protocol Encoding 
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/kbproto/appD.xml>
 - **sha256:** `0999abc742208e12c35964a350a19e7688a39e922e0086f151910a02162611cf` (67191 bytes)
 - **Copy:** [docs/research/sources/xorg-kbproto-appd.xml](research/sources/xorg-kbproto-appd.xml)
+- **Cited in:** `crates/baud-x11/tests/extensions.rs`
 
 <a id="xorg-kbproto-ch16"></a>
 ### xorg-kbproto-ch16
@@ -12628,6 +12630,7 @@ The Present Extension protocol. X.Org Foundation, 2026, xorgproto / xcb-proto, f
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/master/presentproto.txt>
 - **sha256:** `fe0f731420b5458efc4339dbea782046f1ace6ea4bece8a6e4dde363c0bddf65` (27931 bytes)
 - **Copy:** [docs/research/sources/xorg-presentproto.txt](research/sources/xorg-presentproto.txt)
+- **Cited in:** `crates/baud-x11/tests/extensions.rs`
 
 <a id="xorg-randrproto"></a>
 ### xorg-randrproto
@@ -12637,6 +12640,7 @@ The X Resize, Rotate and Reflect Extension protocol, version 1.6. X.Org Foundati
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/randrproto.txt>
 - **sha256:** `2993afc5eaffe93e4e4ad264f3bfe1d11de162b0a06fe2e8e73809cf1f6c3bd9` (111322 bytes)
 - **Copy:** [docs/research/sources/xorg-randrproto.txt](research/sources/xorg-randrproto.txt)
+- **Cited in:** `crates/baud-x11/tests/extensions.rs`
 
 <a id="xorg-renderproto"></a>
 ### xorg-renderproto
@@ -12685,6 +12689,7 @@ X Generic Event Extension, version 1.0 -- GE QueryVersion and the GenericEvent f
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xextproto/geproto.xml>
 - **sha256:** `586b5187f1ac05f33909ce86da6416cf4a8950e6a072fb4363eab3428f7e2802` (5135 bytes)
 - **Copy:** [docs/research/sources/xorg-xext-geproto.xml](research/sources/xorg-xext-geproto.xml)
+- **Cited in:** `crates/baud-x11/tests/extensions.rs`
 
 <a id="xorg-xext-shape"></a>
 ### xorg-xext-shape
@@ -12712,6 +12717,7 @@ The X Input Extension 2.x protocol -- devices, XI2 events, raw events, smooth sc
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/XI2proto.txt>
 - **sha256:** `8b5b82041cddfcf31c5e15823ef5a8c4f80c71e41b5dd35e7d47476a5ae92f4b` (130157 bytes)
 - **Copy:** [docs/research/sources/xorg-xi2proto.txt](research/sources/xorg-xi2proto.txt)
+- **Cited in:** `crates/baud-x11/tests/extensions.rs`
 
 <a id="xorg-xproto-encoding"></a>
 ### xorg-xproto-encoding
