@@ -18,7 +18,7 @@ not-in-notes = ["wip"]
 [release.pre-release]
 branch = "unstable"
 identifier = "unstable"
-from = "master"
+from = "development"
 
 [release.bump.types]
 wip = "none"
