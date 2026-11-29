@@ -90,7 +90,7 @@ their entries' titles:
 | AK | the window title: OSC titles, derived facts, platform conventions |
 | AL | the cursor trails' flashes: WCAG 2.3.1, broadcast flash rules, OS settings, trail prior art |
 | AM | XTGETTCAP: what a terminal reports about its own capabilities |
-| AN | the build's own tooling: cargo's publish field, release-plz, the dev shell's treefmt wrapper |
+| AN | the build's own tooling: cargo's publish field, the dev shell's treefmt wrapper |
 | AO | the rendition table: how terminals store a cell's colours, and how a table of renditions frees its slots |
 | AS | the glass's legibility: Apple's materials, contrast, Reduce Transparency and Increase Contrast, and Terminal's own profiles |
 | AT | a standard material behind the window body: Apple's NSVisualEffectView materials, the shipped material catalogs, Apple's own text apps, and the modelled renders |
