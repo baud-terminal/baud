@@ -21,6 +21,7 @@
 //! test with the screen dumped -- a wait for a condition, so a slow machine
 //! takes longer and does not read differently.
 
+use crate::child_env::{ChildEnv, EnvName};
 use crate::gesture::Pressed;
 use crate::seat::{Geometry, Input, Owed, Seat};
 use baud_core::{Modifiers, MouseTracking, Owned, Term};
@@ -72,6 +73,12 @@ pub(crate) fn found(name: &str) -> Option<PathBuf> {
 
 /// **A directory of the test's own**, under the system's temporary
 /// directory and short enough for a socket path in it, removed on drop.
+/// `env` as the `execve` strings a pty child takes.
+fn envp(env: &ChildEnv) -> Vec<std::ffi::CString> {
+    let pairs = env.iter().map(|(k, v)| (k.to_owned(), v.to_owned()));
+    crate::pty::child_env(pairs.collect(), None)
+}
+
 pub(crate) struct Scratch(PathBuf);
 
 impl Scratch {
@@ -91,27 +98,28 @@ impl Scratch {
     /// The environment a child is handed: `PATH` kept, and home, the XDG
     /// directories and `TMPDIR` all in here, so a program's configuration,
     /// state, caches and sockets are the test's.
-    pub(crate) fn env(&self, extra: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+    /// A name in `extra` that is set already is refused: a test that
+    /// means another value for one says so with [`ChildEnv::set`].
+    pub(crate) fn env(&self, extra: &[(&str, &str)]) -> ChildEnv {
         let at = |s: &str| self.0.join(s).into_os_string();
-        let mut env = vec![
-            (
-                OsString::from("PATH"),
-                std::env::var_os("PATH").unwrap_or_default(),
-            ),
-            ("HOME".into(), at("h")),
-            ("XDG_CONFIG_HOME".into(), at("c")),
-            ("XDG_DATA_HOME".into(), at("d")),
-            ("XDG_STATE_HOME".into(), at("s")),
-            ("XDG_CACHE_HOME".into(), at("k")),
-            ("XDG_RUNTIME_DIR".into(), at("r")),
-            ("TMPDIR".into(), at("t")),
-            ("LANG".into(), "en_US.UTF-8".into()),
+        let fixed = [
+            ("PATH", std::env::var_os("PATH").unwrap_or_default()),
+            ("HOME", at("h")),
+            ("XDG_CONFIG_HOME", at("c")),
+            ("XDG_DATA_HOME", at("d")),
+            ("XDG_STATE_HOME", at("s")),
+            ("XDG_CACHE_HOME", at("k")),
+            ("XDG_RUNTIME_DIR", at("r")),
+            ("TMPDIR", at("t")),
+            ("LANG", "en_US.UTF-8".into()),
         ];
-        env.extend(
-            extra
-                .iter()
-                .map(|(k, v)| (OsString::from(k), OsString::from(v))),
-        );
+        let mut env = ChildEnv::new();
+        let extra = extra.iter().map(|(k, v)| (*k, OsString::from(v)));
+        for (k, v) in fixed.into_iter().chain(extra) {
+            let name = EnvName::of(std::ffi::OsStr::new(k)).expect("an environment name");
+            env.insert(name, v)
+                .unwrap_or_else(|t| panic!("the scratch environment: {t}"));
+        }
         env
     }
 
@@ -123,6 +131,16 @@ impl Scratch {
         std::fs::write(&p, text).expect("numbered");
         p
     }
+}
+
+/// **A name the scratch home sets is not given twice**: an extra `HOME`
+/// is refused, not handed to a child as a second entry that one reader
+/// takes and another passes over.
+#[test]
+fn a_name_given_twice_is_refused() {
+    let dir = Scratch::new("twice");
+    let twice = std::panic::catch_unwind(|| dir.env(&[("HOME", "/elsewhere")]));
+    assert!(twice.is_err(), "HOME given twice made one environment");
 }
 
 impl Drop for Scratch {
@@ -225,11 +243,7 @@ pub(crate) enum Heard {
 
 impl<'t, 's> Under<'t, 's> {
     /// `cmd` forked under `/bin/sh -c` on a pty of the grid, in `env`.
-    pub(crate) fn start(
-        term: &'t mut Term<'s>,
-        cmd: &str,
-        env: Vec<(OsString, OsString)>,
-    ) -> Under<'t, 's> {
+    pub(crate) fn start(term: &'t mut Term<'s>, cmd: &str, env: ChildEnv) -> Under<'t, 's> {
         let ws = crate::pty::text_area(&WS, Px::of(10), Px::of(10));
         Under::start_on(term, cmd, env, ws, G)
     }
@@ -239,11 +253,11 @@ impl<'t, 's> Under<'t, 's> {
     pub(crate) fn start_on(
         term: &'t mut Term<'s>,
         cmd: &str,
-        env: Vec<(OsString, OsString)>,
+        env: ChildEnv,
         ws: crate::sys::Winsize,
         geometry: Geometry,
     ) -> Under<'t, 's> {
-        let env = crate::pty::child_env(env, None);
+        let env = envp(&env);
         let (pid, master) =
             crate::pty::Pty::fork_child(ws, Some(cmd.into()), env).expect("forkpty");
         Under {
@@ -605,7 +619,7 @@ fn a_harness_drop_ends_beside_a_terminal_opened_in_its_spawn() {
     let b: std::rc::Rc<std::cell::Cell<Option<(core::ffi::c_int, std::os::fd::OwnedFd)>>> =
         std::rc::Rc::default();
     let into = std::rc::Rc::clone(&b);
-    let b_env = crate::pty::child_env(env.clone(), None);
+    let b_env = envp(&env);
     crate::pty::set_opened(Some(Box::new(move |_, _| {
         let ws = crate::pty::text_area(&WS, Px::of(10), Px::of(10));
         into.set(crate::pty::Pty::fork_child(
@@ -940,7 +954,7 @@ impl Drop for Zellij<'_> {
         let _ = std::process::Command::new("zellij")
             .args(["kill-session", &self.name])
             .env_clear()
-            .envs(self.dir.env(&[]))
+            .envs(self.dir.env(&[]).iter())
             .output();
     }
 }
@@ -993,17 +1007,12 @@ struct Herdr<'d> {
 /// herdr's environment: the scratch home's, with herdr's configuration,
 /// state and sockets in `config`, a short directory, so that each of its
 /// socket paths fits a socket address.
-fn herdr_env(
-    dir: &Scratch,
-    config: &std::path::Path,
-    extra: &[(&str, &str)],
-) -> Vec<(OsString, OsString)> {
+fn herdr_env(dir: &Scratch, config: &std::path::Path, extra: &[(&str, &str)]) -> ChildEnv {
     // In place of the scratch home's: a pty child keeps the first entry of
     // each name (`ChildEnv::of`), so a second would reach `herdr status`
     // and `herdr server` but not the client on the pty.
     let mut env = dir.env(extra);
-    env.retain(|(k, _)| k != "XDG_CONFIG_HOME");
-    env.push(("XDG_CONFIG_HOME".into(), config.as_os_str().to_owned()));
+    env.set(&EnvName::fixed("XDG_CONFIG_HOME"), config.as_os_str());
     env
 }
 
@@ -1012,7 +1021,7 @@ fn herdr_status(dir: &Scratch, config: &std::path::Path) -> String {
     let out = std::process::Command::new("herdr")
         .arg("status")
         .env_clear()
-        .envs(herdr_env(dir, config, &[]))
+        .envs(herdr_env(dir, config, &[]).iter())
         .output()
         .expect("herdr status");
     String::from_utf8_lossy(&out.stdout).into_owned()
@@ -1064,7 +1073,7 @@ impl<'d> Herdr<'d> {
         let server = std::process::Command::new("herdr")
             .arg("server")
             .env_clear()
-            .envs(herdr_env(dir, &config, &[("SHELL", "/bin/sh")]))
+            .envs(herdr_env(dir, &config, &[("SHELL", "/bin/sh")]).iter())
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::fs::File::create(&errors).expect("herdr server's stderr"))
@@ -1110,7 +1119,7 @@ impl Drop for Herdr<'_> {
         let _ = std::process::Command::new("herdr")
             .args(["server", "stop"])
             .env_clear()
-            .envs(herdr_env(self.dir, &self.config, &[]))
+            .envs(herdr_env(self.dir, &self.config, &[]).iter())
             .output();
         let _ = self.server.kill();
         let _ = self.server.wait();

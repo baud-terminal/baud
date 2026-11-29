@@ -67,6 +67,19 @@ pub(crate) const PWD: EnvName = EnvName::fixed("PWD");
 /// `SHELL`, set to a configured program.
 pub(crate) const SHELL: EnvName = EnvName::fixed("SHELL");
 
+/// **A name set twice**, which [`ChildEnv::insert`] refuses.
+#[cfg(test)]
+#[derive(Debug)]
+pub(crate) struct Twice(EnvName);
+
+#[cfg(test)]
+impl core::fmt::Display for Twice {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let name = String::from_utf8_lossy(self.0.as_bytes());
+        write!(f, "{name} is set already")
+    }
+}
+
 /// **A child's environment**: one entry a name, in the order the names
 /// first came or were last set.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +102,36 @@ impl ChildEnv {
             env.push((name, v));
         }
         ChildEnv(env)
+    }
+
+    /// None set: an environment a test builds name by name.
+    #[cfg(test)]
+    pub(crate) fn new() -> ChildEnv {
+        ChildEnv(Vec::new())
+    }
+
+    /// `name` set to `value`, refused when `name` is set already: a
+    /// second entry of a name is one reader's and not another's, so a
+    /// builder that means to replace one says so with [`ChildEnv::set`].
+    #[cfg(test)]
+    pub(crate) fn insert(
+        &mut self,
+        name: EnvName,
+        value: impl Into<OsString>,
+    ) -> Result<(), Twice> {
+        match self.get(&name) {
+            Some(_) => Err(Twice(name)),
+            None => {
+                self.set(&name, value);
+                Ok(())
+            }
+        }
+    }
+
+    /// Every entry, in order, as a process builder takes them.
+    #[cfg(test)]
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&OsStr, &OsStr)> {
+        self.0.iter().map(|(n, v)| (n.as_os_str(), v.as_os_str()))
     }
 
     /// The value of `name`.

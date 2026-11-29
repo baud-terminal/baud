@@ -549,8 +549,12 @@ fn record(f: &Film<'_>, stage: &Stage) -> Recorded {
     let mut cue_file = Cues::new(&cues);
     let cues_os = cues.into_os_string();
     let mut env = scratch.env(&[]);
-    env.extend(f.env.iter().cloned());
-    env.push(("BAUD_FILM_CUES".into(), cues_os));
+    let cue = (OsString::from("BAUD_FILM_CUES"), cues_os);
+    for (k, v) in f.env.iter().cloned().chain([cue]) {
+        let name = crate::child_env::EnvName::of(&k).expect("an environment name");
+        env.insert(name, v)
+            .unwrap_or_else(|t| panic!("the film's environment: {t}"));
+    }
     let mut owned = Owned::new(&f.grid).with_images(stage.cfg.images);
     let mut term = stage.term(Term::new(owned.storage(), &f.grid));
     let m = stage.renderer.metrics();
