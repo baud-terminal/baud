@@ -162,8 +162,9 @@ pub use cache::{CacheStats, PLACED_MAX, Placed, RUN_CELLS, RunCache, Shaped};
 pub use caret::{CursorPhase, Play};
 pub use cellmap::{
     BlockCursor, BlockPaint, Candidate, CellKey, CellSpan, CursorLook, Curves, Drawn, GlyphMap,
-    Ground, Hilite, Ink, Line, MAP_BITS, MAP_SLOTS, MapEntry, MapGeneration, MapStats, NO_INK,
-    Reach, Resolved, Selected, Shapes, Swaps, Text, WalkKey, copy_for_shader, takes_stress_mark,
+    Ground, Hilite, Ink, Line, MAP_BITS, MAP_SLOTS, MapEntry, MapGeneration, MapKept, MapStats,
+    NO_INK, Reach, Resolved, Selected, Shapes, Swaps, Text, WalkKey, copy_for_shader,
+    takes_stress_mark,
 };
 pub use color::{
     AppBg, Argb, Backdrop, BaudCursor, CURSOR_CONTRAST, CursorMade, CursorPages, Floor, GlassAlpha,

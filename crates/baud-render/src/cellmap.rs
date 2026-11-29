@@ -484,6 +484,24 @@ pub struct GlyphMap<'m> {
     row_listed: Vec<(Row, Col)>,
 }
 
+/// **A glyph map without its entries** ([`GlyphMap::into_parts`]): all it
+/// knows of what the entries hold, its lists' memory included, held
+/// between frames while the entries are not lent, and given back to the
+/// same entries by [`GlyphMap::resume`].
+pub struct MapKept {
+    generation: MapGeneration,
+    grown: Tally,
+    stats: MapStats,
+    several: Vec<(Row, Col)>,
+    decomposed: Tally,
+    reach: Reach,
+    rows: Vec<RowParts>,
+    walked: (Cols, baud_domain::Rows),
+    kept: Option<Kept>,
+    row_pairs: Vec<Candidate>,
+    row_listed: Vec<(Row, Col)>,
+}
+
 /// **What the lists a walk left were walked over**: the screen's width and
 /// height, the map as emptied that many times, and which lists the walk
 /// kept.
@@ -603,6 +621,53 @@ impl<'m> GlyphMap<'m> {
     /// allocation.
     pub fn into_entries(self) -> &'m mut [MapEntry] {
         self.entries
+    }
+
+    /// **The map split from its entries**: the entries given back, and
+    /// what the map knows of them, for [`GlyphMap::resume`] over the same
+    /// entries. Nothing is copied or freed.
+    pub fn into_parts(self) -> (&'m mut [MapEntry], MapKept) {
+        let kept = MapKept {
+            generation: self.generation,
+            grown: self.grown,
+            stats: self.stats,
+            several: self.several,
+            decomposed: self.decomposed,
+            reach: self.reach,
+            rows: self.rows,
+            walked: self.walked,
+            kept: self.kept,
+            row_pairs: self.row_pairs,
+            row_listed: self.row_listed,
+        };
+        (self.entries, kept)
+    }
+
+    /// **The map `kept` was split from, over `entries` again**: the
+    /// entries are neither read nor written, so they must be the ones it
+    /// was split from, as they were left.
+    ///
+    /// # Panics
+    /// If `entries` is not exactly [`MAP_SLOTS`] long, as [`GlyphMap::over`].
+    pub fn resume(entries: &'m mut [MapEntry], kept: MapKept) -> GlyphMap<'m> {
+        assert!(
+            entries.len() == MAP_SLOTS,
+            "a glyph map is MAP_SLOTS entries"
+        );
+        GlyphMap {
+            entries,
+            generation: kept.generation,
+            grown: kept.grown,
+            stats: kept.stats,
+            several: kept.several,
+            decomposed: kept.decomposed,
+            reach: kept.reach,
+            rows: kept.rows,
+            walked: kept.walked,
+            kept: kept.kept,
+            row_pairs: kept.row_pairs,
+            row_listed: kept.row_listed,
+        }
     }
 
     pub fn entries(&self) -> &[MapEntry] {
