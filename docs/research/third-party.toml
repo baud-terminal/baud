@@ -374,6 +374,36 @@ from    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5d
 how     = "fetched"
 sha256  = "64a579d1a0b3347301d87c94698a58ea7933d0ae6ca7e8fdd702fde2ea376301"
 
+[text."xorgproto-inputproto-COPYING.txt"]
+licence = "MIT-open-group AND HPND AND MIT"
+from    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/COPYING-inputproto"
+how     = "fetched"
+sha256  = "5e083a2ace0215a6084c877c023a6079952ba803d692488203ba4269196debe3"
+
+[text."xorgproto-randrproto-COPYING.txt"]
+licence = "HPND"
+from    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/COPYING-randrproto"
+how     = "fetched"
+sha256  = "41c13dcd09147ed2440286f2fb8151df8ebee06deee4ed78ddf094601c216d3d"
+
+[text."xorgproto-fixesproto-COPYING.txt"]
+licence = "MIT AND HPND"
+from    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/COPYING-fixesproto"
+how     = "fetched"
+sha256  = "fb361c7c4322e4919ae193c5a20055d5190c23aa50480fd0a41f4d439cae2bc6"
+
+[text."xorgproto-renderproto-COPYING.txt"]
+licence = "HPND"
+from    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/COPYING-renderproto"
+how     = "fetched"
+sha256  = "e0ca4f1d27a95ef7552ccdfce7e95ddf1e8b10ac713a05b49e8bd82713d7914b"
+
+[text."xcb-proto-COPYING.txt"]
+licence = "X11"
+from    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/COPYING"
+how     = "fetched"
+sha256  = "c5ffbfeaa501071ceeb97b7de2c0d703fdaa35de01c0fb6cbac1c28453a3e9fd"
+
 [text."libx11-compose.txt"]
 licence = "MIT"
 from    = "the first notice of https://gitlab.freedesktop.org/xorg/lib/libx11/-/raw/libX11-1.8.13/COPYING, verbatim, with a paragraph saying which copied files it covers"
@@ -1348,10 +1378,125 @@ licence = "X11 AND HPND"
 notice  = "in file"
 status  = "kept"
 files   = [
+  "xcb-proto-bigreq.xml",
   "xcb-proto-dri3.xml",
+  "xcb-proto-ge.xml",
   "xcb-proto-present.xml",
+  "xcb-proto-randr.xml",
+  "xcb-proto-shape.xml",
   "xcb-proto-shm.xml",
+  "xcb-proto-xcb.xsd",
+  "xcb-proto-xfixes.xml",
+  "xcb-proto-xinput.xml",
   "xcb-proto-xkb.xml",
+  "xcb-proto-xproto.xml",
+]
+
+[upstream.xcb-proto-copying]
+name    = "xcb-proto files whose notice is the package's COPYING (Bart Massey, Jamey Sharp, Josh Triplett and the file's authors)"
+licence = "X11"
+notice  = "LICENSES/xcb-proto-COPYING.txt"
+status  = "kept"
+files   = [
+  "xcb-proto-render.xml",
+  "xcb-proto-sync.xml",
+  "xcb-proto-xc-misc.xml",
+  "xcb-proto-xml-xcb.txt",
+]
+
+[upstream.xorgproto-x11protocol]
+name    = "X Window System Protocol, X Version 11 (The Open Group)"
+licence = "MIT-open-group"
+notice  = "docs/research/sources/xorg-xproto-x11protocol.xml"
+status  = "kept"
+files   = [
+  "xorg-xproto-encoding.xml",
+  "xorg-xproto-sect1-9.xml",
+  "xorg-xproto-x11protocol.xml",
+]
+
+[upstream.xorgproto-ext-specs]
+name    = "xorgproto extension specifications carrying their own notices (X Consortium; The Open Group; Keith Packard; Olivetti, Digital, MIT and NVIDIA; Peter Hutterer)"
+licence = "X11 AND HPND AND MIT"
+notice  = "in file"
+status  = "kept"
+files   = [
+  "xorg-bigreqsproto.xml",
+  "xorg-xcmiscproto.xml",
+  "xorg-xext-geproto.xml",
+  "xorg-xext-shape.xml",
+  "xorg-xext-sync.xml",
+]
+
+[upstream.xorgproto-kbproto]
+name    = "The X Keyboard Extension: Protocol Specification (X Consortium; Silicon Graphics; Hewlett-Packard; Digital)"
+licence = "X11"
+notice  = "docs/research/sources/xorg-kbproto-xkbproto.xml"
+status  = "kept"
+files   = [
+  "xorg-kbproto-appd.xml",
+  "xorg-kbproto-ch16.xml",
+  "xorg-kbproto-xkbproto.xml",
+]
+
+[upstream.xorgproto-inputproto]
+name    = "The X Input Extension 2.x protocol (The Open Group; Hewlett-Packard; Red Hat)"
+licence = "MIT-open-group AND HPND AND MIT"
+notice  = "LICENSES/xorgproto-inputproto-COPYING.txt"
+status  = "kept"
+files   = [
+  "xorg-xi2proto.txt",
+]
+
+[upstream.xorgproto-randrproto]
+name    = "The X Resize, Rotate and Reflect Extension protocol (Compaq; Hewlett-Packard; Intel; Red Hat)"
+licence = "HPND"
+notice  = "LICENSES/xorgproto-randrproto-COPYING.txt"
+status  = "kept"
+files   = [
+  "xorg-randrproto.txt",
+]
+
+[upstream.xorgproto-fixesproto]
+name    = "The XFIXES Extension protocol (Oracle; Red Hat; Keith Packard)"
+licence = "MIT AND HPND"
+notice  = "LICENSES/xorgproto-fixesproto-COPYING.txt"
+status  = "kept"
+files   = [
+  "xorg-fixesproto.txt",
+]
+
+[upstream.xorgproto-renderproto]
+name    = "The X Rendering Extension protocol (SuSE)"
+licence = "HPND"
+notice  = "LICENSES/xorgproto-renderproto-COPYING.txt"
+status  = "kept"
+files   = [
+  "xorg-renderproto.txt",
+]
+
+[upstream.libxau]
+name    = "libXau (The Open Group)"
+licence = "MIT-open-group"
+notice  = "in file"
+status  = "kept"
+files   = [
+  "libxau-aufilename.c",
+  "libxau-augetbest.c",
+  "libxau-auread.c",
+  "libxau-xauth.h",
+]
+
+[upstream.libxcb]
+name    = "libxcb (Bart Massey and Jamey Sharp)"
+licence = "X11"
+notice  = "in file"
+status  = "kept"
+files   = [
+  "libxcb-xcb-conn.c",
+  "libxcb-xcb-in.c",
+  "libxcb-xcb-out.c",
+  "libxcb-xcb-util.c",
 ]
 
 [upstream.xorg-keysymdef]

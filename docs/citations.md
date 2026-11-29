@@ -6256,6 +6256,78 @@ libX11 b8d5a70, src/Xrm.c -- the resource file reader: bindings, comments, #incl
 - **Read:** 2026-10-17
 - **Cited in:** `crates/baud-domain/src/themefile/xresources.rs`
 
+<a id="libxau-aufilename"></a>
+### libxau-aufilename
+
+libXau AuFileName.c -- XauFileName: $XAUTHORITY, else $HOME/.Xauthority. The Open Group, 2026, xorg/lib/libxau d89458417ac61f99a74c9fcc12b7aedb093aa963 (MIT).
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuFileName.c>
+- **sha256:** `5a2fc215333a9de7f49ccf3dad1973c346d619d306536e73bb919682d21426c2` (2362 bytes)
+- **Copy:** [docs/research/sources/libxau-aufilename.c](research/sources/libxau-aufilename.c)
+
+<a id="libxau-augetbest"></a>
+### libxau-augetbest
+
+libXau AuGetBest.c -- XauGetBestAuthByAddr: the first entry matching family, address and display number, FamilyWild matching any, in the caller's order of names. The Open Group, 2026, xorg/lib/libxau d89458417ac61f99a74c9fcc12b7aedb093aa963 (MIT).
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuGetBest.c>
+- **sha256:** `beac65362c4ebe21088c5d39c007ad029ed1df6f89e9cb01b6f428f29529b4ad` (3582 bytes)
+- **Copy:** [docs/research/sources/libxau-augetbest.c](research/sources/libxau-augetbest.c)
+
+<a id="libxau-auread"></a>
+### libxau-auread
+
+libXau AuRead.c -- XauReadAuth: one Xauthority entry, family then four big-endian u16-length-prefixed fields. The Open Group, 2026, xorg/lib/libxau d89458417ac61f99a74c9fcc12b7aedb093aa963 (MIT).
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuRead.c>
+- **sha256:** `1580e2151618a57bd488fc678fc078f5c6aaca35f82c2d78e5f99a8f35c14d51` (3184 bytes)
+- **Copy:** [docs/research/sources/libxau-auread.c](research/sources/libxau-auread.c)
+
+<a id="libxau-xauth-h"></a>
+### libxau-xauth-h
+
+libXau include/X11/Xauth.h -- the Xauth record and the FamilyLocal, FamilyWild and FamilyInternet values. The Open Group, 2026, xorg/lib/libxau d89458417ac61f99a74c9fcc12b7aedb093aa963 (MIT).
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/include/X11/Xauth.h>
+- **sha256:** `d0bc0612c0d2eb38bf7519190ebb60ea0d538c86589a6fbc06e0d761ec22f9c4` (4973 bytes)
+- **Copy:** [docs/research/sources/libxau-xauth.h](research/sources/libxau-xauth.h)
+
+<a id="libxcb-xcb-conn"></a>
+### libxcb-xcb-conn
+
+libxcb src/xcb\_conn.c -- the setup request with its authorization name and data, and write\_vec: sendmsg with SCM\_RIGHTS for the queued descriptors. Bart Massey, Jamey Sharp and the libxcb contributors, 2026, xorg/lib/libxcb aa7f3256060451ad65a38feeccf792f44181a4e0 (MIT).
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_conn.c>
+- **sha256:** `7217a4dd53bddcd210b51f86e510ea5fc2ff5eb039e5ad1ea3aa74c556de9995` (15651 bytes)
+- **Copy:** [docs/research/sources/libxcb-xcb-conn.c](research/sources/libxcb-xcb-conn.c)
+
+<a id="libxcb-xcb-in"></a>
+### libxcb-xcb-in
+
+libxcb src/xcb\_in.c -- reading replies, events and errors, and file descriptors received by recvmsg SCM\_RIGHTS. Bart Massey, Jamey Sharp and the libxcb contributors, 2026, xorg/lib/libxcb aa7f3256060451ad65a38feeccf792f44181a4e0 (MIT).
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_in.c>
+- **sha256:** `40a23835ae039a130656b3151a09e8e9e14ea01f5b3e5df8336f44ce5ca06a59` (31773 bytes)
+- **Copy:** [docs/research/sources/libxcb-xcb-in.c](research/sources/libxcb-xcb-in.c)
+
+<a id="libxcb-xcb-out"></a>
+### libxcb-xcb-out
+
+libxcb src/xcb\_out.c -- writing requests, the BIG-REQUESTS length, and send\_fds: file descriptors queued beside a request. Bart Massey, Jamey Sharp and the libxcb contributors, 2026, xorg/lib/libxcb aa7f3256060451ad65a38feeccf792f44181a4e0 (MIT).
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_out.c>
+- **sha256:** `800f06e5fd53c05cf4ff47c7fc13f5b737459c0e8402b7f3e6e33d7f755ef54f` (16101 bytes)
+- **Copy:** [docs/research/sources/libxcb-xcb-out.c](research/sources/libxcb-xcb-out.c)
+
+<a id="libxcb-xcb-util"></a>
+### libxcb-xcb-util
+
+libxcb src/xcb\_util.c -- xcb\_parse\_display and the unix, abstract and TCP connects, with /tmp/.X11-unix/X&lt;n&gt;. Bart Massey, Jamey Sharp and the libxcb contributors, 2026, xorg/lib/libxcb aa7f3256060451ad65a38feeccf792f44181a4e0 (MIT).
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_util.c>
+- **sha256:** `9b6500bfd5323fb1ab1561df1cf1b87f3b2dff034d8eda962f25ac6fed9370ad` (14283 bytes)
+- **Copy:** [docs/research/sources/libxcb-xcb-util.c](research/sources/libxcb-xcb-util.c)
+
 <a id="libxft-xftcolor-6b333a3"></a>
 ### libxft-xftcolor-6b333a3
 
@@ -11948,6 +12020,15 @@ x11rb rust\_connection/mod.rs -- a pure-Rust X11 connection. x11rb contributors,
 - **sha256:** `b17b9452b2e5f7498268fba5c60ffd9c9d5cb91046a9365f5c5762a03cb1aaf8` (33466 bytes)
 - **Copy:** [docs/research/sources/x11rb-rust_connection-mod.rs](research/sources/x11rb-rust_connection-mod.rs)
 
+<a id="xcb-proto-bigreq"></a>
+### xcb-proto-bigreq
+
+xcb-proto bigreq.xml -- BIG-REQUESTS: Enable and the extended length form. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/bigreq.xml>
+- **sha256:** `fc0e9ddf81d1a58e1e650c8b9ac614df24af859891b5946dc1e2db83678433c2` (2254 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-bigreq.xml](research/sources/xcb-proto-bigreq.xml)
+
 <a id="xcb-proto-dri3"></a>
 ### xcb-proto-dri3
 
@@ -11956,6 +12037,15 @@ xcb-proto dri3.xml. X.Org Foundation, 2026, xorgproto / xcb-proto, freedesktop.o
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/master/src/dri3.xml>
 - **sha256:** `4e4a43ad3e1fef7f1c199877656002d171f4242bc588ff5b6460aa3810bd25d4` (6170 bytes)
 - **Copy:** [docs/research/sources/xcb-proto-dri3.xml](research/sources/xcb-proto-dri3.xml)
+
+<a id="xcb-proto-ge"></a>
+### xcb-proto-ge
+
+xcb-proto ge.xml -- Generic Event Extension: QueryVersion. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/ge.xml>
+- **sha256:** `ae0fe359d4213d3734143fec51b6956a1b0921b598f92d00be786c35e732a0a4` (1863 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-ge.xml](research/sources/xcb-proto-ge.xml)
 
 <a id="xcb-proto-present"></a>
 ### xcb-proto-present
@@ -11966,6 +12056,33 @@ xcb-proto present.xml. X.Org Foundation, 2026, xorgproto / xcb-proto, freedeskto
 - **sha256:** `668018a2f325c4c0fe6f98374f61a5890a67ca2653d725d4b79f9a78ed0b9fad` (8483 bytes)
 - **Copy:** [docs/research/sources/xcb-proto-present.xml](research/sources/xcb-proto-present.xml)
 
+<a id="xcb-proto-randr"></a>
+### xcb-proto-randr
+
+xcb-proto randr.xml -- RandR 1.6: outputs, CRTCs, modes and their refresh rates. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/randr.xml>
+- **sha256:** `7a65e0ed97853759d0744e29567f340c2b36a54344193c36bc370a7160749d87` (30360 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-randr.xml](research/sources/xcb-proto-randr.xml)
+
+<a id="xcb-proto-render"></a>
+### xcb-proto-render
+
+xcb-proto render.xml -- RENDER 0.11: picture formats, pictures and CreateCursor. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/render.xml>
+- **sha256:** `4e7a74c5e4dd3cee6eda4385ffa2a5faee740962aef96ded60d0fc8172e6cfe2` (23706 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-render.xml](research/sources/xcb-proto-render.xml)
+
+<a id="xcb-proto-shape"></a>
+### xcb-proto-shape
+
+xcb-proto shape.xml -- SHAPE: window bounding and input shapes. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/shape.xml>
+- **sha256:** `bb079d0051aed81c785b42d12377709b945ad79e33df8c6b537ed99a0e7a6191` (6039 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-shape.xml](research/sources/xcb-proto-shape.xml)
+
 <a id="xcb-proto-shm"></a>
 ### xcb-proto-shm
 
@@ -11975,6 +12092,42 @@ xcb-proto shm.xml -- MIT-SHM including AttachFd. X.Org Foundation, 2026, xorgpro
 - **sha256:** `bded31a571e5f98212cce0c4f3c5229854d5b85d3f17906b4efcd66f540f1de1` (14661 bytes)
 - **Copy:** [docs/research/sources/xcb-proto-shm.xml](research/sources/xcb-proto-shm.xml)
 
+<a id="xcb-proto-sync"></a>
+### xcb-proto-sync
+
+xcb-proto sync.xml -- SYNC 3.1: counters, alarms and fences. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/sync.xml>
+- **sha256:** `2232e17c4989cedb07b73990b06005894d206139b57679b87f7f7131c9164a68` (8568 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-sync.xml](research/sources/xcb-proto-sync.xml)
+
+<a id="xcb-proto-xc-misc"></a>
+### xcb-proto-xc-misc
+
+xcb-proto xc\_misc.xml -- XC-MISC: GetXIDRange and GetXIDList. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xc_misc.xml>
+- **sha256:** `44d3b2350637746985b0165e13fd1a010dc98df4e9fa64264d2d6dea697ce628` (1162 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-xc-misc.xml](research/sources/xcb-proto-xc-misc.xml)
+
+<a id="xcb-proto-xfixes"></a>
+### xcb-proto-xfixes
+
+xcb-proto xfixes.xml -- XFIXES 6: regions, cursor hiding and selection notify. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xfixes.xml>
+- **sha256:** `a0919ba8ae74bddaaadbd474b8b64ca2f1ccbb08d27ff9287e293e66b84751ee` (13526 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-xfixes.xml](research/sources/xcb-proto-xfixes.xml)
+
+<a id="xcb-proto-xinput"></a>
+### xcb-proto-xinput
+
+xcb-proto xinput.xml -- the X Input Extension, XI2 requests and events with smooth-scroll valuators. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xinput.xml>
+- **sha256:** `dc5ac64eb19b5afa9b3ea4503a4694cd0b062c3610c1865d00f0cf11af76b59b` (107620 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-xinput.xml](research/sources/xcb-proto-xinput.xml)
+
 <a id="xcb-proto-xkb"></a>
 ### xcb-proto-xkb
 
@@ -11983,6 +12136,33 @@ xcb-proto xkb.xml. X.Org Foundation, 2026, xorgproto / xcb-proto, freedesktop.or
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/master/src/xkb.xml>
 - **sha256:** `f2665d4e9760444254962dbe9fbcf6832cb8403fdc78fa52bf6be521fa911f78` (91918 bytes)
 - **Copy:** [docs/research/sources/xcb-proto-xkb.xml](research/sources/xcb-proto-xkb.xml)
+
+<a id="xcb-proto-xml-xcb"></a>
+### xcb-proto-xml-xcb
+
+xcb-proto doc/xml-xcb.txt -- the XML-XCB description language: fields, padding, lists, switches, file descriptors. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/doc/xml-xcb.txt>
+- **sha256:** `9466a87d68c8fee82120d315f50def4c5cd071158e20f7ef605614766fd5e1b2` (17178 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-xml-xcb.txt](research/sources/xcb-proto-xml-xcb.txt)
+
+<a id="xcb-proto-xproto"></a>
+### xcb-proto-xproto
+
+xcb-proto xproto.xml -- the core X11 protocol: every core request, reply, event, error and the connection setup, in XML. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xproto.xml>
+- **sha256:** `3328b2dc05f79e8546a47a5b44cbe05edf7f9ad698b565c3d1267372c6342336` (207066 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-xproto.xml](research/sources/xcb-proto-xproto.xml)
+
+<a id="xcb-proto-xsd"></a>
+### xcb-proto-xsd
+
+xcb-proto xcb.xsd -- the XML schema every xcb-proto protocol file is written in. X.Org Foundation, 2026, xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xcb.xsd>
+- **sha256:** `4b5b8134edbf97175e61f49f5cd13cf73e6ed358a60ec2883f0b868c9edced61` (16332 bytes)
+- **Copy:** [docs/research/sources/xcb-proto-xcb.xsd](research/sources/xcb-proto-xcb.xsd)
 
 <a id="xcode-27-metal-toolchain-component"></a>
 ### xcode-27-metal-toolchain-component
@@ -12374,6 +12554,15 @@ XNU xnu-12377.121.6, bsd/vfs/vfs\_vnops.c -- vn\_open\_auth's bounded retry on E
 - **Read:** 2026-10-24
 - **Cited in:** `crates/baud-app/src/sys.rs`
 
+<a id="xorg-bigreqsproto"></a>
+### xorg-bigreqsproto
+
+BIG-REQUESTS Extension, version 2.0 -- the extended request length. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/bigreqsproto/bigreq.xml>
+- **sha256:** `ebfab1f82da0348c76a79a2c083122445e7ebfb2d0d17ca9a88114d74f310a74` (12598 bytes)
+- **Copy:** [docs/research/sources/xorg-bigreqsproto.xml](research/sources/xorg-bigreqsproto.xml)
+
 <a id="xorg-dri3proto"></a>
 ### xorg-dri3proto
 
@@ -12382,6 +12571,42 @@ The DRI3 Extension protocol. X.Org Foundation, 2026, xorgproto / xcb-proto, free
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/master/dri3proto.txt>
 - **sha256:** `be877b06ceb8a9255260920718767da07037e3a2705e08d6f29d1e2245190893` (21113 bytes)
 - **Copy:** [docs/research/sources/xorg-dri3proto.txt](research/sources/xorg-dri3proto.txt)
+
+<a id="xorg-fixesproto"></a>
+### xorg-fixesproto
+
+The XFIXES Extension protocol, version 6. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/fixesproto.txt>
+- **sha256:** `3920d061a22f96b4a5733e4167a13104982964fe0ce3eee5cda0024a1254f1c4` (22295 bytes)
+- **Copy:** [docs/research/sources/xorg-fixesproto.txt](research/sources/xorg-fixesproto.txt)
+
+<a id="xorg-kbproto-appd"></a>
+### xorg-kbproto-appd
+
+The X Keyboard Extension: Protocol Specification, appendix D, Protocol Encoding -- the requests', replies' and events' byte layouts. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/kbproto/appD.xml>
+- **sha256:** `0999abc742208e12c35964a350a19e7688a39e922e0086f151910a02162611cf` (67191 bytes)
+- **Copy:** [docs/research/sources/xorg-kbproto-appd.xml](research/sources/xorg-kbproto-appd.xml)
+
+<a id="xorg-kbproto-ch16"></a>
+### xorg-kbproto-ch16
+
+The X Keyboard Extension: Protocol Specification, chapter 16, XKB Protocol Requests -- XkbGetMap, XkbGetNames, XkbGetControls, XkbGetCompatMap, XkbSelectEvents, XkbPerClientFlags. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/kbproto/ch16.xml>
+- **sha256:** `12ab5b2fcf92293f8c5ecb9346aa41f1819de824d392638a7245fa7e74e27c27` (227290 bytes)
+- **Copy:** [docs/research/sources/xorg-kbproto-ch16.xml](research/sources/xorg-kbproto-ch16.xml)
+
+<a id="xorg-kbproto-xkbproto"></a>
+### xorg-kbproto-xkbproto
+
+The X Keyboard Extension: Protocol Specification, version 1.0 -- the book root, with its copyright and permission notice for its chapters. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/kbproto/xkbproto.xml>
+- **sha256:** `f957e05d18dce699e6cb7a25b7cb634f588912a22f7491d9450e7dec2cb26d59` (4043 bytes)
+- **Copy:** [docs/research/sources/xorg-kbproto-xkbproto.xml](research/sources/xorg-kbproto-xkbproto.xml)
 
 <a id="xorg-keysymdef"></a>
 ### xorg-keysymdef
@@ -12403,6 +12628,24 @@ The Present Extension protocol. X.Org Foundation, 2026, xorgproto / xcb-proto, f
 - **sha256:** `fe0f731420b5458efc4339dbea782046f1ace6ea4bece8a6e4dde363c0bddf65` (27931 bytes)
 - **Copy:** [docs/research/sources/xorg-presentproto.txt](research/sources/xorg-presentproto.txt)
 
+<a id="xorg-randrproto"></a>
+### xorg-randrproto
+
+The X Resize, Rotate and Reflect Extension protocol, version 1.6. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/randrproto.txt>
+- **sha256:** `2993afc5eaffe93e4e4ad264f3bfe1d11de162b0a06fe2e8e73809cf1f6c3bd9` (111322 bytes)
+- **Copy:** [docs/research/sources/xorg-randrproto.txt](research/sources/xorg-randrproto.txt)
+
+<a id="xorg-renderproto"></a>
+### xorg-renderproto
+
+The X Rendering Extension protocol, version 0.11. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/renderproto.txt>
+- **sha256:** `b18c931e75803e91d78c6731a324632b2d79560f33caee8020dbcbbc31ae3959` (37773 bytes)
+- **Copy:** [docs/research/sources/xorg-renderproto.txt](research/sources/xorg-renderproto.txt)
+
 <a id="xorg-rgb-0d2caec"></a>
 ### xorg-rgb-0d2caec
 
@@ -12423,6 +12666,78 @@ X.Org app/rgb 749182c, rgb.txt -- the X11 colour names and values. The Open Grou
 - **sha256:** `8c10879038a8ed4fbc1e0de93d2e4ea679efb7662975595cffcfad7c696aae24` (17315 bytes)
 - **Copy:** [docs/research/sources/xorg-rgb-749182c.txt](research/sources/xorg-rgb-749182c.txt)
 - **Cited in:** `crates/baud-domain/build/colour_names.rs`, `crates/baud-domain/src/themefile.rs`, `crates/baud-tablegen/tests/perfect_hash.rs`
+
+<a id="xorg-xcmiscproto"></a>
+### xorg-xcmiscproto
+
+XC-MISC Extension, version 1.1 -- resource ID ranges. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xcmiscproto/xc-misc.xml>
+- **sha256:** `39a1519655a35272dccda67d298fc4875248e7f450ff68e3bed24eff082ba5a2` (8388 bytes)
+- **Copy:** [docs/research/sources/xorg-xcmiscproto.xml](research/sources/xorg-xcmiscproto.xml)
+
+<a id="xorg-xext-geproto"></a>
+### xorg-xext-geproto
+
+X Generic Event Extension, version 1.0 -- GE QueryVersion and the GenericEvent format with its extension opcode and length. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xextproto/geproto.xml>
+- **sha256:** `586b5187f1ac05f33909ce86da6416cf4a8950e6a072fb4363eab3428f7e2802` (5135 bytes)
+- **Copy:** [docs/research/sources/xorg-xext-geproto.xml](research/sources/xorg-xext-geproto.xml)
+
+<a id="xorg-xext-shape"></a>
+### xorg-xext-shape
+
+X Nonrectangular Window Shape Extension Protocol, version 1.1. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xextproto/shape.xml>
+- **sha256:** `173613c79ad47a4f5c495311448aab834e7a531a8d844d7c188740aca75cdbff` (37921 bytes)
+- **Copy:** [docs/research/sources/xorg-xext-shape.xml](research/sources/xorg-xext-shape.xml)
+
+<a id="xorg-xext-sync"></a>
+### xorg-xext-sync
+
+X Synchronization Extension Protocol, version 3.1 -- counters, alarms, fences. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xextproto/sync.xml>
+- **sha256:** `6eb12fb8c0ffd21baaf087eea166c953fd7dec67fed9e967c88043596bf06370` (48168 bytes)
+- **Copy:** [docs/research/sources/xorg-xext-sync.xml](research/sources/xorg-xext-sync.xml)
+
+<a id="xorg-xi2proto"></a>
+### xorg-xi2proto
+
+The X Input Extension 2.x protocol -- devices, XI2 events, raw events, smooth scrolling (2.1), touch (2.2). X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/XI2proto.txt>
+- **sha256:** `8b5b82041cddfcf31c5e15823ef5a8c4f80c71e41b5dd35e7d47476a5ae92f4b` (130157 bytes)
+- **Copy:** [docs/research/sources/xorg-xi2proto.txt](research/sources/xorg-xi2proto.txt)
+
+<a id="xorg-xproto-encoding"></a>
+### xorg-xproto-encoding
+
+X Window System Protocol, X Version 11 -- Appendix B, Protocol Encoding: byte order, the setup block, every request, reply, event and error. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/encoding.xml>
+- **sha256:** `889733d7e288dbf634c4ee41b99b94b5de20628650e0ee5cb9eb4d8f6c58a644` (133533 bytes)
+- **Copy:** [docs/research/sources/xorg-xproto-encoding.xml](research/sources/xorg-xproto-encoding.xml)
+
+<a id="xorg-xproto-sect1-9"></a>
+### xorg-xproto-sect1-9
+
+X Window System Protocol, X Version 11 -- sections 1 to 9: connection setup, requests, events, errors, flow control. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/sect1-9.xml>
+- **sha256:** `a07e22a3f1cbade74eea59e49d038d7a72ef2f042aa1d00db9f1a5dc956af375` (467107 bytes)
+- **Copy:** [docs/research/sources/xorg-xproto-sect1-9.xml](research/sources/xorg-xproto-sect1-9.xml)
+
+<a id="xorg-xproto-x11protocol"></a>
+### xorg-xproto-x11protocol
+
+X Window System Protocol, X Version 11 -- the book root, with The Open Group's copyright and permission notice for its chapters. X.Org Foundation, 2026, xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab.
+
+- **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/x11protocol.xml>
+- **sha256:** `cf4a8eab4a752f1e8ffdab6ff5db3485e030c8300660c2892b0d3905dd364ed8` (2588 bytes)
+- **Copy:** [docs/research/sources/xorg-xproto-x11protocol.xml](research/sources/xorg-xproto-x11protocol.xml)
 
 <a id="xparsecolor-obs-rgb-out"></a>
 ### xparsecolor-obs-rgb-out

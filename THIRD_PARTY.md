@@ -1981,9 +1981,9 @@ THIS SOFTWARE.
 | status | research sources | other entries | meaning |
 |---|---|---|---|
 | nc | 1 | 0 | kept verbatim under CC BY-NC-SA 3.0, which allows a verbatim copy that carries its attribution and the licence's URI; its NonCommercial term binds every copy of this file, whatever the repository's licence |
-| kept | 356 | 70 | redistributable, and its notice is satisfied |
+| kept | 391 | 70 | redistributable, and its notice is satisfied |
 | own | 10 | 11 | the work of baud's author |
-| total | 367 | 81 | |
+| total | 402 | 81 | |
 
 ## Licence texts in LICENSES/
 
@@ -2048,8 +2048,13 @@ they were built from.
 | [wezterm-MIT.txt](LICENSES/wezterm-MIT.txt) | MIT | fetched: https://raw.githubusercontent.com/wezterm/wezterm/b09b56c29c1e367e598b60ca266e2cc9038751e0/LICENSE.md | 37db33bbbd734896 |
 | [windows-terminal-MIT.txt](LICENSES/windows-terminal-MIT.txt) | MIT | fetched: https://raw.githubusercontent.com/microsoft/terminal/bb0541e7a972a1f9e39318c1f6b4e70347a86696/LICENSE | 5d177f23ecfeb0ea |
 | [x11rb-MIT.txt](LICENSES/x11rb-MIT.txt) | MIT | fetched: https://raw.githubusercontent.com/psychon/x11rb/86c4252fe023fddd523f0ac3c7c07c40ba266ce0/LICENSE-MIT | a72561f47c1f6655 |
+| [xcb-proto-COPYING.txt](LICENSES/xcb-proto-COPYING.txt) | X11 | fetched: https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/COPYING | c5ffbfeaa501071c |
 | [xorg-rgb-COPYING.txt](LICENSES/xorg-rgb-COPYING.txt) | MIT-open-group | fetched: https://gitlab.freedesktop.org/xorg/app/rgb/-/raw/749182c37cb455939ba327e9420dd652c0ff58a1/COPYING | ee3e37e1a487cce9 |
 | [xorgproto-COPYING.txt](LICENSES/xorgproto-COPYING.txt) | HPND | fetched: https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/COPYING-dri3proto | 64a579d1a0b33473 |
+| [xorgproto-fixesproto-COPYING.txt](LICENSES/xorgproto-fixesproto-COPYING.txt) | MIT AND HPND | fetched: https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/COPYING-fixesproto | fb361c7c4322e491 |
+| [xorgproto-inputproto-COPYING.txt](LICENSES/xorgproto-inputproto-COPYING.txt) | MIT-open-group AND HPND AND MIT | fetched: https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/COPYING-inputproto | 5e083a2ace0215a6 |
+| [xorgproto-randrproto-COPYING.txt](LICENSES/xorgproto-randrproto-COPYING.txt) | HPND | fetched: https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/COPYING-randrproto | 41c13dcd09147ed2 |
+| [xorgproto-renderproto-COPYING.txt](LICENSES/xorgproto-renderproto-COPYING.txt) | HPND | fetched: https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/COPYING-renderproto | e0ca4f1d27a95ef7 |
 | [xterm-COPYING.txt](LICENSES/xterm-COPYING.txt) | X11 | fetched: https://raw.githubusercontent.com/ThomasDickey/xterm-snapshots/bccd466414dc4ecb264a3824a6f1e41bebe65214/COPYING | f272fa007de2cffd |
 | [yazi-MIT.txt](LICENSES/yazi-MIT.txt) | MIT | fetched: https://raw.githubusercontent.com/sxyazi/yazi/aa526434f00bb44e2e902d9a4ac5f810da1018b9/LICENSE | e66519d3d006dc76 |
 | [zeno-MIT.txt](LICENSES/zeno-MIT.txt) | MIT | fetched: https://raw.githubusercontent.com/dfrg/zeno/698399439f8035736d01de00cbcdc413b3976a18/LICENSE-MIT | 122dadfc2eb4de0f |
@@ -3201,6 +3206,34 @@ notice is, and the URL each file was copied from.
 | [libx11-1.8.13-compose-el_GR.UTF-8.txt](docs/research/sources/libx11-1.8.13-compose-el_GR.UTF-8.txt) | https://gitlab.freedesktop.org/xorg/lib/libx11/-/raw/libX11-1.8.13/nls/el_GR.UTF-8/Compose.pre |
 | [libx11-1.8.13-compose-en_US.UTF-8.txt](docs/research/sources/libx11-1.8.13-compose-en_US.UTF-8.txt) | https://gitlab.freedesktop.org/xorg/lib/libx11/-/raw/libX11-1.8.13/nls/en_US.UTF-8/Compose.pre |
 
+### libXau (The Open Group)
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** MIT-open-group
+- **Notice:** in the file
+- **Files:** 4
+
+| file | copied from |
+|---|---|
+| [libxau-aufilename.c](docs/research/sources/libxau-aufilename.c) | https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuFileName.c |
+| [libxau-augetbest.c](docs/research/sources/libxau-augetbest.c) | https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuGetBest.c |
+| [libxau-auread.c](docs/research/sources/libxau-auread.c) | https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuRead.c |
+| [libxau-xauth.h](docs/research/sources/libxau-xauth.h) | https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/include/X11/Xauth.h |
+
+### libxcb (Bart Massey and Jamey Sharp)
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** X11
+- **Notice:** in the file
+- **Files:** 4
+
+| file | copied from |
+|---|---|
+| [libxcb-xcb-conn.c](docs/research/sources/libxcb-xcb-conn.c) | https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_conn.c |
+| [libxcb-xcb-in.c](docs/research/sources/libxcb-xcb-in.c) | https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_in.c |
+| [libxcb-xcb-out.c](docs/research/sources/libxcb-xcb-out.c) | https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_out.c |
+| [libxcb-xcb-util.c](docs/research/sources/libxcb-xcb-util.c) | https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_util.c |
+
 ### libxkbcommon
 
 - **Status:** kept -- redistributable, and its notice is satisfied
@@ -3490,6 +3523,63 @@ notice is, and the URL each file was copied from.
 | [rust-std-pal-unix-time.rs](docs/research/sources/rust-std-pal-unix-time.rs) | https://raw.githubusercontent.com/rust-lang/rust/bcded331651b60a0383b3ff51db4f24c4495ac53/library/std/src/sys/pal/unix/time.rs |
 | [rust-std-panicking.rs](docs/research/sources/rust-std-panicking.rs) | https://raw.githubusercontent.com/rust-lang/rust/bcded331651b60a0383b3ff51db4f24c4495ac53/library/std/src/panicking.rs |
 | [rust-std-sys-time-unix.rs](docs/research/sources/rust-std-sys-time-unix.rs) | https://raw.githubusercontent.com/rust-lang/rust/bcded331651b60a0383b3ff51db4f24c4495ac53/library/std/src/sys/time/unix.rs |
+
+### The X Input Extension 2.x protocol (The Open Group; Hewlett-Packard; Red Hat)
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** MIT-open-group AND HPND AND MIT
+- **Notice:** [LICENSES/xorgproto-inputproto-COPYING.txt](LICENSES/xorgproto-inputproto-COPYING.txt)
+- **Files:** 1
+
+| file | copied from |
+|---|---|
+| [xorg-xi2proto.txt](docs/research/sources/xorg-xi2proto.txt) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/XI2proto.txt |
+
+### The X Keyboard Extension: Protocol Specification (X Consortium; Silicon Graphics; Hewlett-Packard; Digital)
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** X11
+- **Notice:** [docs/research/sources/xorg-kbproto-xkbproto.xml](docs/research/sources/xorg-kbproto-xkbproto.xml)
+- **Files:** 3
+
+| file | copied from |
+|---|---|
+| [xorg-kbproto-appd.xml](docs/research/sources/xorg-kbproto-appd.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/kbproto/appD.xml |
+| [xorg-kbproto-ch16.xml](docs/research/sources/xorg-kbproto-ch16.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/kbproto/ch16.xml |
+| [xorg-kbproto-xkbproto.xml](docs/research/sources/xorg-kbproto-xkbproto.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/kbproto/xkbproto.xml |
+
+### The X Rendering Extension protocol (SuSE)
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** HPND
+- **Notice:** [LICENSES/xorgproto-renderproto-COPYING.txt](LICENSES/xorgproto-renderproto-COPYING.txt)
+- **Files:** 1
+
+| file | copied from |
+|---|---|
+| [xorg-renderproto.txt](docs/research/sources/xorg-renderproto.txt) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/renderproto.txt |
+
+### The X Resize, Rotate and Reflect Extension protocol (Compaq; Hewlett-Packard; Intel; Red Hat)
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** HPND
+- **Notice:** [LICENSES/xorgproto-randrproto-COPYING.txt](LICENSES/xorgproto-randrproto-COPYING.txt)
+- **Files:** 1
+
+| file | copied from |
+|---|---|
+| [xorg-randrproto.txt](docs/research/sources/xorg-randrproto.txt) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/randrproto.txt |
+
+### The XFIXES Extension protocol (Oracle; Red Hat; Keith Packard)
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** MIT AND HPND
+- **Notice:** [LICENSES/xorgproto-fixesproto-COPYING.txt](LICENSES/xorgproto-fixesproto-COPYING.txt)
+- **Files:** 1
+
+| file | copied from |
+|---|---|
+| [xorg-fixesproto.txt](docs/research/sources/xorg-fixesproto.txt) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/fixesproto.txt |
 
 ### Tinted Theming, base24
 
@@ -3821,6 +3911,19 @@ notice is, and the URL each file was copied from.
 | [wlr-screencopy-unstable-v1.xml](docs/research/sources/wlr-screencopy-unstable-v1.xml) | https://gitlab.freedesktop.org/wlroots/wlr-protocols/-/raw/4264185db3b7e961e7f157e1cc4fd0ab75137568/unstable/wlr-screencopy-unstable-v1.xml |
 | [wlr-virtual-pointer-unstable-v1.xml](docs/research/sources/wlr-virtual-pointer-unstable-v1.xml) | https://gitlab.freedesktop.org/wlroots/wlr-protocols/-/raw/1106a4a1c57562ddd438c547da4c0d6dc150d624/unstable/wlr-virtual-pointer-unstable-v1.xml |
 
+### X Window System Protocol, X Version 11 (The Open Group)
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** MIT-open-group
+- **Notice:** [docs/research/sources/xorg-xproto-x11protocol.xml](docs/research/sources/xorg-xproto-x11protocol.xml)
+- **Files:** 3
+
+| file | copied from |
+|---|---|
+| [xorg-xproto-encoding.xml](docs/research/sources/xorg-xproto-encoding.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/encoding.xml |
+| [xorg-xproto-sect1-9.xml](docs/research/sources/xorg-xproto-sect1-9.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/sect1-9.xml |
+| [xorg-xproto-x11protocol.xml](docs/research/sources/xorg-xproto-x11protocol.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/x11protocol.xml |
+
 ### X.Org keysymdef.h (The Open Group)
 
 - **Status:** kept -- redistributable, and its notice is satisfied
@@ -3860,14 +3963,51 @@ notice is, and the URL each file was copied from.
 - **Status:** kept -- redistributable, and its notice is satisfied
 - **Licence:** X11 AND HPND
 - **Notice:** in the file
+- **Files:** 12
+
+| file | copied from |
+|---|---|
+| [xcb-proto-bigreq.xml](docs/research/sources/xcb-proto-bigreq.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/bigreq.xml |
+| [xcb-proto-dri3.xml](docs/research/sources/xcb-proto-dri3.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/master/src/dri3.xml |
+| [xcb-proto-ge.xml](docs/research/sources/xcb-proto-ge.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/ge.xml |
+| [xcb-proto-present.xml](docs/research/sources/xcb-proto-present.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/master/src/present.xml |
+| [xcb-proto-randr.xml](docs/research/sources/xcb-proto-randr.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/randr.xml |
+| [xcb-proto-shape.xml](docs/research/sources/xcb-proto-shape.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/shape.xml |
+| [xcb-proto-shm.xml](docs/research/sources/xcb-proto-shm.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/master/src/shm.xml |
+| [xcb-proto-xcb.xsd](docs/research/sources/xcb-proto-xcb.xsd) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xcb.xsd |
+| [xcb-proto-xfixes.xml](docs/research/sources/xcb-proto-xfixes.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xfixes.xml |
+| [xcb-proto-xinput.xml](docs/research/sources/xcb-proto-xinput.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xinput.xml |
+| [xcb-proto-xkb.xml](docs/research/sources/xcb-proto-xkb.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/master/src/xkb.xml |
+| [xcb-proto-xproto.xml](docs/research/sources/xcb-proto-xproto.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xproto.xml |
+
+### xcb-proto files whose notice is the package's COPYING (Bart Massey, Jamey Sharp, Josh Triplett and the file's authors)
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** X11
+- **Notice:** [LICENSES/xcb-proto-COPYING.txt](LICENSES/xcb-proto-COPYING.txt)
 - **Files:** 4
 
 | file | copied from |
 |---|---|
-| [xcb-proto-dri3.xml](docs/research/sources/xcb-proto-dri3.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/master/src/dri3.xml |
-| [xcb-proto-present.xml](docs/research/sources/xcb-proto-present.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/master/src/present.xml |
-| [xcb-proto-shm.xml](docs/research/sources/xcb-proto-shm.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/master/src/shm.xml |
-| [xcb-proto-xkb.xml](docs/research/sources/xcb-proto-xkb.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/master/src/xkb.xml |
+| [xcb-proto-render.xml](docs/research/sources/xcb-proto-render.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/render.xml |
+| [xcb-proto-sync.xml](docs/research/sources/xcb-proto-sync.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/sync.xml |
+| [xcb-proto-xc-misc.xml](docs/research/sources/xcb-proto-xc-misc.xml) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xc_misc.xml |
+| [xcb-proto-xml-xcb.txt](docs/research/sources/xcb-proto-xml-xcb.txt) | https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/doc/xml-xcb.txt |
+
+### xorgproto extension specifications carrying their own notices (X Consortium; The Open Group; Keith Packard; Olivetti, Digital, MIT and NVIDIA; Peter Hutterer)
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** X11 AND HPND AND MIT
+- **Notice:** in the file
+- **Files:** 5
+
+| file | copied from |
+|---|---|
+| [xorg-bigreqsproto.xml](docs/research/sources/xorg-bigreqsproto.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/bigreqsproto/bigreq.xml |
+| [xorg-xcmiscproto.xml](docs/research/sources/xorg-xcmiscproto.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xcmiscproto/xc-misc.xml |
+| [xorg-xext-geproto.xml](docs/research/sources/xorg-xext-geproto.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xextproto/geproto.xml |
+| [xorg-xext-shape.xml](docs/research/sources/xorg-xext-shape.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xextproto/shape.xml |
+| [xorg-xext-sync.xml](docs/research/sources/xorg-xext-sync.xml) | https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xextproto/sync.xml |
 
 ### xorgproto protocol descriptions (Keith Packard)
 

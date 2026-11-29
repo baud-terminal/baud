@@ -41861,3 +41861,495 @@ group  = "F"
 # Fetched 2026-11-16. The theme fixtures' sixteen ANSI values are Tomorrow
 # Night's named colours (0-7) and Tomorrow Night Bright's (9-15), with #666666
 # both files' color8.
+
+# The X11 client: the core protocol and the extensions it speaks, in
+# xcb-proto XML and in the xorgproto texts, and libXau and libxcb as practice
+# for DISPLAY, the Xauthority file and descriptor passing, which no spec
+# defines. Pinned 2026-11-26, each url at its commit.
+# Committed under docs/research/sources/ -- a spec, protocol file, paper or small
+# permissively-licensed reference source, re-hashed on commit.
+
+[sources.xcb-proto-xproto]
+key    = "xcb-proto-xproto"
+title  = "xcb-proto xproto.xml -- the core X11 protocol: every core request, reply, event, error and the connection setup, in XML"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xproto.xml"
+file   = "xcb-proto-xproto.xml"
+sha256 = "3328b2dc05f79e8546a47a5b44cbe05edf7f9ad698b565c3d1267372c6342336"
+bytes  = 207066
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-bigreq]
+key    = "xcb-proto-bigreq"
+title  = "xcb-proto bigreq.xml -- BIG-REQUESTS: Enable and the extended length form"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/bigreq.xml"
+file   = "xcb-proto-bigreq.xml"
+sha256 = "fc0e9ddf81d1a58e1e650c8b9ac614df24af859891b5946dc1e2db83678433c2"
+bytes  = 2254
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-xc-misc]
+key    = "xcb-proto-xc-misc"
+title  = "xcb-proto xc_misc.xml -- XC-MISC: GetXIDRange and GetXIDList"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xc_misc.xml"
+file   = "xcb-proto-xc-misc.xml"
+sha256 = "44d3b2350637746985b0165e13fd1a010dc98df4e9fa64264d2d6dea697ce628"
+bytes  = 1162
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-ge]
+key    = "xcb-proto-ge"
+title  = "xcb-proto ge.xml -- Generic Event Extension: QueryVersion"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/ge.xml"
+file   = "xcb-proto-ge.xml"
+sha256 = "ae0fe359d4213d3734143fec51b6956a1b0921b598f92d00be786c35e732a0a4"
+bytes  = 1863
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-sync]
+key    = "xcb-proto-sync"
+title  = "xcb-proto sync.xml -- SYNC 3.1: counters, alarms and fences"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/sync.xml"
+file   = "xcb-proto-sync.xml"
+sha256 = "2232e17c4989cedb07b73990b06005894d206139b57679b87f7f7131c9164a68"
+bytes  = 8568
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-xinput]
+key    = "xcb-proto-xinput"
+title  = "xcb-proto xinput.xml -- the X Input Extension, XI2 requests and events with smooth-scroll valuators"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xinput.xml"
+file   = "xcb-proto-xinput.xml"
+sha256 = "dc5ac64eb19b5afa9b3ea4503a4694cd0b062c3610c1865d00f0cf11af76b59b"
+bytes  = 107620
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-randr]
+key    = "xcb-proto-randr"
+title  = "xcb-proto randr.xml -- RandR 1.6: outputs, CRTCs, modes and their refresh rates"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/randr.xml"
+file   = "xcb-proto-randr.xml"
+sha256 = "7a65e0ed97853759d0744e29567f340c2b36a54344193c36bc370a7160749d87"
+bytes  = 30360
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-xfixes]
+key    = "xcb-proto-xfixes"
+title  = "xcb-proto xfixes.xml -- XFIXES 6: regions, cursor hiding and selection notify"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xfixes.xml"
+file   = "xcb-proto-xfixes.xml"
+sha256 = "a0919ba8ae74bddaaadbd474b8b64ca2f1ccbb08d27ff9287e293e66b84751ee"
+bytes  = 13526
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-render]
+key    = "xcb-proto-render"
+title  = "xcb-proto render.xml -- RENDER 0.11: picture formats, pictures and CreateCursor"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/render.xml"
+file   = "xcb-proto-render.xml"
+sha256 = "4e7a74c5e4dd3cee6eda4385ffa2a5faee740962aef96ded60d0fc8172e6cfe2"
+bytes  = 23706
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-shape]
+key    = "xcb-proto-shape"
+title  = "xcb-proto shape.xml -- SHAPE: window bounding and input shapes"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/shape.xml"
+file   = "xcb-proto-shape.xml"
+sha256 = "bb079d0051aed81c785b42d12377709b945ad79e33df8c6b537ed99a0e7a6191"
+bytes  = 6039
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-xsd]
+key    = "xcb-proto-xsd"
+title  = "xcb-proto xcb.xsd -- the XML schema every xcb-proto protocol file is written in"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/src/xcb.xsd"
+file   = "xcb-proto-xcb.xsd"
+sha256 = "4b5b8134edbf97175e61f49f5cd13cf73e6ed358a60ec2883f0b868c9edced61"
+bytes  = 16332
+status = "retrieved"
+group  = "J"
+
+[sources.xcb-proto-xml-xcb]
+key    = "xcb-proto-xml-xcb"
+title  = "xcb-proto doc/xml-xcb.txt -- the XML-XCB description language: fields, padding, lists, switches, file descriptors"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xcb-proto dea37a7033abfdef3376dc9ad5e8756e9fee959b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xcbproto/-/raw/dea37a7033abfdef3376dc9ad5e8756e9fee959b/doc/xml-xcb.txt"
+file   = "xcb-proto-xml-xcb.txt"
+sha256 = "9466a87d68c8fee82120d315f50def4c5cd071158e20f7ef605614766fd5e1b2"
+bytes  = 17178
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-xproto-x11protocol]
+key    = "xorg-xproto-x11protocol"
+title  = "X Window System Protocol, X Version 11 -- the book root, with The Open Group's copyright and permission notice for its chapters"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/x11protocol.xml"
+file   = "xorg-xproto-x11protocol.xml"
+sha256 = "cf4a8eab4a752f1e8ffdab6ff5db3485e030c8300660c2892b0d3905dd364ed8"
+bytes  = 2588
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-xproto-sect1-9]
+key    = "xorg-xproto-sect1-9"
+title  = "X Window System Protocol, X Version 11 -- sections 1 to 9: connection setup, requests, events, errors, flow control"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/sect1-9.xml"
+file   = "xorg-xproto-sect1-9.xml"
+sha256 = "a07e22a3f1cbade74eea59e49d038d7a72ef2f042aa1d00db9f1a5dc956af375"
+bytes  = 467107
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-xproto-encoding]
+key    = "xorg-xproto-encoding"
+title  = "X Window System Protocol, X Version 11 -- Appendix B, Protocol Encoding: byte order, the setup block, every request, reply, event and error"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/encoding.xml"
+file   = "xorg-xproto-encoding.xml"
+sha256 = "889733d7e288dbf634c4ee41b99b94b5de20628650e0ee5cb9eb4d8f6c58a644"
+bytes  = 133533
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-bigreqsproto]
+key    = "xorg-bigreqsproto"
+title  = "BIG-REQUESTS Extension, version 2.0 -- the extended request length"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/bigreqsproto/bigreq.xml"
+file   = "xorg-bigreqsproto.xml"
+sha256 = "ebfab1f82da0348c76a79a2c083122445e7ebfb2d0d17ca9a88114d74f310a74"
+bytes  = 12598
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-xcmiscproto]
+key    = "xorg-xcmiscproto"
+title  = "XC-MISC Extension, version 1.1 -- resource ID ranges"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xcmiscproto/xc-misc.xml"
+file   = "xorg-xcmiscproto.xml"
+sha256 = "39a1519655a35272dccda67d298fc4875248e7f450ff68e3bed24eff082ba5a2"
+bytes  = 8388
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-xext-shape]
+key    = "xorg-xext-shape"
+title  = "X Nonrectangular Window Shape Extension Protocol, version 1.1"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xextproto/shape.xml"
+file   = "xorg-xext-shape.xml"
+sha256 = "173613c79ad47a4f5c495311448aab834e7a531a8d844d7c188740aca75cdbff"
+bytes  = 37921
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-xext-sync]
+key    = "xorg-xext-sync"
+title  = "X Synchronization Extension Protocol, version 3.1 -- counters, alarms, fences"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xextproto/sync.xml"
+file   = "xorg-xext-sync.xml"
+sha256 = "6eb12fb8c0ffd21baaf087eea166c953fd7dec67fed9e967c88043596bf06370"
+bytes  = 48168
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-xi2proto]
+key    = "xorg-xi2proto"
+title  = "The X Input Extension 2.x protocol -- devices, XI2 events, raw events, smooth scrolling (2.1), touch (2.2)"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/XI2proto.txt"
+file   = "xorg-xi2proto.txt"
+sha256 = "8b5b82041cddfcf31c5e15823ef5a8c4f80c71e41b5dd35e7d47476a5ae92f4b"
+bytes  = 130157
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-randrproto]
+key    = "xorg-randrproto"
+title  = "The X Resize, Rotate and Reflect Extension protocol, version 1.6"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/randrproto.txt"
+file   = "xorg-randrproto.txt"
+sha256 = "2993afc5eaffe93e4e4ad264f3bfe1d11de162b0a06fe2e8e73809cf1f6c3bd9"
+bytes  = 111322
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-fixesproto]
+key    = "xorg-fixesproto"
+title  = "The XFIXES Extension protocol, version 6"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/fixesproto.txt"
+file   = "xorg-fixesproto.txt"
+sha256 = "3920d061a22f96b4a5733e4167a13104982964fe0ce3eee5cda0024a1254f1c4"
+bytes  = 22295
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-renderproto]
+key    = "xorg-renderproto"
+title  = "The X Rendering Extension protocol, version 0.11"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/renderproto.txt"
+file   = "xorg-renderproto.txt"
+sha256 = "b18c931e75803e91d78c6731a324632b2d79560f33caee8020dbcbbc31ae3959"
+bytes  = 37773
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-kbproto-xkbproto]
+key    = "xorg-kbproto-xkbproto"
+title  = "The X Keyboard Extension: Protocol Specification, version 1.0 -- the book root, with its copyright and permission notice for its chapters"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/kbproto/xkbproto.xml"
+file   = "xorg-kbproto-xkbproto.xml"
+sha256 = "f957e05d18dce699e6cb7a25b7cb634f588912a22f7491d9450e7dec2cb26d59"
+bytes  = 4043
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-kbproto-ch16]
+key    = "xorg-kbproto-ch16"
+title  = "The X Keyboard Extension: Protocol Specification, chapter 16, XKB Protocol Requests -- XkbGetMap, XkbGetNames, XkbGetControls, XkbGetCompatMap, XkbSelectEvents, XkbPerClientFlags"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/kbproto/ch16.xml"
+file   = "xorg-kbproto-ch16.xml"
+sha256 = "12ab5b2fcf92293f8c5ecb9346aa41f1819de824d392638a7245fa7e74e27c27"
+bytes  = 227290
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-kbproto-appd]
+key    = "xorg-kbproto-appd"
+title  = "The X Keyboard Extension: Protocol Specification, appendix D, Protocol Encoding -- the requests', replies' and events' byte layouts"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/kbproto/appD.xml"
+file   = "xorg-kbproto-appd.xml"
+sha256 = "0999abc742208e12c35964a350a19e7688a39e922e0086f151910a02162611cf"
+bytes  = 67191
+status = "retrieved"
+group  = "J"
+
+[sources.libxau-auread]
+key    = "libxau-auread"
+title  = "libXau AuRead.c -- XauReadAuth: one Xauthority entry, family then four big-endian u16-length-prefixed fields"
+author = "The Open Group"
+year   = 2026
+venue  = "xorg/lib/libxau d89458417ac61f99a74c9fcc12b7aedb093aa963 (MIT)"
+url    = "https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuRead.c"
+file   = "libxau-auread.c"
+sha256 = "1580e2151618a57bd488fc678fc078f5c6aaca35f82c2d78e5f99a8f35c14d51"
+bytes  = 3184
+status = "retrieved"
+group  = "J"
+
+[sources.libxau-aufilename]
+key    = "libxau-aufilename"
+title  = "libXau AuFileName.c -- XauFileName: $XAUTHORITY, else $HOME/.Xauthority"
+author = "The Open Group"
+year   = 2026
+venue  = "xorg/lib/libxau d89458417ac61f99a74c9fcc12b7aedb093aa963 (MIT)"
+url    = "https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuFileName.c"
+file   = "libxau-aufilename.c"
+sha256 = "5a2fc215333a9de7f49ccf3dad1973c346d619d306536e73bb919682d21426c2"
+bytes  = 2362
+status = "retrieved"
+group  = "J"
+
+[sources.libxau-xauth-h]
+key    = "libxau-xauth-h"
+title  = "libXau include/X11/Xauth.h -- the Xauth record and the FamilyLocal, FamilyWild and FamilyInternet values"
+author = "The Open Group"
+year   = 2026
+venue  = "xorg/lib/libxau d89458417ac61f99a74c9fcc12b7aedb093aa963 (MIT)"
+url    = "https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/include/X11/Xauth.h"
+file   = "libxau-xauth.h"
+sha256 = "d0bc0612c0d2eb38bf7519190ebb60ea0d538c86589a6fbc06e0d761ec22f9c4"
+bytes  = 4973
+status = "retrieved"
+group  = "J"
+
+[sources.libxcb-xcb-util]
+key    = "libxcb-xcb-util"
+title  = "libxcb src/xcb_util.c -- xcb_parse_display and the unix, abstract and TCP connects, with /tmp/.X11-unix/X<n>"
+author = "Bart Massey, Jamey Sharp and the libxcb contributors"
+year   = 2026
+venue  = "xorg/lib/libxcb aa7f3256060451ad65a38feeccf792f44181a4e0 (MIT)"
+url    = "https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_util.c"
+file   = "libxcb-xcb-util.c"
+sha256 = "9b6500bfd5323fb1ab1561df1cf1b87f3b2dff034d8eda962f25ac6fed9370ad"
+bytes  = 14283
+status = "retrieved"
+group  = "J"
+
+[sources.libxcb-xcb-in]
+key    = "libxcb-xcb-in"
+title  = "libxcb src/xcb_in.c -- reading replies, events and errors, and file descriptors received by recvmsg SCM_RIGHTS"
+author = "Bart Massey, Jamey Sharp and the libxcb contributors"
+year   = 2026
+venue  = "xorg/lib/libxcb aa7f3256060451ad65a38feeccf792f44181a4e0 (MIT)"
+url    = "https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_in.c"
+file   = "libxcb-xcb-in.c"
+sha256 = "40a23835ae039a130656b3151a09e8e9e14ea01f5b3e5df8336f44ce5ca06a59"
+bytes  = 31773
+status = "retrieved"
+group  = "J"
+
+[sources.libxcb-xcb-out]
+key    = "libxcb-xcb-out"
+title  = "libxcb src/xcb_out.c -- writing requests, the BIG-REQUESTS length, and send_fds: file descriptors queued beside a request"
+author = "Bart Massey, Jamey Sharp and the libxcb contributors"
+year   = 2026
+venue  = "xorg/lib/libxcb aa7f3256060451ad65a38feeccf792f44181a4e0 (MIT)"
+url    = "https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_out.c"
+file   = "libxcb-xcb-out.c"
+sha256 = "800f06e5fd53c05cf4ff47c7fc13f5b737459c0e8402b7f3e6e33d7f755ef54f"
+bytes  = 16101
+status = "retrieved"
+group  = "J"
+
+[sources.libxcb-xcb-conn]
+key    = "libxcb-xcb-conn"
+title  = "libxcb src/xcb_conn.c -- the setup request with its authorization name and data, and write_vec: sendmsg with SCM_RIGHTS for the queued descriptors"
+author = "Bart Massey, Jamey Sharp and the libxcb contributors"
+year   = 2026
+venue  = "xorg/lib/libxcb aa7f3256060451ad65a38feeccf792f44181a4e0 (MIT)"
+url    = "https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_conn.c"
+file   = "libxcb-xcb-conn.c"
+sha256 = "7217a4dd53bddcd210b51f86e510ea5fc2ff5eb039e5ad1ea3aa74c556de9995"
+bytes  = 15651
+status = "retrieved"
+group  = "J"
+
+[sources.xorg-xext-geproto]
+key    = "xorg-xext-geproto"
+title  = "X Generic Event Extension, version 1.0 -- GE QueryVersion and the GenericEvent format with its extension opcode and length"
+author = "X.Org Foundation"
+year   = 2026
+venue  = "xorgproto 6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xextproto/geproto.xml"
+file   = "xorg-xext-geproto.xml"
+sha256 = "586b5187f1ac05f33909ce86da6416cf4a8950e6a072fb4363eab3428f7e2802"
+bytes  = 5135
+status = "retrieved"
+group  = "J"
+
+[sources.libxau-augetbest]
+key    = "libxau-augetbest"
+title  = "libXau AuGetBest.c -- XauGetBestAuthByAddr: the first entry matching family, address and display number, FamilyWild matching any, in the caller's order of names"
+author = "The Open Group"
+year   = 2026
+venue  = "xorg/lib/libxau d89458417ac61f99a74c9fcc12b7aedb093aa963 (MIT)"
+url    = "https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuGetBest.c"
+file   = "libxau-augetbest.c"
+sha256 = "beac65362c4ebe21088c5d39c007ad029ed1df6f89e9cb01b6f428f29529b4ad"
+bytes  = 3582
+status = "retrieved"
+group  = "J"
+
+# XSETTINGS and the EWMH window manager protocols, read 2026-11-26 for the
+# X11 client. Each `external`: read and hash-verified against the url, not
+# committed. xsettings.xml states no licence.
+
+[sources.xsettings-spec]
+key    = "xsettings-spec"
+title  = "XSETTINGS -- the _XSETTINGS_S<screen> manager selection, the _XSETTINGS_SETTINGS property's byte layout and its setting types"
+author = "Owen Taylor (freedesktop.org)"
+year   = 2026
+venue  = "xdg-specs 1bea4ad22ec1a3b596b51cdb2b8302df9f60dcf8, freedesktop.org GitLab"
+url    = "https://gitlab.freedesktop.org/xdg/xdg-specs/-/raw/1bea4ad22ec1a3b596b51cdb2b8302df9f60dcf8/xsettings/xsettings.xml"
+file   = ""
+sha256 = "bc9f60e4175b558e39a741ffdebaf187d13d1a7438c6d0090a8c89abd4a8b3fb"
+bytes  = 13483
+status = "external"
+group  = "J"
+
+[sources.ewmh-1-5-protocols]
+key    = "ewmh-1-5-protocols"
+title  = "Extended Window Manager Hints 1.5, section 6, Window Manager Protocols -- _NET_WM_PING and _NET_WM_SYNC_REQUEST with its XSync counter"
+author = "freedesktop.org"
+year   = 2011
+venue  = "specifications.freedesktop.org, wm-spec 1.5"
+url    = "https://specifications.freedesktop.org/wm-spec/1.5/ar01s06.html"
+file   = ""
+sha256 = "b3dc682c50b18193b8b1ee47e30c77267e4dcedea8ced82013b7728c32aec1a9"
+bytes  = 16145
+status = "external"
+group  = "J"
