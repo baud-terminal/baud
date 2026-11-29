@@ -2421,8 +2421,11 @@ impl Gpu {
         // acquire point the end is the target's write fence, which the
         // compositor's reads wait on, put there before the frame is shown.
         let onto = finish.acquire.is_none().then_some(t);
-        // An export of `-1` says the frame has already finished: its fence,
-        // signalled by the same submission, is met here.
+        // An export of `-1` says the frame's end has signalled. Its fence,
+        // the one thing that says the frame is done, is asked without a wait;
+        // only a fence still pending behind its semaphore is waited for, so
+        // no frame stays in flight with nothing to poll and no fence is reset
+        // while its submission runs.
         let done = match (flies, mem.sync) {
             (true, Some(s)) => self.sync_file(s, onto),
             _ => Err(Failed::NoSyncFile),
@@ -2435,10 +2438,13 @@ impl Gpu {
                 };
                 Met::Flying
             }
-            Ok(None) => {
-                mem.settle(self, sheets)?;
-                Met::Signalled
-            }
+            Ok(None) => match mem.land(self, sheets)? {
+                Landing::Flying => {
+                    mem.settle(self, sheets)?;
+                    Met::Waited
+                }
+                Landing::Landed | Landing::Idle => Met::Signalled,
+            },
             Err(_) => {
                 mem.settle(self, sheets)?;
                 Met::Waited

@@ -1051,14 +1051,16 @@ fn a_frame_without_points_flies_with_its_end_on_the_target_on_radv() {
 }
 
 /// **A frame whose end exports as `-1` has landed by the time it returns,
-/// and is not counted waited**, on RADV with explicit sync: the export
-/// answering `-1`, as an implementation may for a semaphore already
-/// signalled, and the frame drawn with its landing held, so its fence is
-/// never found finished by asking; it has landed when it returns, with no
-/// end for the loop to poll, counted signalled and not waited, and the
-/// next frame is drawn rather than busy. Named break: a frame left in
-/// flight with no descriptor to poll, so a frame asked meanwhile is owed
-/// to a wake that never comes.
+/// and its fence is never reset while pending**, on RADV with explicit
+/// sync: the export answering `-1`, as an implementation may for a
+/// semaphore already signalled, and the frame drawn with its landing held,
+/// so its fence is never found finished by asking. Its fence is asked
+/// first and, still pending, waited for: counted waited, one fence wait,
+/// none signalled; it has landed when it returns, with no end for the loop
+/// to poll, and the next frame is drawn rather than busy. Named breaks: a
+/// frame left in flight with no descriptor to poll, so a frame asked
+/// meanwhile is owed to a wake that never comes; a `-1` taken as the
+/// fence's answer, so the next submission resets a fence still pending.
 #[test]
 #[ignore = "needs an AMD GPU: tools/scripts/linux-vulkan-radv.sh"]
 fn a_frame_whose_end_exports_as_minus_one_has_landed_on_radv() {
@@ -1070,15 +1072,24 @@ fn a_frame_whose_end_exports_as_minus_one_has_landed_on_radv() {
     let mut t = Term::new(owned.storage(), &WS);
     let mut p = warm(&gpu, &mut r, &mut t);
     assert_eq!(p.flies(), Flies::Yes, "the premise: frames fly");
-    let waited = p.counts().waited.0;
+    let (waited, waits) = (p.counts().waited.0, gpu.waits());
     gpu.signal_exports();
     feed(&mut t, b"one");
     let f = frame_held(&gpu, &mut p, &mut r, &mut t);
     assert!(matches!(f, Frame::Drew(_)), "drawn: {f:?}");
     assert_eq!(p.land(&gpu), Ok(Landing::Idle), "landed before it returned");
     assert_eq!(p.done_fd().map(|_| ()), None, "no end to poll");
-    assert_eq!(p.counts().waited.0, waited, "not waited for");
-    assert_eq!(p.counts().signalled.0, 1, "met at its export");
+    assert_eq!(
+        p.counts().waited.0,
+        waited + 1,
+        "a pending fence is waited for"
+    );
+    assert_eq!(gpu.waits().0, waits.0 + 1, "one fence wait");
+    assert_eq!(
+        p.counts().signalled.0,
+        0,
+        "the export is not the fence's answer"
+    );
     feed(&mut t, b"two");
     let seal = t.seal_writes();
     let next = p.frame(&gpu, &mut r, &t, seal, &NONE).expect("a frame");
