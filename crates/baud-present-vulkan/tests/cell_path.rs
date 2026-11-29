@@ -43,7 +43,7 @@ use baud_core::{Owned, Term};
 use baud_domain::WinSize;
 use baud_font::Face;
 use baud_present_vulkan::cells::{CellDraw, End, Finish, MapSide};
-use baud_present_vulkan::frame::Gpu;
+use baud_present_vulkan::frame::{Failed, Gpu};
 use baud_present_vulkan::lend::Arm;
 use baud_present_wayland::{Changed, Px};
 use baud_render::cell_frame::{CU_NAMES, CU_WORDS};
@@ -486,6 +486,39 @@ fn on_device(d: &Drawing<'_, '_, '_>) -> Vec<[u8; MapEntry::BYTES]> {
         .read_back(d.mem.map(MapSide::First))
         .expect("the map read back");
     bytes.as_chunks::<{ MapEntry::BYTES }>().0.to_vec()
+}
+
+/// **A frame drawn over memory no lending holds is refused, and nothing
+/// of it is drawn**: the cell frame's own slices handed to the draw in
+/// place of the lease's are refused before anything is recorded, and the
+/// next frame, over the lease's slices, draws as before. Named break: a
+/// copy recorded from a caller's slices.
+fn heap_refused(gpu: &Gpu, arm: Arm) {
+    let data = jetbrains_mono();
+    let faces = [Face::parse(&data).expect("the face")];
+    let mut owned = Owned::new(&WS);
+    let mut t = Term::new(owned.storage(), &WS);
+    feed(&mut t, &screen(text));
+    let mut arms = Arms::new(gpu, arm, renderer(&faces), &t);
+    arms.build(&mut t);
+    let (w, h) = arms.renderer.whole_size();
+    let target = gpu.target(Px(w.value()), Px(h.value())).expect("a target");
+    let refused = arms.with_frame(&t, |d, input| d.draw_over(input, &target).map(|_| ()));
+    assert_eq!(
+        refused,
+        Err(Failed::NotLent),
+        "a caller's slices are refused"
+    );
+    let drawn = arms.with_frame(&t, |d, input| {
+        d.draw_with(input, &target, Finish::WAIT).map(|_| ())
+    });
+    assert_eq!(drawn, Ok(()), "the lease's slices draw after it");
+}
+
+#[test]
+fn a_frame_over_memory_no_lending_holds_is_refused() {
+    heap_refused(&lavapipe(), Arm::InPlace);
+    heap_refused(&lavapipe(), Arm::Staging);
 }
 
 #[test]

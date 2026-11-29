@@ -268,6 +268,30 @@ impl Drawing<'_, '_, '_> {
         Ok(drawn)
     }
 
+    /// **`input` drawn as it stands into `target`**: its own slices, not the
+    /// lease's, with a lease taken for the launch alone.
+    pub fn draw_over(
+        &mut self,
+        input: &CellDraw<'_>,
+        target: &Target,
+    ) -> Result<CellDrawn, Failed> {
+        let size = (FontPx::of(target.width.0), FontPx::of(target.height.0));
+        let Some(lease) = self.mem.lease() else {
+            return Err(Failed::Outside);
+        };
+        let (_slices, launch) = lease.lend();
+        let prepared = Prepared::of(self.renderer, input, size, self.state);
+        self.gpu.draw_cells(
+            self.pipes,
+            launch,
+            self.sheets,
+            &prepared,
+            self.renderer.atlas_mut(),
+            target,
+            Finish::WAIT,
+        )
+    }
+
     /// **`input` drawn whole into a new target** of the whole frame's
     /// size, and read back.
     pub fn whole(&mut self, input: &CellDraw<'_>) -> Vec<u32> {
