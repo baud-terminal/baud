@@ -12,11 +12,101 @@
 //! `baud-render`), and one function on both systems gives the same pixels
 //! on every OS.
 
-use crate::Chan;
+use crate::{Chan, Pixel};
 use core::simd::Simd;
+use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 /// The words one vector step of [`premultiply_row`] converts.
 pub const ROW_LANES: usize = 8;
+
+/// **A premultiplied `0xAARRGGBB` word**: each colour channel already
+/// scaled by the alpha, the encoding a presenter's surface reads, so it
+/// is shown as it lies. No channel is above the alpha in a word baud
+/// makes: [`Pixel::premultiply`], [`Premultiplied::from_parts`], which
+/// refuses a channel above it, and [`Premultiplied::over`] of two such
+/// words.
+///
+/// **Bytes too, through zerocopy, read as well as written.** `FromBytes`
+/// is there because a lent buffer is read as it lies, and a word read from
+/// bytes holds whatever the buffer holds, a channel above its alpha too:
+/// the rule is held where baud stores a word, not where it reads one. A
+/// buffer whose contents are unknown is painted whole before any of it is
+/// read, and `over` keeps each channel in its own byte whatever its words
+/// hold.
+///
+/// No constructor takes a bare word:
+///
+/// ```compile_fail,E0423
+/// let _ = baud_domain::Premultiplied(5);
+/// ```
+#[repr(transparent)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Debug, Default, IntoBytes, FromBytes, KnownLayout, Immutable,
+)]
+pub struct Premultiplied(u32);
+
+impl Premultiplied {
+    /// Fully transparent: every channel zero, drawn as nothing.
+    pub const CLEAR: Premultiplied = Premultiplied(0);
+
+    /// **The word of `r`, `g` and `b` already scaled by `a`**, or `None`
+    /// when a channel is above the alpha, which no premultiplied word
+    /// holds.
+    pub fn from_parts(r: Chan, g: Chan, b: Chan, a: Chan) -> Option<Premultiplied> {
+        let (r, g, b, a) = (r.get(), g.get(), b.get(), a.get());
+        match r.max(g).max(b) <= a {
+            true => Some(Premultiplied(u32::from_be_bytes([a, r, g, b]))),
+            false => None,
+        }
+    }
+
+    /// The channels, in r, g, b, a order.
+    pub fn parts(self) -> (Chan, Chan, Chan, Chan) {
+        let [a, r, g, b] = self.0.to_be_bytes();
+        (
+            Chan::from_u8(r),
+            Chan::from_u8(g),
+            Chan::from_u8(b),
+            Chan::from_u8(a),
+        )
+    }
+
+    /// **`top` composited source-over this word**: each channel, the alpha
+    /// included, `top.c + round(self.c × (255 − top.a) / 255)`, the
+    /// premultiplied form of Porter and Duff's `A over B`, whose fractions
+    /// are `1` and `1 − αA` (`[[source: porter-duff-1984]]` section 4's table), and
+    /// of W3C Compositing 1's source-over, `co = cs + cb × (1 − αs)`
+    /// (`[[source: w3c-compositing-1]]` 5.1, 9.1.4). It needs no divide
+    /// by an alpha, and the product rounds to the nearest byte as
+    /// [`premultiply_chan`] does.
+    ///
+    /// **No channel exceeds the alpha.** `top.c ≤ top.a` and `self.c ≤
+    /// self.a`, and the rounded scaling is monotone in what it scales, so
+    /// each colour channel's sum is at most the alpha's; and the alpha's is
+    /// at most `top.a + (255 − top.a)`, which is 255.
+    ///
+    /// **Each channel stays in its own byte**: its sum is held at 255,
+    /// which no word baud makes passes, so a word read as it lies, with a
+    /// channel above its alpha, carries nothing into the next channel.
+    #[inline]
+    pub fn over(self, top: Premultiplied) -> Premultiplied {
+        let keep = 0xFF - (top.0 >> 24);
+        let ch = |shift: u32| {
+            ((top.0 >> shift & 0xFF) + scale(self.0 >> shift & 0xFF, keep)).min(0xFF) << shift
+        };
+        Premultiplied(ch(24) | ch(16) | ch(8) | ch(0))
+    }
+}
+
+impl Pixel {
+    /// **This straight word premultiplied**: each colour channel scaled by
+    /// the alpha as [`premultiply_chan`] scales it, the alpha kept. An
+    /// opaque word is itself.
+    #[inline]
+    pub fn premultiply(self) -> Premultiplied {
+        Premultiplied(premultiply(self.bits()))
+    }
+}
 
 /// `c` scaled by the alpha `a`, rounded to the nearest byte. `c a` is never
 /// a half away from a multiple of 255, so the nearest is unique.
@@ -152,5 +242,119 @@ mod tests {
                 assert!(long[len..].iter().all(|&w| w == 7), "past src, {len}");
             }
         }
+    }
+
+    /// The premultiplied word of channels at most `a`.
+    fn word(r: u32, g: u32, b: u32, a: u32) -> Premultiplied {
+        let c = |v: u32| Chan::from_u8(u8::try_from(v).unwrap());
+        Premultiplied::from_parts(c(r), c(g), c(b), c(a)).unwrap()
+    }
+
+    /// **`over` is source-over rounded to the nearest byte**: for every
+    /// alpha of `top`, a sweep of its channels and a sweep of the word
+    /// under it, each channel of the result, the alpha included, is `t +
+    /// round(d × (255 − top.a) / 255)` of `top`'s channel `t` and the one
+    /// under it `d`: at least `t`, and `255 × (result − t)` within 127 of
+    /// `d × (255 − top.a)`, which no other byte is.
+    #[test]
+    fn over_is_source_over_rounded_to_the_nearest() {
+        let near = |out: u8, t: u32, d: u32, keep: u32| {
+            let out = u32::from(out);
+            out >= t && (255 * (out - t)).abs_diff(d * keep) <= 127
+        };
+        let (mut wrong, mut cases) = (0u32, 0u32);
+        for ta in 0..=255u32 {
+            let keep = 255 - ta;
+            for tc in [0, ta / 3, ta / 2, ta] {
+                for da in [0u32, 1, 17, 128, 200, 254, 255] {
+                    for dc in [0, da / 3, da / 2, da] {
+                        let (top, under) = (word(tc, ta / 2, ta, ta), word(dc, da, da / 2, da));
+                        let (r, g, b, a) = under.over(top).parts();
+                        let ok = near(r.get(), tc, dc, keep)
+                            && near(g.get(), ta / 2, da, keep)
+                            && near(b.get(), ta, da / 2, keep)
+                            && near(a.get(), ta, da, keep);
+                        wrong += u32::from(!ok);
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(wrong, 0, "words off source-over, of {cases}");
+    }
+
+    /// **No channel is above the alpha after `over`**: for every pair of
+    /// alphas, each word's channels at its alpha and below it, the result
+    /// is a word `from_parts` makes of its own `parts`.
+    #[test]
+    fn over_holds_no_channel_above_its_alpha() {
+        let mut wrong = 0u32;
+        for ta in 0..=255u32 {
+            for da in 0..=255u32 {
+                let out = word(da, da, da / 3, da).over(word(ta, ta / 2, 0, ta));
+                let (r, g, b, a) = out.parts();
+                wrong += u32::from(Premultiplied::from_parts(r, g, b, a) != Some(out));
+            }
+        }
+        assert_eq!(
+            wrong, 0,
+            "pairs of alphas with a channel above it, of 65536"
+        );
+    }
+
+    /// **A word read as it lies keeps each channel in its byte under
+    /// `over`**: a lent buffer's word can hold a channel above its alpha,
+    /// and `over` with one on top carries no channel into the next. Opaque
+    /// white under a word of alpha 0 and channels 255 stays opaque white,
+    /// each channel's sum held at 255.
+    #[test]
+    fn over_keeps_each_channel_in_its_byte_for_a_word_read_as_it_lies() {
+        let lies = Premultiplied::read_from_bytes(0x00FF_FFFF_u32.as_bytes()).unwrap();
+        let c = Chan::from_u8;
+        let white = word(255, 255, 255, 255);
+        assert_eq!(white.over(lies).parts(), (c(255), c(255), c(255), c(255)));
+    }
+
+    /// **`from_parts` refuses a channel above the alpha**, each of r, g and
+    /// b one above it; channels at the alpha make a word, which `parts`
+    /// gives back in r, g, b, a order.
+    #[test]
+    fn from_parts_refuses_a_channel_above_its_alpha() {
+        let c = Chan::from_u8;
+        let above = [(0x81, 0x10, 0x20), (0x10, 0x81, 0x20), (0x10, 0x20, 0x81)];
+        for (i, (r, g, b)) in above.into_iter().enumerate() {
+            let made = Premultiplied::from_parts(c(r), c(g), c(b), c(0x80));
+            assert_eq!(made, None, "channel {i} above the alpha");
+        }
+        let at = Premultiplied::from_parts(c(0x80), c(0x40), c(0x7F), c(0x80));
+        assert_eq!(
+            at.map(Premultiplied::parts),
+            Some((c(0x80), c(0x40), c(0x7F), c(0x80)))
+        );
+        assert_eq!(Premultiplied::CLEAR.parts(), (c(0), c(0), c(0), c(0)));
+    }
+
+    /// **A pixel premultiplies to the raw word**, for every `(C, a)` pair
+    /// in each of R, G and B with other values beside it: the alpha kept,
+    /// the channel the nearest byte to `C a / 255`, and the word
+    /// [`premultiply`]'s.
+    #[test]
+    fn a_pixel_premultiplies_to_the_raw_word() {
+        let mut wrong = 0u32;
+        for a in 0..=255u32 {
+            for c in 0..=255u32 {
+                for shift in [16u32, 8, 0] {
+                    let rest = 0x5a_c3_96 & !(0xff << shift);
+                    let w = (a << 24) | rest | (c << shift);
+                    let got = Pixel::from_bits(w).premultiply().0;
+                    let ch = (got >> shift) & 0xff;
+                    let ok = got == premultiply(w)
+                        && got >> 24 == a
+                        && (255 * ch).abs_diff(c * a) <= 127;
+                    wrong += u32::from(!ok);
+                }
+            }
+        }
+        assert_eq!(wrong, 0, "words off the raw word, of {}", 3 * 65536);
     }
 }

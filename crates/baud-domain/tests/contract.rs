@@ -544,6 +544,25 @@ const _: baud_domain::Pixel = baud_domain::Pixel::FILL;
 const _: baud_domain::Pixel = baud_domain::Pixel::UNSAID;
 const _: () = assert!(core::mem::size_of::<baud_domain::Pixel>() == 4);
 const _: () = assert!(core::mem::size_of::<baud_domain::ReadRequest>() == 4704);
+// Premultiplied
+const _: baud_domain::Premultiplied = baud_domain::Premultiplied::CLEAR;
+const _: fn(
+    baud_domain::Chan,
+    baud_domain::Chan,
+    baud_domain::Chan,
+    baud_domain::Chan,
+) -> Option<baud_domain::Premultiplied> = baud_domain::Premultiplied::from_parts;
+const _: fn(
+    baud_domain::Premultiplied,
+) -> (
+    baud_domain::Chan,
+    baud_domain::Chan,
+    baud_domain::Chan,
+    baud_domain::Chan,
+) = baud_domain::Premultiplied::parts;
+const _: fn(baud_domain::Premultiplied, baud_domain::Premultiplied) -> baud_domain::Premultiplied =
+    baud_domain::Premultiplied::over;
+const _: () = assert!(core::mem::size_of::<baud_domain::Premultiplied>() == 4);
 // ProgramPaint
 const _: baud_domain::ProgramPaint = baud_domain::ProgramPaint::Unset;
 const _: fn((u8, u8, u8)) -> baud_domain::ProgramPaint = baud_domain::ProgramPaint::Colour;
@@ -2528,6 +2547,7 @@ const WITNESSED: &[(&str, &str)] = &[
     ("OverlapRuns", "E0423"),
     ("OverlayChanges", "E0423"),
     ("PendingGen", "E0423"),
+    ("Premultiplied", "E0423"),
     ("ReadLen", "E0369"),
     ("ReadSniff", "E0080"),
     ("RemapOverlap", "E0599"),

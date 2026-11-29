@@ -42205,3 +42205,18 @@ sha256 = "b3dc682c50b18193b8b1ee47e30c77267e4dcedea8ced82013b7728c32aec1a9"
 bytes  = 16145
 status = "external"
 group  = "J"
+
+[sources.porter-duff-1984]
+key    = "porter-duff-1984"
+title  = "Compositing Digital Images"
+author = "Thomas Porter and Tom Duff"
+year   = 1984
+venue  = "Computer Graphics 18(3), SIGGRAPH '84, pp. 253-259"
+url    = "https://keithp.com/~keithp/porterduff/p253-porter.pdf"
+file   = ""
+sha256 = "e468d83dbb0f946f23546a6e19d2097e21a793421b6629b2d39e77d64f69d003"
+bytes  = 749738
+status = "external"
+group  = "J"
+# Not in the repository: no grant to redistribute it was found (a paper). It
+# was read as p253-porter.pdf, and the digest is of that copy.

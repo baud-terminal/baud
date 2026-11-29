@@ -8185,6 +8185,16 @@ PDF Reference, third edition: Adobe Portable Document Format Version 1.4. Adobe 
 - **Copy:** not committed; cited by URL and sha256
 - **Cited in:** `crates/baud-domain/src/vt/print.rs`, `crates/baud-render/src/print_pdf.rs`, `crates/xtask/src/md5.rs`, `crates/xtask/src/pdf.rs`
 
+<a id="porter-duff-1984"></a>
+### porter-duff-1984
+
+Compositing Digital Images. Thomas Porter and Tom Duff, 1984, Computer Graphics 18(3), SIGGRAPH '84, pp. 253-259.
+
+- **URL:** <https://keithp.com/~keithp/porterduff/p253-porter.pdf>
+- **sha256:** `e468d83dbb0f946f23546a6e19d2097e21a793421b6629b2d39e77d64f69d003` (749738 bytes)
+- **Copy:** not committed; cited by URL and sha256
+- **Cited in:** `crates/baud-domain/src/premultiply.rs`
+
 <a id="posix-exec"></a>
 ### posix-exec
 
@@ -11275,7 +11285,7 @@ Compositing and Blending Level 1 -- W3C Candidate Recommendation Draft, 21 March
 - **URL:** <https://www.w3.org/TR/2024/CRD-compositing-1-20240321/>
 - **sha256:** `0fb91119308e706a5e4df368a91fa3b43cd5fe8cd8f192418b2df0a30ba8a62b` (234781 bytes)
 - **Copy:** [docs/research/sources/w3c-compositing-1-20240321.html](research/sources/w3c-compositing-1-20240321.html)
-- **Cited in:** `crates/baud-present-macos/tests/cells.rs`, `crates/baud-render/src/composite.rs`, `crates/baud-render/tests/image.rs`, `crates/baud-render/tests/kitty_draw.rs`, `crates/baud-render/tests/reverse_raise.rs`
+- **Cited in:** `crates/baud-domain/src/premultiply.rs`, `crates/baud-present-macos/tests/cells.rs`, `crates/baud-render/src/composite.rs`, `crates/baud-render/tests/image.rs`, `crates/baud-render/tests/kitty_draw.rs`, `crates/baud-render/tests/reverse_raise.rs`
 
 <a id="w3c-css-text-3"></a>
 ### w3c-css-text-3
