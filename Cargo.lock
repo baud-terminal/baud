@@ -275,6 +275,13 @@ name = "baud-wayland"
 version = "1.0.0-unstable"
 
 [[package]]
+name = "baud-x11"
+version = "1.0.0-unstable"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "baud-xkb"
 version = "1.0.0-unstable"
 

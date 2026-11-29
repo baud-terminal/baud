@@ -1981,9 +1981,9 @@ THIS SOFTWARE.
 | status | research sources | other entries | meaning |
 |---|---|---|---|
 | nc | 1 | 0 | kept verbatim under CC BY-NC-SA 3.0, which allows a verbatim copy that carries its attribution and the licence's URI; its NonCommercial term binds every copy of this file, whatever the repository's licence |
-| kept | 391 | 70 | redistributable, and its notice is satisfied |
+| kept | 391 | 72 | redistributable, and its notice is satisfied |
 | own | 10 | 11 | the work of baud's author |
-| total | 402 | 81 | |
+| total | 402 | 83 | |
 
 ## Licence texts in LICENSES/
 
@@ -2613,6 +2613,22 @@ they were built from.
 - **Notice:** in the file
 - **From:** https://gitlab.freedesktop.org/wayland/wayland-protocols
 - **Files:** [crates/baud-wayland/protocols/wp-text-input-unstable-v3.xml](crates/baud-wayland/protocols/wp-text-input-unstable-v3.xml)
+
+### baud-x11's build reads the core protocol's, BIG-REQUESTS' and the Generic Event Extension's xcb-proto XMLs into its codecs, through links in crates/baud-x11/protocols/ to the copies in docs/research/sources/, which the published crate carries as the files
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** X11
+- **Notice:** in the file
+- **From:** https://gitlab.freedesktop.org/xorg/proto/xcbproto
+- **Files:** [crates/baud-x11/protocols/bigreq.xml](crates/baud-x11/protocols/bigreq.xml), [crates/baud-x11/protocols/ge.xml](crates/baud-x11/protocols/ge.xml), [crates/baud-x11/protocols/xproto.xml](crates/baud-x11/protocols/xproto.xml)
+
+### baud-x11's build reads xcb-proto's XC-MISC XML the same way; the file defers to xcb-proto's COPYING, which the crate carries in LICENSES/
+
+- **Status:** kept -- redistributable, and its notice is satisfied
+- **Licence:** X11
+- **Notice:** [LICENSES/xcb-proto-COPYING.txt](LICENSES/xcb-proto-COPYING.txt)
+- **From:** https://gitlab.freedesktop.org/xorg/proto/xcbproto
+- **Files:** [crates/baud-x11/protocols/xc_misc.xml](crates/baud-x11/protocols/xc_misc.xml)
 
 ### bash-preexec 0.6.0 (b73ed5f) and 0.7.0 (d866eee), unmodified, which baud-app's shell tests load into a bash baud starts; kept without the .sh extension, so the formatters leave them byte for byte. Its LICENSE.md is the same text at both tags
 

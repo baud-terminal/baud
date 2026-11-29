@@ -12562,6 +12562,7 @@ BIG-REQUESTS Extension, version 2.0 -- the extended request length. X.Org Founda
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/bigreqsproto/bigreq.xml>
 - **sha256:** `ebfab1f82da0348c76a79a2c083122445e7ebfb2d0d17ca9a88114d74f310a74` (12598 bytes)
 - **Copy:** [docs/research/sources/xorg-bigreqsproto.xml](research/sources/xorg-bigreqsproto.xml)
+- **Cited in:** `crates/baud-x11/tests/core.rs`
 
 <a id="xorg-dri3proto"></a>
 ### xorg-dri3proto
@@ -12720,6 +12721,7 @@ X Window System Protocol, X Version 11 -- Appendix B, Protocol Encoding: byte or
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/encoding.xml>
 - **sha256:** `889733d7e288dbf634c4ee41b99b94b5de20628650e0ee5cb9eb4d8f6c58a644` (133533 bytes)
 - **Copy:** [docs/research/sources/xorg-xproto-encoding.xml](research/sources/xorg-xproto-encoding.xml)
+- **Cited in:** `crates/baud-x11/tests/core.rs`
 
 <a id="xorg-xproto-sect1-9"></a>
 ### xorg-xproto-sect1-9

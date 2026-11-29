@@ -160,7 +160,7 @@ pub const PACKAGES_FLOOR: Count = Count(5);
 /// a row, baud's own under `own`, or is a row's notice: a file added under
 /// one without a row is one whose licence nothing records. Each holds a
 /// file a row other than `own` names.
-pub const VENDORED: [&str; 7] = [
+pub const VENDORED: [&str; 8] = [
     "crates/baud-app/fixtures/bash-preexec",
     "crates/baud-domain/data",
     "crates/baud-domain/tests/ijg",
@@ -168,6 +168,7 @@ pub const VENDORED: [&str; 7] = [
     "crates/baud-font/tests/fonts",
     "crates/baud-render/data",
     "crates/baud-wayland/protocols",
+    "crates/baud-x11/protocols",
 ];
 /// The tree holds at least this many source files whose comments carry a
 /// licence notice: the control for a notice pattern that stopped matching.

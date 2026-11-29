@@ -336,6 +336,7 @@ fn named_paths(repo: &Path) -> (Vec<String>, BTreeSet<String>) {
         "crates/baud-present-macos/",
         "crates/baud-app/",
         "crates/baud-wayland/",
+        "crates/baud-x11/",
         "crates/baud-xkb/",
         "crates/baud-present-wayland/",
         // **The four that were missing**, and the cost of missing them was
@@ -525,6 +526,7 @@ fn every_test_named_in_the_docs_exists() {
         "baud-present-macos",
         "baud-app",
         "baud-wayland",
+        "baud-x11",
         "baud-xkb",
         "baud-present-wayland",
         // Its docs name its pixel tests, such as

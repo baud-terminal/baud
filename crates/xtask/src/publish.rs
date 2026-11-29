@@ -137,11 +137,12 @@ pub const SPDX_IDS: [&str; 15] = [
     "Zlib",
 ];
 /// The workspace members that are not published.
-pub const UNPUBLISHED: [&str; 5] = [
+pub const UNPUBLISHED: [&str; 6] = [
     "baud-bench",
     "baud-difftest",
     "baud-pipeline",
     "baud-sfte-difftest",
+    "baud-x11",
     "xtask",
 ];
 /// Statuses that say the licence of a file is not settled. A file under

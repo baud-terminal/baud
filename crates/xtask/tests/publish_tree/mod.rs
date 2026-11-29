@@ -112,6 +112,7 @@ impl Tree {
             "baud-difftest",
             "baud-pipeline",
             "baud-sfte-difftest",
+            "baud-x11",
             "xtask",
         ];
         let mut members: Vec<&str> = vec!["baud"];

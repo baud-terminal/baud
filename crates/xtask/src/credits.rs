@@ -292,7 +292,7 @@ pub struct Computed {
 
 /// **Every computed `rerun-if-changed` of a shipped crate's build**, so a
 /// new one fails until it is read and listed here.
-pub const COMPUTED: [Computed; 4] = [
+pub const COMPUTED: [Computed; 5] = [
     Computed {
         file: "crates/baud-app/build.rs",
         arg: "path.display()",
@@ -312,6 +312,11 @@ pub const COMPUTED: [Computed; 4] = [
     },
     Computed {
         file: "crates/baud-wayland/build.rs",
+        arg: "path.display()",
+        why: "each of FILES joined to protocols/, a folder the scan reads whole",
+    },
+    Computed {
+        file: "crates/baud-x11/build.rs",
         arg: "path.display()",
         why: "each of FILES joined to protocols/, a folder the scan reads whole",
     },

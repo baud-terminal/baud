@@ -1,0 +1,27 @@
+Third-party material in the baud-x11 crate
+
+The licence of baud-x11 is LICENSE. This file lists the material from
+other projects that files in this crate carry: for each, the files by their
+paths in this crate, the licence it keeps, and where the notice that licence
+asks for is. It is generated from baud's record of third-party files, in its
+repository at https://github.com/baud-terminal/baud, whose THIRD_PARTY.md
+lists every such file there.
+
+xcb-proto's XML descriptions of the X11 core protocol, BIG-REQUESTS and the
+Generic Event Extension, carried unmodified, which the build reads into its
+codecs
+  Files:   protocols/bigreq.xml, protocols/ge.xml, protocols/xproto.xml
+  Holder:  Bart Massey, Jamey Sharp and Josh Triplett; Open Text Corporation
+  Licence: X11
+  Notice:  in each file
+  Status:  kept: redistributable, and its notice is satisfied
+  From:    https://gitlab.freedesktop.org/xorg/proto/xcbproto
+
+xcb-proto's XML description of XC-MISC, carried unmodified and read the same
+way
+  Files:   protocols/xc_misc.xml
+  Holder:  Mikko Torni and Josh Triplett
+  Licence: X11
+  Notice:  LICENSES/xcb-proto-COPYING.txt
+  Status:  kept: redistributable, and its notice is satisfied
+  From:    https://gitlab.freedesktop.org/xorg/proto/xcbproto

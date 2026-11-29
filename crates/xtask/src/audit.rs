@@ -132,7 +132,7 @@ const fn krate(name: &'static str, root: &'static [&'static str], t: Sites, s: S
 /// it is created**, gated in the same commit that creates the crate, and
 /// each change that adds code sets the limit to the count it ends at, never
 /// above it.
-pub const CRATES: [Crate; 11] = [
+pub const CRATES: [Crate; 12] = [
     // **baud-font: three raw-integer sites and forty signature primitives,
     // every one enumerated, and the limit follows the count downward.** The
     // signature sites are the newtype surface of a parser over a byte
@@ -217,6 +217,19 @@ pub const CRATES: [Crate; 11] = [
         Sites(7),
         Sites(7),
     ),
+    // baud-x11: 10 raw sites and 29 signature primitives, one the truncation
+    // property's length byte and the rest in `wire.rs`,
+    // each the wire's own width: the byte readers and writers the
+    // generated codecs call (`r8` to `r64`, `w8` to `w64`, `sub`,
+    // `sub_mut`, `fit`, `within`), whose offsets are byte indices and whose
+    // values are the 8- to 64-bit words the protocol carries; the request
+    // header's two bytes and its sizes in `Outbox`; the `List` count and the
+    // newtypes' own fields (`MajorOpcode(u8)`, `WireLen(usize)`,
+    // `MaxRequest(u32)`) and `Boolean`'s wire word, both ways. The
+    // generated modules are written to `OUT_DIR`
+    // and are not walked here; their primitives are the XML's CARD and INT
+    // fields, which the presenter converts at its edge.
+    krate("baud-x11", &["crates/baud-x11/src"], Sites(10), Sites(29)),
     // baud-xkb: 10 raw sites and 5 signature primitives, and they are the
     // keymap's own numbers -- keycode ranges, level and group indices, the
     // 32-bit modifier mask the Wayland protocol serialises (a type alias,
@@ -336,7 +349,7 @@ const fn tree(dir: &'static str, limit: Sites) -> Tree {
 /// rather than omitted -- a tree absent from this list is a tree nothing
 /// checks -- and a named directory that holds no sources fails, so a rename
 /// cannot silently empty one.
-pub const TREES: [Tree; 16] = [
+pub const TREES: [Tree; 17] = [
     tree("crates/baud-bench/src", Sites(0)),
     tree("crates/baud-bench/benches", Sites(11)),
     tree("crates/baud-domain/tests", Sites(35)),
@@ -349,6 +362,7 @@ pub const TREES: [Tree; 16] = [
     tree("crates/baud-isa-aarch64/tests", Sites(0)),
     tree("crates/baud-isa-x86-64/tests", Sites(0)),
     tree("crates/baud-wayland/tests", Sites(0)),
+    tree("crates/baud-x11/tests", Sites(0)),
     tree("crates/baud-present-wayland/tests", Sites(0)),
     tree("crates/baud-present-vulkan/tests", Sites(0)),
     tree("crates/baud-tablegen/tests", Sites(0)),

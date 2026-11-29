@@ -45,6 +45,7 @@ members = ["crates/baud-domain", "crates/baud-core", "crates/baud-bench",
   "crates/xtask",
     "crates/baud-wayland",
     "crates/baud-xkb",
+    "crates/baud-x11",
     "crates/baud-present-vulkan",
     "crates/baud-present-wayland",
 ]
