@@ -270,7 +270,7 @@ impl MapEntry {
         Code((self.pad.0 >> MapEntry::FACE_SHIFT) & 0xff)
     }
 
-    fn of(key: CellKey, single: Option<Single>) -> MapEntry {
+    pub(crate) fn of(key: CellKey, single: Option<Single>) -> MapEntry {
         let pad = MapEntry::pad_of(single);
         match single.and_then(|s| s.slot) {
             None => MapEntry {
@@ -294,7 +294,7 @@ impl MapEntry {
 
     /// The entry, its codepoint `cp`'s block noted in the pad word
     /// ([`MapEntry::SYLLABLES`]).
-    fn with_block(self, cp: Codepoint) -> MapEntry {
+    pub(crate) fn with_block(self, cp: Codepoint) -> MapEntry {
         match baud_domain::in_syllable_block(cp.value()) {
             true => MapEntry {
                 pad: Code(self.pad.0 | MapEntry::SYLLABLES),
@@ -730,6 +730,43 @@ impl<'m> GlyphMap<'m> {
             i = i.next();
         }
         None
+    }
+
+    /// **The glyphs a raster worker drew placed, and their entries
+    /// written**: the answers ready now, then a wait of at most the
+    /// renderer's budget for the rest. A glyph still pending is placed by a
+    /// later frame, whose map takes its entry then; each entry written moves
+    /// the generation, so the rows that read the key are drawn again.
+    pub fn wait_glyphs(&mut self, r: &mut Renderer<'_, '_>) -> crate::raster::GlyphWaits {
+        let (landed, _) = r.land_answers();
+        let any = !landed.is_empty();
+        for e in landed {
+            self.replace(e);
+        }
+        if any {
+            self.generation = MapGeneration(self.generation.0.wrapping_add(1));
+        }
+        r.glyph_waits()
+    }
+
+    /// `entry` written over the entry its key holds, or inserted.
+    fn replace(&mut self, entry: MapEntry) {
+        let mut i = MapSlot::home(entry.key);
+        for _ in 0..MAP_SLOTS {
+            let held = self.entries[i.0].key;
+            if held == entry.key {
+                if entry.kind().is_some() {
+                    self.reach = self.reach.with(&entry);
+                }
+                self.entries[i.0] = entry;
+                return;
+            }
+            if held == CellKey::EMPTY {
+                break;
+            }
+            i = i.next();
+        }
+        self.insert(entry);
     }
 
     fn insert(&mut self, entry: MapEntry) {

@@ -2230,6 +2230,78 @@ fn over_straight(src: Argb, dst: Argb, cov: Coverage) -> Argb {
     .with_alpha(Chan::from_u8(u8::try_from(out_a).unwrap_or(255)))
 }
 
+/// **What the atlas answers a glyph it is not to rasterise**: a slot it
+/// holds, one it copied from a bitmap or colour layers, or a glyph whose
+/// outline is to be drawn elsewhere.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Asked {
+    /// Placed before, or known to have no ink.
+    Known(Option<Slot>),
+    /// A bitmap or colour layers, copied now on the frame.
+    Copied(Slot),
+    /// Its outline is to be rasterised.
+    Outline,
+}
+
+impl Atlas {
+    /// **`id` as [`Atlas::slot_at`] would place it, short of rasterising its
+    /// outline**: what the atlas holds, else a bitmap or colour copy, else
+    /// [`Asked::Outline`] for a raster worker to draw.
+    pub(crate) fn ask(
+        &mut self,
+        face: &Face<'_>,
+        ix: FaceIx,
+        id: GlyphId,
+        scale: Scale,
+        (phase, stretch): (Phase, Stretch),
+    ) -> Asked {
+        let key = GlyphKey {
+            face: ix,
+            glyph: GlyphIx(u16::try_from(id.index()).unwrap_or(u16::MAX)),
+            stretch,
+            phase,
+        };
+        if let Some(&known) = self.held.map.get(&key) {
+            return Asked::Known(known.and_then(|k| self.rects.get(k)));
+        }
+        match self
+            .bitmap(face, id, scale, phase, stretch)
+            .or_else(|| self.layered(face, id, scale, phase, stretch))
+        {
+            Some(s) => {
+                self.remember(key, Some(s));
+                Asked::Copied(s)
+            }
+            None => Asked::Outline,
+        }
+    }
+
+    /// **A worker's coverage for `id` placed and remembered**, as the
+    /// atlas's own raster places it: `coverage` is taken in exchange for the
+    /// atlas's buffer, so no byte of it is copied before the sheet.
+    pub(crate) fn land(
+        &mut self,
+        (ix, id): (FaceIx, GlyphId),
+        (phase, stretch): (Phase, Stretch),
+        fit: &Fit,
+        coverage: &mut Vec<u8>,
+    ) -> Option<Slot> {
+        let key = GlyphKey {
+            face: ix,
+            glyph: GlyphIx(u16::try_from(id.index()).unwrap_or(u16::MAX)),
+            stretch,
+            phase,
+        };
+        if let Some(&known) = self.held.map.get(&key) {
+            return known.and_then(|k| self.rects.get(k));
+        }
+        core::mem::swap(&mut self.coverage, coverage);
+        let slot = self.place_coverage(fit);
+        self.remember(key, slot);
+        slot
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

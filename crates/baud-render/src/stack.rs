@@ -580,6 +580,8 @@ pub enum FaceRole {
 /// Discovery is the caller's; this crate only draws.
 pub struct Stack<'f, 'a> {
     faces: &'f [Face<'a>],
+    /// The face list the faces were handed as.
+    list: FaceList,
     /// The Bold, Italic and Bold Italic faces, where the caller has them,
     /// and the badge's. Neither is ever in the fallback chain: a character
     /// the regular faces lack is not looked for in a bold one.
@@ -648,6 +650,20 @@ impl Styled {
 }
 
 impl<'f, 'a> Stack<'f, 'a> {
+    /// **The stack as drawing from `list`**: what the holder that hands a new
+    /// face list names it, so a face named under another list is never taken
+    /// for the face at its place here.
+    #[must_use]
+    pub fn handed(mut self, list: FaceList) -> Stack<'f, 'a> {
+        self.list = list;
+        self
+    }
+
+    /// The face list its faces were handed as.
+    pub fn list(&self) -> FaceList {
+        self.list
+    }
+
     /// `None` for an empty list or one longer than a byte can index.
     pub fn new(faces: &'f [Face<'a>]) -> Option<Stack<'f, 'a>> {
         if faces.is_empty() || faces.len() > usize::from(u8::MAX) {
@@ -655,6 +671,7 @@ impl<'f, 'a> Stack<'f, 'a> {
         }
         let mut stack = Stack {
             faces,
+            list: FaceList::FIRST,
             styled: Styled::default(),
             fonts: Vec::new(),
             narrows: vec![None; faces.len()],

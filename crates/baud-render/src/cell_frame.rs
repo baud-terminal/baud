@@ -635,6 +635,9 @@ pub fn build_with(
             renderer,
             cell.candidates,
         );
+        // The glyphs a raster worker drew are placed before the records read
+        // the map; with no worker lent, there are none.
+        cell.map.wait_glyphs(renderer);
         screens.walked = (!sliding).then(|| WalkKey {
             map: cell.map.generation(),
             grown: renderer.atlas_stats().grown,

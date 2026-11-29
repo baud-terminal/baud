@@ -131,7 +131,7 @@ pub fn raster_step(
 #[derive(Debug)]
 pub struct Rastered<'a> {
     pub key: CellKey,
-    pub out: &'a RasterOut,
+    pub out: &'a mut RasterOut,
 }
 
 /// **What handing a job on found.**
@@ -180,8 +180,9 @@ pub trait RasterFrame {
     fn wait(&mut self, budget: WaitBudget) -> Waited;
 }
 
-/// **A raster worker's frame end as the renderer is lent it.**
-pub type RasterLink<'a> = &'a mut dyn RasterFrame;
+/// **A raster worker's frame end, as the renderer holds it** once it is
+/// offloaded to (`Renderer::offload`).
+pub type RasterLink = Box<dyn RasterFrame>;
 
 /// **What a frame's glyph wait counted**: answers waited for, waits that ran
 /// out, glyphs the frame drew itself, and of those the colour ones.
@@ -191,4 +192,16 @@ pub struct GlyphWaits {
     pub late: Tally,
     pub inline: Tally,
     pub inline_colour: Tally,
+}
+
+/// **A glyph handed to the worker and not yet placed**: what the frame
+/// needs to place its answer and write its map entry.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pending {
+    pub(crate) key: CellKey,
+    pub(crate) cp: baud_domain::Codepoint,
+    pub(crate) single: crate::renderer::Single,
+    pub(crate) job: RasterJob,
+    /// The glyph's own offset in its cell, added to the slot's.
+    pub(crate) nudge: (i32, i32),
 }

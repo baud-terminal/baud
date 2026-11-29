@@ -4177,6 +4177,15 @@ pub struct Renderer<'f, 'a> {
     blend: Blend,
     cache: RunCache,
     atlas: Atlas,
+    /// The raster worker's frame end, when one is lent; with none, every
+    /// glyph is drawn on the frame.
+    raster: Option<crate::raster::RasterLink>,
+    /// Glyphs handed to the worker and not yet placed.
+    pending: Vec<crate::raster::Pending>,
+    /// How long a frame waits for them.
+    wait: crate::raster::WaitBudget,
+    /// What the frame's glyph waits counted.
+    waits: crate::raster::GlyphWaits,
     /// How a character with no selector chooses between a text face and a
     /// colour one; the embedder's (`Renderer::set_emoji_default`).
     emoji: EmojiDefault,
@@ -5015,6 +5024,10 @@ impl<'f, 'a> Renderer<'f, 'a> {
             blend,
             cache: RunCache::new(),
             atlas: Atlas::new(),
+            raster: None,
+            pending: Vec::new(),
+            wait: crate::raster::WaitBudget::within(core::time::Duration::ZERO),
+            waits: crate::raster::GlyphWaits::default(),
             emoji: EmojiDefault::Font,
             cols: Cols::of_index(0),
             rows: Rows::of_index(0),
@@ -14572,22 +14585,155 @@ impl<'f, 'a> Renderer<'f, 'a> {
         let f = self.stack.face(face);
         let role = self.pairs[self.layouts[face.index()]].role(p.id);
         let phase = self.phase_in(face, cp, span);
-        let slot = self
-            .atlas
-            .slot(f, face, p.id, scale, phase)
-            .map(|mut slot| {
-                slot.left += scale.px(f32::from(p.dx)).round() as i32;
-                slot.top -= scale.px(f32::from(p.dy)).round() as i32;
-                slot
-            });
-        Some(Single {
-            slot,
+        let nudge = (
+            scale.px(f32::from(p.dx)).round() as i32,
+            scale.px(f32::from(p.dy)).round() as i32,
+        );
+        let nudged = |mut slot: crate::atlas::Slot| {
+            slot.left += nudge.0;
+            slot.top -= nudge.1;
+            slot
+        };
+        let mut single = Single {
+            slot: None,
             glyph: p.id,
             role,
             face,
             glyphs,
             overflow,
-        })
+        };
+        if self.raster.is_none() {
+            single.slot = self.atlas.slot(f, face, p.id, scale, phase).map(nudged);
+            return Some(single);
+        }
+        // With a raster worker lent, an outline goes to it and the frame
+        // places its answer; a bitmap or colour copy stays on the frame.
+        let stretch = Stretch::One;
+        match self.atlas.ask(f, face, p.id, scale, (phase, stretch)) {
+            crate::atlas::Asked::Known(slot) => single.slot = slot.map(nudged),
+            crate::atlas::Asked::Copied(slot) => {
+                self.waits.inline_colour.bump();
+                single.slot = Some(nudged(slot));
+            }
+            crate::atlas::Asked::Outline => {
+                let key = crate::cellmap::CellKey::of(cp, style, span);
+                if self.pending.iter().any(|q| q.key == key) {
+                    return Some(single);
+                }
+                let job = crate::raster::RasterJob {
+                    key,
+                    face: crate::stack::FaceId {
+                        list: self.stack.list(),
+                        ix: face,
+                    },
+                    glyph: p.id,
+                    size: scale,
+                    phase,
+                    stretch,
+                };
+                let pushed = match self.raster.as_mut() {
+                    Some(link) => link.push(job),
+                    None => crate::raster::Pushed::Full,
+                };
+                match pushed {
+                    crate::raster::Pushed::Queued => self.pending.push(crate::raster::Pending {
+                        key,
+                        cp,
+                        single,
+                        job,
+                        nudge,
+                    }),
+                    crate::raster::Pushed::Full => {
+                        self.waits.inline.bump();
+                        single.slot = self.atlas.slot(f, face, p.id, scale, phase).map(nudged);
+                    }
+                }
+            }
+        }
+        Some(single)
+    }
+
+    /// **A raster worker's frame end lent to the renderer**, with how long a
+    /// frame waits for its glyphs: from now on a glyph's outline is drawn by
+    /// the worker and placed by [`GlyphMap::wait_glyphs`], and only a full
+    /// ring or pool draws one on the frame.
+    ///
+    /// [`GlyphMap::wait_glyphs`]: crate::GlyphMap::wait_glyphs
+    pub fn offload(&mut self, link: crate::raster::RasterLink, wait: crate::raster::WaitBudget) {
+        self.raster = Some(link);
+        self.wait = wait;
+    }
+
+    /// **The raster worker's frame end taken back**, every glyph drawn on
+    /// the frame again.
+    pub fn unlink(&mut self) -> Option<crate::raster::RasterLink> {
+        self.pending.clear();
+        self.raster.take()
+    }
+
+    /// What the frames' glyph waits have counted.
+    pub fn glyph_waits(&self) -> crate::raster::GlyphWaits {
+        self.waits
+    }
+
+    /// **Each answer the worker has ready placed**, as map entries for the
+    /// map to take, and whether the frame waited out its budget with glyphs
+    /// still pending.
+    pub(crate) fn land_answers(
+        &mut self,
+    ) -> (Vec<crate::cellmap::MapEntry>, crate::raster::Waited) {
+        let Some(mut link) = self.raster.take() else {
+            return (Vec::new(), crate::raster::Waited::Woken);
+        };
+        let mut landed = Vec::new();
+        self.take_ready(&mut *link, &mut landed);
+        let mut waited = crate::raster::Waited::Woken;
+        if !self.pending.is_empty() {
+            waited = link.wait(self.wait);
+            match waited {
+                crate::raster::Waited::Woken => self.waits.waited.bump(),
+                crate::raster::Waited::Late => self.waits.late.bump(),
+            }
+            self.take_ready(&mut *link, &mut landed);
+        }
+        self.raster = Some(link);
+        (landed, waited)
+    }
+
+    /// The answers `link` has ready, each placed and pushed onto `landed`.
+    fn take_ready(
+        &mut self,
+        link: &mut dyn crate::raster::RasterFrame,
+        landed: &mut Vec<crate::cellmap::MapEntry>,
+    ) {
+        link.take(&mut |answer| {
+            let Some(at) = self.pending.iter().position(|q| q.key == answer.key) else {
+                return;
+            };
+            let q = self.pending.swap_remove(at);
+            let mut single = q.single;
+            let job = q.job;
+            single.slot = match answer.out.fit {
+                Some(fit) => self.atlas.land(
+                    (job.face.ix, job.glyph),
+                    (job.phase, job.stretch),
+                    &fit,
+                    &mut answer.out.coverage,
+                ),
+                None => {
+                    self.waits.inline.bump();
+                    let f = self.stack.face(job.face.ix);
+                    self.atlas
+                        .slot(f, job.face.ix, job.glyph, job.size, job.phase)
+                }
+            }
+            .map(|mut slot| {
+                slot.left += q.nudge.0;
+                slot.top -= q.nudge.1;
+                slot
+            });
+            landed.push(crate::cellmap::MapEntry::of(q.key, Some(single)).with_block(q.cp));
+        });
     }
 
     /// Whether two adjacent glyphs on the face a map entry names can
