@@ -432,12 +432,9 @@ struct Driver {
     line_tip: crate::line_tip::LineTip,
     /// What a copy says, and when it ends (`copied.rs`).
     copied: crate::copied::Signal<Instant>,
-    /// A copy of the selection the compositor has yet to answer, and the
-    /// notice owed once it has (`copied::Asked`).
-    asked: Option<crate::copied::Asked>,
-    /// Whether a program's last `OSC 52` copy went without the keyboard, so
-    /// that its cancel is said as one.
-    program_copy: crate::copied::Keyboard,
+    /// The copy the compositor has yet to answer, the user's or a
+    /// program's, and the notice owed once it has (`copied::Pending`).
+    asked: Option<crate::copied::Pending>,
     /// The lines at rest the frame draws, and what reads them (`lined.rs`).
     lines: crate::lined::Lines,
     /// The view's link slots, which the scan and the link preview read.
@@ -1082,7 +1079,6 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
         line_tip: crate::line_tip::LineTip::default(),
         copied: crate::copied::Signal::new(cfg.message),
         asked: None,
-        program_copy: crate::copied::Keyboard::Here,
         lines: crate::lined::Lines::default(),
         views: crate::lined::ViewLinks::default(),
         uris: {
@@ -1922,12 +1918,13 @@ impl Driver {
             self.clipboard.select,
         );
         let mut uncopied = Copied::Asked;
-        // A program's copies this read, said once after it (`copied.rs`).
+        // A program's copies this read, said once the selections they
+        // asked answer (`copied::Pending`).
         let mut copies = crate::copied::Batch::default();
-        // A program's write to a selection this read, and whether it went
-        // without the keyboard: it replaces a copy of the selection still
-        // pending, whose answer is then the program's.
-        let mut wrote = None;
+        // The selections a program's writes this read asked, each with or
+        // without the keyboard: they replace the copy still pending.
+        let mut wrote = crate::copied::Asked::new(crate::copied::Characters(0));
+        let mut program_wrote = false;
         let mut asked = Vec::new();
         // A program's font changes, performed after the read (`fonts.rs`).
         let mut fonts_asked = Vec::new();
@@ -1959,9 +1956,9 @@ impl Driver {
                     if let Some(line) = warn {
                         crate::warn!("{line}");
                     }
-                    let took = program_copy(window, conn, t, d, select);
-                    if let Some(keyboard) = program_copied(&mut copies, d, took) {
-                        wrote = Some(keyboard);
+                    let took = program_copy(window, conn, t, d, select, &mut wrote);
+                    if program_copied(&mut copies, d, took).is_some() {
+                        program_wrote = true;
                     }
                     match took {
                         Copied::Asked => {}
@@ -2015,12 +2012,15 @@ impl Driver {
         if uncopied == Copied::Unavailable {
             self.uncopied_once();
         }
-        if let Some(keyboard) = wrote {
-            self.asked = None;
-            self.program_copy = keyboard;
-        }
-        if self.copied.program(copies, Instant::now()) == crate::copied::Owes::Frame {
-            self.pending = Pending::Dirty;
+        // A program's write, an emptying included, drops the copy pending
+        // and is said once the selections answer. A read that asked no
+        // selection says what it could not copy now, at a program's pace.
+        match program_wrote {
+            true => {
+                self.asked =
+                    crate::copied::Pending::of(crate::copied::Whose::Program(copies), wrote);
+            }
+            false => self.say_program(copies),
         }
         // The selection after the read: renumbered, or dropped where the
         // read wrote over it, switched or reset (`seat.rs`). A switch takes
@@ -3891,7 +3891,7 @@ impl Driver {
                 Copied::Unavailable => {}
             }
         }
-        self.asked = asked.pending();
+        self.asked = crate::copied::Pending::of(crate::copied::Whose::User, asked);
         if copies.iter().any(|&(_, c)| c == Copied::Unfocused) {
             if let Some(line) = self.clips.sent_unfocused() {
                 crate::warn!("{line}");
@@ -3903,31 +3903,31 @@ impl Driver {
 
     /// **A selection answered the copy pending** (`Event::CopyOwned`,
     /// `Event::CopyCancelled`): once every selection asked has, the copy is
-    /// said, naming those that took it, or "Not copied" where none did. A
-    /// cancel of one asked without the keyboard is said in the log.
+    /// said: the user's naming those that took it, a program's in its own
+    /// words, or "Not copied" where none did. A cancel of one asked
+    /// without the keyboard is said in the log.
     fn copy_answered(&mut self, b: Board, took: crate::copied::Took) {
-        use crate::copied::{Keyboard, Took, Verdict};
-        let how = match self.asked.as_mut() {
-            Some(asked) => asked.answer(app_board(b), took),
-            // No copy of the selection is pending, so the answer is a
-            // program's copy.
-            None => Some(self.program_copy),
+        use crate::copied::{Keyboard, Said, Took};
+        let Some(asked) = self.asked.as_mut() else {
+            return;
         };
+        let how = asked.answer(app_board(b), took);
         if (took, how) == (Took::Cancelled, Some(Keyboard::Away)) {
             if let Some(line) = self.clips.cancelled_unfocused() {
                 crate::warn!("{line}");
             }
         }
-        let Some(asked) = self.asked.as_ref() else {
-            return;
-        };
-        match asked.verdict() {
+        match asked.said() {
             None => {}
-            Some(Verdict::Copied(count, to)) => {
+            Some(Said::Selection(count, to)) => {
                 self.asked = None;
                 self.selection_copied(count, Some(to));
             }
-            Some(Verdict::NotCopied) => {
+            Some(Said::Program(copies)) => {
+                self.asked = None;
+                self.say_program(copies);
+            }
+            Some(Said::NotCopied) => {
                 self.asked = None;
                 if self.copied.not_copied() == crate::copied::Owes::Frame {
                     self.pending = Pending::Dirty;
@@ -3967,6 +3967,14 @@ impl Driver {
     fn give_up_select(&mut self) {
         if let Some((board, source)) = self.select_offer.take() {
             let _ = self.window.give_up(&mut self.conn.sender(), board, source);
+        }
+    }
+
+    /// **A program's copies said at a program's pace** (`copied.rs`): once
+    /// the selections answered, or at once where the read asked none.
+    fn say_program(&mut self, copies: crate::copied::Batch) {
+        if self.copied.program(copies, Instant::now()) == crate::copied::Owes::Frame {
+            self.pending = Pending::Dirty;
         }
     }
 
@@ -5216,10 +5224,10 @@ fn print_file(pdf: &[u8]) -> std::io::Result<std::os::fd::OwnedFd> {
 }
 
 /// **What a program's write `d` leaves in the read's batch, by what it
-/// came to** (`copied.rs`): a copy asked counts its characters and one no
-/// selection could take counts as not kept, so the read's last is said
-/// once after it at a program's pace. The keyboard it was sent with, where
-/// it wrote.
+/// came to** (`copied.rs`): a copy asked, with the keyboard or without it,
+/// counts its characters and one no selection could take counts as not
+/// kept, so the read's last is said once, at a program's pace. The
+/// keyboard it was sent with, where it wrote.
 fn program_copied(
     copies: &mut crate::copied::Batch,
     d: crate::clip::Decision<'_>,
@@ -5233,8 +5241,12 @@ fn program_copied(
             copies.copied(text);
             Some(Keyboard::Here)
         }
+        (Decision::Set(text), Copied::Unfocused) => {
+            copies.copied(text);
+            Some(Keyboard::Away)
+        }
         (Decision::Clear, Copied::Asked) => Some(Keyboard::Here),
-        (_, Copied::Unfocused) => Some(Keyboard::Away),
+        (Decision::Clear, Copied::Unfocused) => Some(Keyboard::Away),
         (Decision::Set(_), Copied::Unavailable) => {
             copies.not_kept();
             None
@@ -5246,13 +5258,15 @@ fn program_copied(
 /// **A program's `OSC 52` write on the seat's selections**: each it names
 /// (`clip::boards`) set or emptied, or nothing where the policy refused
 /// it. `Unavailable` when the compositor could take none of them, and
-/// `Unfocused` when any went without the keyboard.
+/// `Unfocused` when any went without the keyboard. Each selection asked is
+/// marked in `asked`, with the keyboard or without it.
 fn program_copy(
     window: &mut Window,
     conn: &mut baud_wayland::Connection,
     t: &Term<'_>,
     d: crate::clip::Decision<'_>,
     select: crate::config::Select,
+    asked: &mut crate::copied::Asked,
 ) -> Copied {
     use crate::clip::Decision;
     let Some(targets) = t.clipboard().map(|w| w.targets) else {
@@ -5262,12 +5276,19 @@ fn program_copy(
         return Copied::Asked;
     };
     let mut took = Copied::Unavailable;
-    for b in boards.each().map(board_of) {
+    for named in boards.each() {
+        let b = board_of(named);
         let c = match d {
             Decision::Set(text) => window.copy(&mut conn.sender(), b, text),
             Decision::Clear => window.clear(&mut conn.sender(), b),
             Decision::Refused(_) => return Copied::Asked,
         };
+        match (d, c) {
+            (_, Copied::Unavailable) => {}
+            (Decision::Clear, _) => asked.unask(named),
+            (_, Copied::Asked) => asked.ask(named, crate::copied::Keyboard::Here),
+            (_, Copied::Unfocused) => asked.ask(named, crate::copied::Keyboard::Away),
+        }
         took = match (took, c) {
             (_, Copied::Unfocused) | (Copied::Unfocused, _) => Copied::Unfocused,
             (_, Copied::Asked) | (Copied::Asked, _) => Copied::Asked,
@@ -5577,7 +5598,8 @@ mod tests {
     /// the pace**: two such writes in one read leave one not-kept batch,
     /// said once as not copied; a third in the next read, inside the pace,
     /// speaks nothing more. A write sent goes with the keyboard it had,
-    /// and one refused or untaken names none.
+    /// and one refused or untaken names none; one sent without the keyboard
+    /// counts its characters as one sent with it does.
     #[test]
     fn refused_program_copies_are_said_once_within_the_pace() {
         use crate::clip::Decision;
@@ -5611,6 +5633,20 @@ mod tests {
         );
         let refused = Decision::Refused(crate::clip::Refusal::Off);
         assert_eq!(program_copied(&mut kept, refused, Copied::Asked), None);
+
+        // A copy sent without the keyboard counts its characters, as one
+        // sent with it does: the selections' answer says it.
+        let mut away = Batch::default();
+        assert_eq!(
+            program_copied(&mut away, Decision::Set("abcd"), Copied::Unfocused),
+            Some(Keyboard::Away)
+        );
+        let mut later: Signal<Instant> = Signal::new(crate::config::Message::default());
+        assert_eq!(later.program(away, now), Owes::Frame);
+        assert_eq!(
+            later.take_saying().as_deref(),
+            Some("A program copied 4 characters")
+        );
     }
 
     /// **A resize makes no slide frame; a slide makes one**: resized from

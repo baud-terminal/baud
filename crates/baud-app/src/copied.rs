@@ -187,6 +187,13 @@ impl Asked {
         *self.part(b) = Answer::Waiting(keyboard);
     }
 
+    /// `b` emptied since: nothing answers an empty selection, so the copy
+    /// no longer waits on it.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn unask(&mut self, b: crate::clip::Board) {
+        *self.part(b) = Answer::Unasked;
+    }
+
     /// The copy, if any selection was asked.
     pub(crate) fn pending(self) -> Option<Asked> {
         match (self.clipboard, self.primary) {
@@ -225,6 +232,59 @@ impl Asked {
         Some(match CopiedTo::of(&owned) {
             Some(to) => Verdict::Copied(self.count, to),
             None => Verdict::NotCopied,
+        })
+    }
+}
+
+/// **Whose copy the compositor has yet to answer**: the user's, said as a
+/// copy of the selection, or a program's read batch, said as a program's.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Whose {
+    User,
+    Program(Batch),
+}
+
+/// **The one copy the compositor has yet to answer**, and whose it is. A
+/// selection belongs to the copy that last asked it, so a copy asked
+/// replaces the one pending, which then says nothing.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Pending {
+    whose: Whose,
+    asked: Asked,
+}
+
+/// **What a pending copy says** once every selection asked has answered.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Said {
+    /// The user's copy, naming the selections that took it.
+    Selection(Characters, CopiedTo),
+    /// A program's copy that one or more selections took.
+    Program(Batch),
+    /// None took it: "Not copied: the clipboard kept what it had".
+    NotCopied,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl Pending {
+    /// `whose` copy, if any selection was asked.
+    pub(crate) fn of(whose: Whose, asked: Asked) -> Option<Pending> {
+        asked.pending().map(|asked| Pending { whose, asked })
+    }
+
+    /// **`b` answered**, and how the copy was asked of it ([`Asked::answer`]).
+    pub(crate) fn answer(&mut self, b: crate::clip::Board, took: Took) -> Option<Keyboard> {
+        self.asked.answer(b, took)
+    }
+
+    /// What the copy says, once no selection asked is waiting.
+    pub(crate) fn said(&self) -> Option<Said> {
+        Some(match (self.whose, self.asked.verdict()?) {
+            (_, Verdict::NotCopied) => Said::NotCopied,
+            (Whose::User, Verdict::Copied(count, to)) => Said::Selection(count, to),
+            (Whose::Program(batch), Verdict::Copied(..)) => Said::Program(batch),
         })
     }
 }
@@ -762,6 +822,70 @@ mod tests {
         let mut b = Batch::default();
         b.copied(text);
         b
+    }
+
+    /// **A program's copy says what the selections answered, once all
+    /// have**: asked of both, nothing is said while either waits; one owned
+    /// and one cancelled says the program's words; none owned says the
+    /// clipboard kept what it had, whether the compositor refused both or
+    /// another client's copy replaced one before the other was refused. A
+    /// user's copy asked while it waits replaces it, and the program's
+    /// copy then says nothing. A second answer changes nothing.
+    /// Perturbation: say the program's copy on the first answer.
+    #[test]
+    fn a_program_copy_says_what_the_selections_answered() {
+        use crate::clip::Board;
+        let both = || {
+            let mut a = Asked::new(Characters(0));
+            a.ask(Board::Clipboard, Keyboard::Here);
+            a.ask(Board::Primary, Keyboard::Away);
+            Pending::of(Whose::Program(batch("program")), a).expect("asked")
+        };
+        let mut p = both();
+        assert_eq!(p.said(), None, "both wait");
+        assert_eq!(
+            p.answer(Board::Primary, Took::Cancelled),
+            Some(Keyboard::Away)
+        );
+        assert_eq!(p.said(), None, "the clipboard waits");
+        assert_eq!(
+            p.answer(Board::Clipboard, Took::Owned),
+            Some(Keyboard::Here)
+        );
+        assert_eq!(p.said(), Some(Said::Program(batch("program"))));
+        assert_eq!(p.answer(Board::Clipboard, Took::Cancelled), None);
+        assert_eq!(p.said(), Some(Said::Program(batch("program"))));
+        let mut s = signal(Message::default());
+        assert_eq!(s.program(batch("program"), zero()), Owes::Frame);
+        assert_eq!(
+            s.take_saying().as_deref(),
+            Some("A program copied 7 characters")
+        );
+        // Refused: neither selection took it.
+        let mut p = both();
+        p.answer(Board::Clipboard, Took::Cancelled);
+        p.answer(Board::Primary, Took::Cancelled);
+        assert_eq!(p.said(), Some(Said::NotCopied), "refused");
+        // Replaced: another client's copy cancels the primary first.
+        let mut p = both();
+        p.answer(Board::Primary, Took::Cancelled);
+        assert_eq!(p.said(), None, "replaced, the clipboard waits");
+        p.answer(Board::Clipboard, Took::Cancelled);
+        assert_eq!(p.said(), Some(Said::NotCopied), "replaced");
+        assert_eq!(p.answer(Board::Primary, Took::Owned), None);
+        assert_eq!(p.said(), Some(Said::NotCopied), "a second answer");
+        // A user's copy of the clipboard while it waits: the clipboard
+        // belongs to the user's copy, and the program's says nothing.
+        let mut a = Asked::new(Characters(4));
+        a.ask(Board::Clipboard, Keyboard::Here);
+        let mut p = Pending::of(Whose::User, a).expect("asked");
+        assert_eq!(p.answer(Board::Primary, Took::Cancelled), None);
+        assert_eq!(p.said(), None, "the user's copy waits");
+        p.answer(Board::Clipboard, Took::Owned);
+        assert_eq!(
+            p.said(),
+            Some(Said::Selection(Characters(4), CopiedTo::Clipboard))
+        );
     }
 
     /// **A copy says what the selections answered, once all have**: asked
@@ -1504,6 +1628,10 @@ mod tests {
             answered.contains("self.selection_copied(count, Some(to));")
                 && answered.contains("self.copied.not_copied()"),
             "the Linux copy says it once the selections answered"
+        );
+        assert!(
+            answered.contains("self.say_program(copies);"),
+            "a program's Linux copy says it once the selections answered"
         );
         // To VoiceOver through the window's effect queue, whose turn says
         // them.
