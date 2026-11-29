@@ -542,6 +542,24 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
         }
     }
 
+    /// **What a string or a decode has in flight, dropped**
+    /// ([`crate::term::Term::return_to_ground`]): a Sixel's claim let go,
+    /// placing nothing; the kitty transmission and any decode pending, as
+    /// `RIS` drops them; an iTerm2 file in parts; and the string's kind.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn drop_in_flight(&mut self) {
+        if self.cold.str_kind == StrKind::Sixel {
+            self.strs.sixel.abandon(self.images);
+        }
+        self.cold.str_kind = StrKind::Other;
+        self.cold.str_len = ByteLen::ZERO;
+        self.file_reset();
+        let s = &mut *self.strs;
+        s.kitty.reset(self.images, s.kitty_scratch);
+        self.rehook();
+    }
+
     /// The string is complete. Act on it if it is one this core acts on.
     ///
     /// Takes the terminating byte, because `[[source: ctlseqs]]` says a reply

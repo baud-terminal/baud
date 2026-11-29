@@ -8060,6 +8060,29 @@ impl Term<'_> {
     }
 }
 
+impl Term<'_> {
+    /// **Back to ground, nothing in flight**: the sequence, control string
+    /// or character half read is dropped, and so is the image half decoded
+    /// (a Sixel's claim, a kitty transmission, an iTerm2 file in parts), so
+    /// the next byte parses from ground. The screen, the cursor and the
+    /// modes stay. For a driver that stops a read part way, as one whose
+    /// feed failed.
+    pub fn return_to_ground(&mut self) {
+        self.outside_read(ToGround);
+        self.node = crate::graph::after_control_of(self.node);
+    }
+}
+
+/// [`Term::return_to_ground`]'s drop, on a `Paint`.
+struct ToGround;
+
+impl PaintJob for ToGround {
+    type Out = ();
+    fn run<M: crate::bands::BandMode>(self, p: &mut crate::paint::Paint<'_, '_, M>) {
+        p.drop_in_flight();
+    }
+}
+
 #[cfg(test)]
 mod row_watch_numbers {
     use super::*;
