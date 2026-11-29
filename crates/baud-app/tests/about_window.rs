@@ -1043,19 +1043,19 @@ mod checks {
     /// `tag_pattern` reads for a build with no git (`+unknown`, a crates.io
     /// install), never with an empty ref.
     /// Perturbation: the ref taken whole from the identifier fails the dirty
-    /// build; the tag as `v<version>` fails the build with no git.
+    /// build; the tag as `baud-v<version>` fails the build with no git.
     fn the_acknowledgements_line_opens_third_party_md_at_the_build(mtm: MainThreadMarker) {
         let cliff = std::fs::read_to_string(workspace().join("tools/scripts/changelog/cliff.toml"))
             .expect("cliff.toml");
         assert!(
-            cliff.contains("\ntag_pattern = \"^baud-v[0-9]\"\n"),
+            cliff.contains("\ntag_pattern = \"^v[0-9]\"\n"),
             "the baud package's release tags"
         );
         let blob = "https://github.com/baud-terminal/baud/blob";
         for (build, at) in [
             ("1.0.0-unstable.3+0123abc", "0123abc"),
             ("1.0.0-unstable.3+0123abc.dirty", "0123abc"),
-            ("1.0.0-unstable.3+unknown", "baud-v1.0.0-unstable.3"),
+            ("1.0.0-unstable.3+unknown", "v1.0.0-unstable.3"),
         ] {
             let (got, opens) = recorder();
             let about = crate::about::build(mtm, build, "", bundled(None, None), opens)

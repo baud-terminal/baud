@@ -4,7 +4,7 @@
 # UNPARSED group, so it shows up in git-cliff's context instead of
 # vanishing from it. `cargo xtask changelog` fails on any commit in that
 # group and on any commit git-cliff does not read as conventional. The
-# `baud` package's release tag is `baud-v<version>` (`tag_pattern`).
+# release tag is `v<version>` (`tag_pattern`).
 [changelog]
 header = "# Changelog\n"
 body = """
@@ -22,7 +22,7 @@ filter_unconventional = false
 split_commits = false
 protect_breaking_commits = true
 filter_commits = false
-tag_pattern = "^baud-v[0-9]"
+tag_pattern = "^v[0-9]"
 commit_parsers = [
   { message = "^chore(\\(.+\\))?: release", skip = true },
   { message = "^feat", group = "<!-- 0 -->Features" },

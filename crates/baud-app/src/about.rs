@@ -48,10 +48,10 @@ pub(crate) const COPYRIGHT: &str = crate::version::COPYRIGHT;
 pub(crate) const ACKNOWLEDGEMENTS_TIP: &str =
     "The third-party notices in THIRD_PARTY.md on GitHub. Offline, `baud --credits` prints them.";
 
-/// **The release tag of version `v`**, `baud-v<version>`, the form
+/// **The release tag of version `v`**, `v<version>`, the form
 /// `tools/scripts/changelog/cliff.toml`'s `tag_pattern` reads.
 fn release_tag(v: &str) -> String {
-    format!("baud-v{v}")
+    format!("v{v}")
 }
 
 /// **Where the acknowledgements line goes**: THIRD_PARTY.md at the tree
