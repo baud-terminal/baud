@@ -386,12 +386,13 @@ fn two_targets_in_turn_are_each_the_whole_frame_on_radv() {
 }
 
 /// **A staged frame's glyph map is the map as its copy found it**: a
-/// frame submitted and left in flight where the device allows it, then an
-/// entry inserted into the map for every glyph of a screen the frame does
-/// not show. Once the frame has landed, the map its draw read is the host's
-/// at the copy, slot for slot: every entry inserted before it, and none of
-/// those inserted after. The next frame copies the inserted entries alone
-/// beside its `CU`, and the device's map is then the host's.
+/// frame submitted and left in flight where the device allows it, landed,
+/// since the map is written only with no frame in flight, then an entry
+/// inserted into the map for every glyph of a screen the frame does not
+/// show. The map the frame's draw read is the host's at the copy, slot for
+/// slot: every entry inserted before it, and none of those inserted after.
+/// The next frame copies the inserted entries alone beside its `CU`, and
+/// the device's map is then the host's.
 fn staged_map(gpu: &Gpu) {
     let data = jetbrains_mono();
     let faces = [Face::parse(&data).expect("the face")];
@@ -413,6 +414,8 @@ fn staged_map(gpu: &Gpu) {
     let mut other_owned = Owned::new(&WS);
     let mut other = Term::new(other_owned.storage(), &WS);
     feed(&mut other, b"QZJKXW 0123456789 #$%&@ VYqzjkxv");
+    // The map is written only with no frame in flight: the first lands.
+    arms.settle();
     let cleared = arms.map_stats().cleared;
     arms.insert_from(&other);
     assert_eq!(

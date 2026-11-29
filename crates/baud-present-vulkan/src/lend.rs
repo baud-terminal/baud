@@ -20,6 +20,7 @@ use baud_domain::{PackedCell, WcSlice};
 use baud_render::{MapEntry, Resolved};
 use std::marker::PhantomData;
 use std::ops::Range;
+use std::ptr::NonNull;
 
 /// **A type whose every bit pattern is a value**, so a mapping of
 /// zeroed or GPU-written memory may be read as a slice of it.
@@ -60,6 +61,75 @@ pub enum Arm {
 /// A count of elements in a lent buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Elems(pub usize);
+
+/// **A count of a mapping's elements**; its bytes are [`Count::bytes`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Count(usize);
+
+impl Count {
+    /// `n` elements.
+    pub(crate) fn of(n: Elems) -> Count {
+        Count(n.0)
+    }
+
+    /// Its bytes as elements of `T`, if they fit a device size.
+    pub(crate) fn bytes<T>(self) -> Option<vk::DeviceSize> {
+        self.0
+            .checked_mul(size_of::<T>())
+            .and_then(|b| vk::DeviceSize::try_from(b).ok())
+    }
+}
+
+/// **Memory a lending holds for the CPU**: `len` elements of `T` mapped
+/// from the device, or the cached mirror of a mapping. Its holder reaches
+/// it only through `&mut`, and a frame's slices only through a
+/// [`crate::cells::FrameLease`].
+pub(crate) struct Mapping<T> {
+    at: NonNull<T>,
+    len: Count,
+}
+
+impl<T> Mapping<T> {
+    /// # Safety
+    /// `at` is `len` elements of `T`, zeroed and zero a value of `T`, valid
+    /// until the holder frees them, and reached through nothing but this;
+    /// `T` holds no reference and no padding the CPU reads.
+    #[allow(unsafe_code)]
+    pub(crate) unsafe fn new(at: NonNull<T>, len: Count) -> Mapping<T> {
+        Mapping { at, len }
+    }
+
+    /// Its element count.
+    pub(crate) fn len(&self) -> Elems {
+        Elems(self.len.0)
+    }
+
+    /// The elements, for as long as the holder is borrowed.
+    #[allow(unsafe_code)]
+    pub(crate) fn get(&mut self) -> &mut [T] {
+        // SAFETY: `new`'s contract, and `&mut self` makes this the only
+        // slice of it.
+        unsafe { std::slice::from_raw_parts_mut(self.at.as_ptr(), self.len.0) }
+    }
+
+    /// The elements as memory the CPU only writes.
+    pub(crate) fn written(&mut self) -> WcSlice<'_, T> {
+        WcSlice::new(self.get())
+    }
+
+    /// The elements for a frame lease's life `'f`.
+    ///
+    /// # Safety
+    /// No frame in flight reads them, which a [`crate::cells::FrameLease`]
+    /// holds, and nothing reaches them again while `'f` lasts: the lease
+    /// lends each mapping once and hands what it keeps only to code that
+    /// does not.
+    #[allow(unsafe_code)]
+    pub(crate) unsafe fn lent<'f>(&mut self) -> &'f mut [T] {
+        // SAFETY: as above.
+        unsafe { std::slice::from_raw_parts_mut(self.at.as_ptr(), self.len.0) }
+    }
+}
 
 /// **What a lent slice is**, for a test: a mapping of memory with these
 /// flags, a cached mirror of a mapping the CPU only writes, or a mapping
@@ -107,16 +177,18 @@ pub struct Lent<T: Plain> {
     /// Under staging through host memory that is not host-cached, the
     /// mapping, written only from the mirror the slice is.
     mirror: Option<Mirror<T>>,
+    /// What the CPU writes: the mapping, or the mirror where there is one.
+    cpu: Mapping<T>,
     _of: PhantomData<T>,
 }
 
 /// **A cached mirror of a mapping the CPU only writes**: on a host whose
-/// host-visible memory is not host-cached, the slice [`Gpu::lend`] gives is
+/// host-visible memory is not host-cached, the slice a [`Gpu::lend`]ing holds is
 /// an allocation of the same length in cached memory, and [`Lent::record`]
 /// stores each owed range from it into the mapping in order, so the CPU
 /// never reads the mapping.
-struct Mirror<T: 'static> {
-    mapping: WcSlice<'static, T>,
+struct Mirror<T> {
+    mapping: Mapping<T>,
     /// The allocation the slice is, freed with the buffers.
     alloc: Vec<T>,
     stored: Uploaded,
@@ -293,7 +365,7 @@ impl Gpu {
 
     /// **`n` elements of `T` for the cell path on `arm`**, bound as
     /// `usage` (and as a transfer's source or destination under staging),
-    /// and the slice the CPU writes and reads them through, zeroed: the
+    /// holding the slice the CPU writes and reads them through, zeroed: the
     /// mapping where its memory is host-cached, else a cached mirror of it
     /// ([`Mirror`]).
     #[allow(unsafe_code)]
@@ -302,38 +374,36 @@ impl Gpu {
         arm: Arm,
         n: Elems,
         usage: vk::BufferUsageFlags,
-    ) -> Result<(Lent<T>, &'static mut [T]), Failed> {
-        let (mut lent, mapping, cached) = self.lent(arm, n, usage)?;
+    ) -> Result<Lent<T>, Failed> {
+        let (mut lent, cached) = self.lent(arm, n, usage)?;
         if cached == vk::MemoryPropertyFlags::HOST_CACHED {
-            return Ok((lent, mapping));
+            return Ok(lent);
         }
         let mut alloc = zeroed::<T>(n);
-        let at = alloc.as_mut_ptr();
+        let at = NonNull::new(alloc.as_mut_ptr()).ok_or(Failed::NoMemoryType)?;
+        // SAFETY: `alloc` is `n` zeroed elements, `T: Plain` makes zero a
+        // value, and it is moved into `lent` without reallocating; it is
+        // reached only through this mapping, and freed by `Lent::destroy`.
+        let mirror = unsafe { Mapping::new(at, Count::of(n)) };
+        let mapping = std::mem::replace(&mut lent.cpu, mirror);
         lent.mirror = Some(Mirror {
-            mapping: WcSlice::new(mapping),
+            mapping,
             alloc,
             stored: Uploaded::default(),
         });
-        // SAFETY: `alloc` is `n` zeroed elements, `T: Plain` makes zero a
-        // value, and it is moved into `lent` without reallocating; it is
-        // read only through this slice and the shared slice the frame hands
-        // `record`, and freed by `Lent::destroy` after the caller drops the
-        // slice.
-        let mirror = unsafe { std::slice::from_raw_parts_mut(at, n.0) };
-        Ok((lent, mirror))
+        Ok(lent)
     }
 
     /// **`n` elements of `T` for the cell path on `arm` that the CPU only
-    /// writes**, bound as `usage`, and the mapping itself as a [`WcSlice`],
-    /// zeroed, on any host memory.
+    /// writes**, bound as `usage`, holding the mapping itself, zeroed, on
+    /// any host memory, written as a [`WcSlice`] ([`Lent::written`]).
     pub fn lend_written<T: Plain>(
         &self,
         arm: Arm,
         n: Elems,
         usage: vk::BufferUsageFlags,
-    ) -> Result<(Lent<T>, WcSlice<'static, T>), Failed> {
-        let (lent, mapping, _) = self.lent(arm, n, usage)?;
-        Ok((lent, WcSlice::new(mapping)))
+    ) -> Result<Lent<T>, Failed> {
+        Ok(self.lent(arm, n, usage)?.0)
     }
 
     /// **The buffers [`Gpu::lend`] binds and their mapping**, zeroed, and
@@ -344,12 +414,9 @@ impl Gpu {
         arm: Arm,
         n: Elems,
         usage: vk::BufferUsageFlags,
-    ) -> Result<(Lent<T>, &'static mut [T], vk::MemoryPropertyFlags), Failed> {
-        let n = n.0;
-        let bytes = n
-            .checked_mul(size_of::<T>())
-            .and_then(|b| vk::DeviceSize::try_from(b).ok())
-            .ok_or(Failed::NoMemoryType)?;
+    ) -> Result<(Lent<T>, vk::MemoryPropertyFlags), Failed> {
+        let n = Count::of(n);
+        let bytes = n.bytes::<T>().ok_or(Failed::NoMemoryType)?;
         let host_flags = match arm {
             Arm::InPlace => PROPS_IN_PLACE,
             Arm::Staging => host_props(&self.memory()),
@@ -390,13 +457,16 @@ impl Gpu {
         };
         // SAFETY: the mapping is `bytes` long, host-coherent, and stays
         // mapped until `Lent::destroy` frees it; it is zeroed before the
-        // slice is made, and `T: Plain` makes zero (and anything the CPU
-        // writes) a value. The caller writes the slice only while no frame
-        // in flight reads the buffer, the set discipline every lent slice
-        // is under.
-        let slice = unsafe {
+        // mapping is held, `T: Plain` makes zero (and anything the CPU
+        // writes) a value, and nothing else reaches it. A frame's slice of
+        // it is lent only through a `FrameLease`, which no frame in flight
+        // holds.
+        let cpu = unsafe {
             std::ptr::write_bytes(at, 0, usize::try_from(bytes).unwrap_or(0));
-            std::slice::from_raw_parts_mut(at.cast::<T>(), n)
+            match NonNull::new(at.cast::<T>()) {
+                Some(at) => Mapping::new(at, n),
+                None => return Err(Failed::NoMemoryType),
+            }
         };
         Ok((
             Lent {
@@ -406,9 +476,9 @@ impl Gpu {
                 owed: Vec::with_capacity(64),
                 uploaded: Uploaded::default(),
                 mirror: None,
+                cpu,
                 _of: PhantomData,
             },
-            slice,
             cached,
         ))
     }
@@ -436,25 +506,55 @@ impl Gpu {
         &self,
         bytes: Elems,
         usage: vk::BufferUsageFlags,
-    ) -> Result<(Buffer, &'static mut [u8]), Failed> {
+    ) -> Result<(Buffer, Mapping<u8>), Failed> {
         let size = vk::DeviceSize::try_from(bytes.0).map_err(|_| Failed::NoMemoryType)?;
         let (buffer, at) = self.bound(size, usage, PROPS_HOST)?;
-        let Some(at) = at else {
+        let Some(at) = at.and_then(NonNull::new) else {
             self.drop_buffer(buffer);
             return Err(Failed::NoMemoryType);
         };
-        // SAFETY: the mapping is `bytes` long, host-coherent, and stays
-        // mapped until the buffer is freed; the caller writes it only while
-        // no frame in flight reads it.
-        let slice = unsafe {
-            std::ptr::write_bytes(at, 0, bytes.0);
-            std::slice::from_raw_parts_mut(at, bytes.0)
+        // SAFETY: the mapping is `bytes` long, host-coherent, zeroed here,
+        // stays mapped until the buffer is freed, and nothing else reaches
+        // it; the caller writes it only through a `Launch`, which no frame
+        // in flight holds.
+        let mapping = unsafe {
+            std::ptr::write_bytes(at.as_ptr(), 0, bytes.0);
+            Mapping::new(at, Count::of(bytes))
         };
-        Ok((buffer, slice))
+        Ok((buffer, mapping))
     }
 }
 
 impl<T: Plain> Lent<T> {
+    /// **Its slice for a frame lease's life `'f`**: the mapping, or the
+    /// mirror where there is one.
+    ///
+    /// # Safety
+    /// As [`Mapping::lent`].
+    #[allow(unsafe_code)]
+    pub(crate) unsafe fn lent<'f>(&mut self) -> &'f mut [T] {
+        // SAFETY: as above.
+        unsafe { self.cpu.lent() }
+    }
+
+    /// **Its mapping as memory the CPU only writes**, for a lending made
+    /// by [`Gpu::lend_written`].
+    pub(crate) fn written(&mut self) -> WcSlice<'_, T> {
+        self.cpu.written()
+    }
+
+    /// **Its slice**, the mapping or the mirror where there is one, for a
+    /// test that lends outside the cell memory.
+    #[cfg(feature = "test-hooks")]
+    pub fn slice(&mut self) -> &mut [T] {
+        self.cpu()
+    }
+
+    /// **Its slice**, for the cell memory's own writes while it is made.
+    pub(crate) fn cpu(&mut self) -> &mut [T] {
+        self.cpu.get()
+    }
+
     /// The buffer a descriptor binds.
     pub fn buffer(&self) -> vk::Buffer {
         self.device.buffer
@@ -552,7 +652,7 @@ impl<T: Plain> Lent<T> {
                 let span = elem(r.src_offset)..elem(r.src_offset + r.size);
                 let n = span.len();
                 if let Some(from) = src.get(span.clone()) {
-                    m.mapping.slice(span).copy_from(from);
+                    m.mapping.written().slice(span).copy_from(from);
                     m.stored.0 += u64::try_from(n * size_of::<T>()).unwrap_or(0);
                 }
             }
@@ -621,10 +721,15 @@ impl<T: Plain> Lent<T> {
 }
 
 impl Gpu {
-    /// **What `lent` owes, copied now**, and the CPU waits: for a frame
-    /// that records nothing else, and a test's.
-    pub fn settle<T: Plain>(&self, lent: &mut Lent<T>, wrote: &[T]) -> Result<(), Failed> {
+    /// **What `lent` owes, copied now** from the slice it holds, and the
+    /// CPU waits: for a frame that records nothing else, and a test's.
+    #[allow(unsafe_code)]
+    pub fn settle<T: Plain>(&self, lent: &mut Lent<T>) -> Result<(), Failed> {
         let d = self.device.clone();
+        // SAFETY: the slice is only read, while `record` writes the mapping
+        // its mirror stores into, which is other memory, and it is dropped
+        // when the wait returns.
+        let wrote: &[T] = unsafe { lent.lent() };
         self.submit_and_wait(|cb| lent.record(&d, cb, Wrote::Slice(wrote)))
     }
 

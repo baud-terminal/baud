@@ -21,14 +21,14 @@ use crate::chrome::{Chrome, View, scissor};
 use crate::damage::{self, BANDS, Stale, TARGETS, TargetIx};
 use crate::draw::Buffer;
 use crate::frame::{Done, Failed, Gpu, Recorder, Signals, Target, Timeline};
-use crate::lend::{Arm, Elems, Lent, Plain, Uploaded, Wrote};
+use crate::lend::{Arm, Elems, Lent, Mapping, Plain, Uploaded, Wrote};
 use crate::pipeline::{Blend, Fragment, Fx, Pipelines, Skipped};
 use crate::present::{CellState, Prepared};
 use crate::sheets::Sheets;
 use crate::vk::Has;
 use ash::vk;
 use baud_domain::themefile::CellPaint;
-use baud_domain::{Col, Cols, CursorStyle, PackedCell, Row, RowRot, Rows, Stride, WcSlice};
+use baud_domain::{Col, Cols, CursorStyle, PackedCell, Row, RowRot, Rows, Stride};
 use baud_font::Px as FontPx;
 use baud_present_wayland::dmabuf::Point;
 use baud_present_wayland::{Changed, Px, Strip as Damaged};
@@ -39,6 +39,7 @@ use baud_render::{
     Generation, Highlight, Instance, Kind, MAP_BITS, MAP_SLOTS, MASK_RECORD, MapEntry,
     MapGeneration, Reach, Redraw, Region, Renderer, Resolved, RowSet, StyleStamp, Tally, TextFace,
 };
+use std::marker::PhantomData;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 /// The shape pass's slots a cell, `SHAPE_SLOTS` in `cells.glsl`.
@@ -180,32 +181,222 @@ pub struct CellSizes {
 }
 
 /// **The slices `baud_render::cell_frame::build` writes**, one of each a
-/// set, and the two glyph maps' entries, each taken once for
-/// `GlyphMap::over`.
+/// set, and the two glyph maps' entries, each taken once by the map
+/// resumed over them: from a [`FrameLease`] for one frame, or over the
+/// caller's own memory ([`CellSlices::over`]).
 pub struct CellSlices<'f> {
-    pub copies: [&'f mut [PackedCell]; SETS],
-    pub styles: [&'f mut [Resolved]; SETS],
-    pub overlay: [&'f mut [u8]; SETS],
-    pub maps: [Option<&'f mut [MapEntry]>; 2],
+    pub(crate) copies: [&'f mut [PackedCell]; SETS],
+    pub(crate) styles: [&'f mut [Resolved]; SETS],
+    pub(crate) overlay: [&'f mut [u8]; SETS],
+    pub(crate) maps: [Option<&'f mut [MapEntry]>; 2],
 }
 
-impl CellSlices<'_> {
-    /// Each set's slices lent for one frame; the maps stay where they
-    /// are.
-    pub(crate) fn lend(&mut self) -> CellSlices<'_> {
+impl<'f> CellSlices<'f> {
+    /// **Slices over the caller's memory**, which no frame on the device
+    /// reads: each set's copy, renditions and overlay, and one glyph map's
+    /// entries.
+    pub fn over(
+        copies: [&'f mut [PackedCell]; SETS],
+        styles: [&'f mut [Resolved]; SETS],
+        overlay: [&'f mut [u8]; SETS],
+        map: &'f mut [MapEntry],
+    ) -> CellSlices<'f> {
         CellSlices {
-            copies: self.copies.each_mut().map(|s| &mut **s),
-            styles: self.styles.each_mut().map(|s| &mut **s),
-            overlay: self.overlay.each_mut().map(|s| &mut **s),
-            maps: [None, None],
+            copies,
+            styles,
+            overlay,
+            maps: [Some(map), None],
         }
+    }
+
+    /// Each set's copy.
+    pub fn copies(&mut self) -> &mut [&'f mut [PackedCell]; SETS] {
+        &mut self.copies
+    }
+
+    /// Each set's renditions.
+    pub fn styles(&mut self) -> &mut [&'f mut [Resolved]; SETS] {
+        &mut self.styles
+    }
+
+    /// Each set's overlay.
+    pub fn overlay(&mut self) -> &mut [&'f mut [u8]; SETS] {
+        &mut self.overlay
+    }
+
+    /// The glyph map `side`'s entries, taken: none once taken.
+    pub fn take_map(&mut self, side: MapSide) -> Option<&'f mut [MapEntry]> {
+        side.of(&mut self.maps).take()
+    }
+}
+
+/// **The cell memory with no frame in flight** ([`CellMemory::lease`]):
+/// every set's slices, lent through it once ([`FrameLease::lend`]).
+///
+/// A slice written after the frame it was lent for is submitted does not
+/// compile: the slices go into the build that makes the frame ready.
+///
+/// ```compile_fail,E0505
+/// # use baud_core::{Seal, Term};
+/// # use baud_present_vulkan::cells::{CellMemory, Finish};
+/// # use baud_present_vulkan::frame::{Gpu, Target};
+/// # use baud_present_vulkan::pipeline::Pipelines;
+/// # use baud_present_vulkan::present::{Built, CellState, Inputs};
+/// # use baud_present_vulkan::sheets::Sheets;
+/// # use baud_render::{Damage, Renderer};
+/// # #[allow(clippy::too_many_arguments)]
+/// fn w1(gpu: &Gpu, pipes: &mut Pipelines, mem: &mut CellMemory, sheets: &mut Sheets,
+///       cells: &mut CellState, r: &mut Renderer<'_, '_>, term: &Term<'_>, seal: Seal,
+///       inputs: &Inputs<'_>, t: &Target, finish: Finish<'_>) {
+///     let Some(lease) = mem.lease() else { return };
+///     let (mut s, launch) = lease.lend();
+///     let kept = &mut s.copies()[0];
+///     let size = (baud_font::Px::of(8), baud_font::Px::of(8));
+///     let Ok(Built::Cells(p)) =
+///         cells.build(s, r, term, seal, inputs, Damage::Full, size, |_| None)
+///     else {
+///         return;
+///     };
+///     let _ = gpu.draw_cells(pipes, launch, sheets, &p, r.atlas_mut(), t, finish);
+///     kept[0] = baud_domain::PackedCell::EMPTY;
+/// }
+/// ```
+///
+/// Nor does one written through a reborrow handed to the build in its
+/// place: the frame's brand makes the reborrow last as long as the lease.
+///
+/// ```compile_fail,E0506
+/// # use baud_core::{Seal, Term};
+/// # use baud_present_vulkan::cells::{CellMemory, CellSlices, Finish};
+/// # use baud_present_vulkan::frame::{Gpu, Target};
+/// # use baud_present_vulkan::pipeline::Pipelines;
+/// # use baud_present_vulkan::present::{Built, CellState, Inputs};
+/// # use baud_present_vulkan::sheets::Sheets;
+/// # use baud_render::{Damage, Renderer};
+/// # #[allow(clippy::too_many_arguments)]
+/// fn w2(gpu: &Gpu, pipes: &mut Pipelines, mem: &mut CellMemory, sheets: &mut Sheets,
+///       cells: &mut CellState, r: &mut Renderer<'_, '_>, term: &Term<'_>, seal: Seal,
+///       inputs: &Inputs<'_>, t: &Target, finish: Finish<'_>) {
+///     let Some(lease) = mem.lease() else { return };
+///     let (mut s, launch) = lease.lend();
+///     let mut map = baud_render::GlyphMap::backing();
+///     let mut copies = core::mem::take(s.copies());
+///     let mut styles = core::mem::take(s.styles());
+///     let mut overlay = core::mem::take(s.overlay());
+///     let [c0, c1] = &mut copies;
+///     let [s0, s1] = &mut styles;
+///     let [o0, o1] = &mut overlay;
+///     let short = CellSlices::over(
+///         [&mut **c0, &mut **c1], [&mut **s0, &mut **s1], [&mut **o0, &mut **o1], &mut map,
+///     );
+///     let size = (baud_font::Px::of(8), baud_font::Px::of(8));
+///     let Ok(Built::Cells(p)) =
+///         cells.build(short, r, term, seal, inputs, Damage::Full, size, |_| None)
+///     else {
+///         return;
+///     };
+///     let _ = gpu.draw_cells(pipes, launch, sheets, &p, r.atlas_mut(), t, finish);
+///     copies[0][0] = baud_domain::PackedCell::EMPTY;
+/// }
+/// ```
+///
+/// And no set's slice is reached without a lease: the cell memory has no
+/// accessor for one.
+///
+/// ```compile_fail,E0599
+/// # use baud_present_vulkan::cells::CellMemory;
+/// fn w3(mem: &mut CellMemory) {
+///     mem.copies()[0][0] = baud_domain::PackedCell::EMPTY;
+/// }
+/// ```
+///
+/// The control: lent, built, submitted, then landed, and no lease while
+/// the frame flies.
+///
+/// ```no_run
+/// # use baud_core::{Seal, Term};
+/// # use baud_present_vulkan::cells::{CellMemory, Finish, Landing};
+/// # use baud_present_vulkan::frame::{Gpu, Target};
+/// # use baud_present_vulkan::pipeline::Pipelines;
+/// # use baud_present_vulkan::present::{Built, CellState, Inputs};
+/// # use baud_present_vulkan::sheets::Sheets;
+/// # use baud_render::{Damage, Renderer};
+/// # #[allow(clippy::too_many_arguments)]
+/// fn control(gpu: &Gpu, pipes: &mut Pipelines, mem: &mut CellMemory, sheets: &mut Sheets,
+///            cells: &mut CellState, r: &mut Renderer<'_, '_>, term: &Term<'_>, seal: Seal,
+///            inputs: &Inputs<'_>, t: &Target, finish: Finish<'_>) {
+///     let Some(lease) = mem.lease() else { return };
+///     let (s, launch) = lease.lend();
+///     let size = (baud_font::Px::of(8), baud_font::Px::of(8));
+///     let Ok(Built::Cells(p)) =
+///         cells.build(s, r, term, seal, inputs, Damage::Full, size, |_| None)
+///     else {
+///         return;
+///     };
+///     let _ = gpu.draw_cells(pipes, launch, sheets, &p, r.atlas_mut(), t, finish);
+///     p.commit();
+///     while mem.land(gpu, sheets) == Ok(Landing::Flying) {
+///         assert!(mem.lease().is_none());
+///     }
+/// }
+/// ```
+pub struct FrameLease<'f> {
+    mem: &'f mut CellMemory,
+    _brand: PhantomData<fn(&'f ()) -> &'f ()>,
+}
+
+/// **What submits the frame a lease lent for**: the cell memory without
+/// its slices, which [`Gpu::draw_cells`] consumes.
+pub struct Launch<'f> {
+    mem: &'f mut CellMemory,
+    _brand: PhantomData<fn(&'f ()) -> &'f ()>,
+}
+
+impl<'f> FrameLease<'f> {
+    /// **Each set's copy, renditions and overlay, and the two maps'
+    /// entries, for one frame**; and what submits it.
+    #[allow(unsafe_code)]
+    pub fn lend(self) -> (CellSlices<'f>, Launch<'f>) {
+        let mem = self.mem;
+        let mut at = mem.sets.iter_mut();
+        let mut next = || at.next();
+        let mut sets: [Option<&mut CellSet>; SETS] = core::array::from_fn(|_| next());
+        // SAFETY: the lease is taken only with no frame in flight, and
+        // `lend` consumes it, so each mapping is lent once for `'f`; the
+        // `Launch` handed beside the slices reaches only the memory they
+        // are not (`Gpu::draw_cells`).
+        let slices = CellSlices {
+            copies: sets.each_mut().map(|s| match s {
+                Some(s) => unsafe { s.grid.lent() },
+                None => &mut [],
+            }),
+            styles: sets.each_mut().map(|s| match s {
+                Some(s) => unsafe { s.styles.lent() },
+                None => &mut [],
+            }),
+            overlay: sets.each_mut().map(|s| match s {
+                Some(s) => {
+                    let used = s.overlay_used.0;
+                    let all = unsafe { s.overlay.lent() };
+                    let n = used.min(all.len());
+                    &mut all[..n]
+                }
+                None => &mut [],
+            }),
+            maps: mem.maps.each_mut().map(|m| Some(unsafe { m.lent() })),
+        };
+        let launch = Launch {
+            mem,
+            _brand: PhantomData,
+        };
+        (slices, launch)
     }
 }
 
 /// A host-visible buffer and its mapping.
 struct Mapped {
     buffer: Buffer,
-    bytes: &'static mut [u8],
+    bytes: Mapping<u8>,
 }
 
 /// How many uniforms an instance draw of the cell path binds: the grid's,
@@ -229,12 +420,12 @@ struct CellSet {
     styles_len: Elems,
     overlay: Lent<u8>,
     overlay_len: Elems,
+    /// The overlay's bytes a frame is lent: a byte a cell of the rows.
+    overlay_used: Elems,
     cu: Lent<u32>,
-    cu_mem: WcSlice<'static, u32>,
+    /// Each draw row's base into the set's table, written by the host
+    /// (`Renderer::cell_bases`).
     seg_base: Lent<u32>,
-    /// `seg_base` as the host writes it: each draw row's base into the
-    /// set's table (`Renderer::cell_bases`).
-    seg_mem: WcSlice<'static, u32>,
     seg_len: Elems,
     /// Set 0 of the cell layout.
     set: vk::DescriptorSet,
@@ -251,7 +442,7 @@ struct CellSet {
     /// Under staging, what the device's copies hold: the screen its grid
     /// was last given, the table its renditions were, and the overlay as
     /// it was last given (empty before the first frame). On either arm, the
-    /// bases `seg_mem` was last written at.
+    /// bases `seg_base` was last written at.
     holds: Option<ScreenGen>,
     styled: Option<StyleStamp>,
     based: Option<BaseStamp>,
@@ -724,11 +915,11 @@ impl Making<'_> {
         arm: Arm,
         n: Elems,
         usage: vk::BufferUsageFlags,
-    ) -> Result<(Lent<T>, &'static mut [T]), Failed> {
-        let (lent, slice) = self.gpu.lend::<T>(arm, n, usage)?;
+    ) -> Result<Lent<T>, Failed> {
+        let lent = self.gpu.lend::<T>(arm, n, usage)?;
         self.made
             .extend(lent.buffers().map(|b| Made::Buffer(b.buffer, b.memory)));
-        Ok((lent, slice))
+        Ok(lent)
     }
 
     /// [`Gpu::lend_written`], its buffers kept.
@@ -737,11 +928,11 @@ impl Making<'_> {
         arm: Arm,
         n: Elems,
         usage: vk::BufferUsageFlags,
-    ) -> Result<(Lent<T>, WcSlice<'static, T>), Failed> {
-        let (lent, slice) = self.gpu.lend_written::<T>(arm, n, usage)?;
+    ) -> Result<Lent<T>, Failed> {
+        let lent = self.gpu.lend_written::<T>(arm, n, usage)?;
         self.made
             .extend(lent.buffers().map(|b| Made::Buffer(b.buffer, b.memory)));
-        Ok((lent, slice))
+        Ok(lent)
     }
 
     /// [`Gpu::mapped`], its buffer kept.
@@ -779,7 +970,7 @@ impl CellMemory {
         pipes: &Pipelines,
         arm: Arm,
         sizes: CellSizes,
-    ) -> Result<(CellMemory, CellSlices<'static>), Failed> {
+    ) -> Result<CellMemory, Failed> {
         let d = &gpu.device;
         let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
         let per_set = 1 + INSTANCE_US;
@@ -816,29 +1007,26 @@ impl CellMemory {
         gpu.call()?;
         // SAFETY: the pool holds it.
         let atlas = unsafe { d.allocate_descriptor_sets(&alloc) }?[0];
-        let (map0, map0_mem) = making.lend::<MapEntry>(arm, Elems(MAP_SLOTS), storage)?;
-        let (map1, map1_mem) = making.lend::<MapEntry>(arm, Elems(MAP_SLOTS), storage)?;
-        let mut copies = Vec::with_capacity(SETS);
-        let mut styles_lent = Vec::with_capacity(SETS);
-        let mut overlays = Vec::with_capacity(SETS);
+        let map0 = making.lend::<MapEntry>(arm, Elems(MAP_SLOTS), storage)?;
+        let map1 = making.lend::<MapEntry>(arm, Elems(MAP_SLOTS), storage)?;
         let rows1 = sizes.rows.index().saturating_add(1);
         let grid_len = Elems(rows1.saturating_mul(sizes.stride.index()));
         let overlay_bytes = sizes.cols.index().saturating_mul(rows1);
         let overlay_len = Elems(overlay_bytes.div_ceil(4).saturating_mul(4).max(4));
         let mut sets = Vec::with_capacity(SETS);
         for _ in 0..SETS {
-            let (grid, copy) = making.lend::<PackedCell>(arm, grid_len, storage)?;
-            copy.fill(PackedCell::EMPTY);
-            let (styles, styles_mem) = making.lend::<Resolved>(arm, sizes.styles, storage)?;
-            styles_mem.fill(Resolved::default());
-            let (overlay, overlay_mem) = making.lend::<u8>(arm, overlay_len, storage)?;
-            let (cu, cu_mem) = making.lend_written::<u32>(
+            let mut grid = making.lend::<PackedCell>(arm, grid_len, storage)?;
+            grid.cpu().fill(PackedCell::EMPTY);
+            let mut styles = making.lend::<Resolved>(arm, sizes.styles, storage)?;
+            styles.cpu().fill(Resolved::default());
+            let overlay = making.lend::<u8>(arm, overlay_len, storage)?;
+            let cu = making.lend_written::<u32>(
                 arm,
                 Elems(CU_WORDS),
                 vk::BufferUsageFlags::UNIFORM_BUFFER,
             )?;
             let seg_len = Elems(rows1);
-            let (seg_base, seg_mem) = making.lend_written::<u32>(arm, seg_len, storage)?;
+            let seg_base = making.lend_written::<u32>(arm, seg_len, storage)?;
             let layouts = [
                 pipes.cell_set,
                 pipes.sets[0],
@@ -866,10 +1054,9 @@ impl CellMemory {
                 styles_len: sizes.styles,
                 overlay,
                 overlay_len,
+                overlay_used: Elems(overlay_bytes),
                 cu,
-                cu_mem,
                 seg_base,
-                seg_mem,
                 seg_len,
                 set: made[0],
                 inst: [made[1], made[2], made[3], made[4]],
@@ -887,16 +1074,7 @@ impl CellMemory {
             set.write_own(d);
             set.write_records(d);
             sets.push(set);
-            copies.push(copy);
-            styles_lent.push(styles_mem);
-            overlays.push(&mut overlay_mem[..overlay_bytes]);
         }
-        let slices = CellSlices {
-            copies: copies.try_into().map_err(|_| Failed::Outside)?,
-            styles: styles_lent.try_into().map_err(|_| Failed::Outside)?,
-            overlay: overlays.try_into().map_err(|_| Failed::Outside)?,
-            maps: [Some(map0_mem), Some(map1_mem)],
-        };
         let recorder = gpu.recorder()?;
         making
             .made
@@ -946,31 +1124,28 @@ impl CellMemory {
             Has::No => None,
         };
         making.whole();
-        Ok((
-            CellMemory {
-                arm,
-                sets,
-                maps: [map0, map1],
-                given: [vec![None; MAP_SLOTS], vec![None; MAP_SLOTS]],
-                pool,
-                atlas,
-                atlas_bound: None,
-                images_skipped: Skipped::default(),
-                trail_skipped: Skipped::default(),
-                recorder,
-                sync,
-                flight: Flight::Idle,
-                stamps,
-                fragments,
-                times: crate::timing::GpuTimes::default(),
-                targets: Vec::with_capacity(TARGETS),
-                stale: Stale::new(),
-                bands: Vec::with_capacity(baud_render::REDRAW_ROWS),
-                shown: Redraw::Whole,
-                strips: Vec::with_capacity(BANDS),
-            },
-            slices,
-        ))
+        Ok(CellMemory {
+            arm,
+            sets,
+            maps: [map0, map1],
+            given: [vec![None; MAP_SLOTS], vec![None; MAP_SLOTS]],
+            pool,
+            atlas,
+            atlas_bound: None,
+            images_skipped: Skipped::default(),
+            trail_skipped: Skipped::default(),
+            recorder,
+            sync,
+            flight: Flight::Idle,
+            stamps,
+            fragments,
+            times: crate::timing::GpuTimes::default(),
+            targets: Vec::with_capacity(TARGETS),
+            stale: Stale::new(),
+            bands: Vec::with_capacity(baud_render::REDRAW_ROWS),
+            shown: Redraw::Whole,
+            strips: Vec::with_capacity(BANDS),
+        })
     }
 
     /// **Every byte frames have copied from staging** into the cell path's
@@ -1120,6 +1295,19 @@ impl CellMemory {
     /// and the next GPU frame into each draws them.
     pub fn drawn_elsewhere(&mut self, changed: Redraw) {
         self.stale.elsewhere(changed);
+    }
+
+    /// **Every set's memory for one frame**, with no frame in flight: none
+    /// while one flies, which [`CellMemory::land`] or
+    /// [`CellMemory::settle`] meets first.
+    pub fn lease(&mut self) -> Option<FrameLease<'_>> {
+        match self.flight {
+            Flight::Idle => Some(FrameLease {
+                mem: self,
+                _brand: PhantomData,
+            }),
+            Flight::InFlight { .. } => None,
+        }
     }
 
     /// **The frame in flight, met if it has finished**: asked of its fence
@@ -1456,7 +1644,7 @@ impl CellSet {
     /// **The records' buffer at least `bytes` long**: made anew, at the
     /// next power of two, only when it is shorter.
     fn hold_records(&mut self, gpu: &Gpu, bytes: Elems) -> Result<(), Failed> {
-        if self.records.bytes.len() >= bytes.0 {
+        if self.records.bytes.len().0 >= bytes.0 {
             return Ok(());
         }
         let want = bytes
@@ -1473,7 +1661,7 @@ impl CellSet {
     /// Uniform slot `k` written with `u`.
     fn put_u(&mut self, k: Elems, u: &[f32; 12]) {
         let at = k.0 * U_PITCH;
-        for (dst, f) in self.us.bytes[at..at + U_BYTES]
+        for (dst, f) in self.us.bytes.get()[at..at + U_BYTES]
             .as_chunks_mut::<4>()
             .0
             .iter_mut()
@@ -1826,26 +2014,25 @@ impl Gpu {
     /// [`CellMemory::images_skipped`]; an effect trail's records are not
     /// drawn and are counted in [`CellMemory::trail_skipped`].
     #[allow(unsafe_code, clippy::too_many_lines, clippy::too_many_arguments)]
-    pub fn draw_cells(
+    pub fn draw_cells<'f>(
         &self,
         pipes: &mut Pipelines,
-        mem: &mut CellMemory,
+        launch: Launch<'f>,
         sheets: &mut Sheets,
-        prepared: &Prepared<'_>,
+        prepared: &Prepared<'f>,
         atlas: &mut Atlas,
         t: &Target,
         finish: Finish<'_>,
     ) -> Result<CellDrawn, Failed> {
+        // No frame flies: the lease the launch came from is taken only at
+        // `Flight::Idle`. What the frame's slices are is not reached here.
+        let mem = launch.mem;
         let d = &self.device;
         let input = &prepared.input;
         let set = input.set.0;
         if set >= mem.sets.len() {
             return Err(Failed::Outside);
         }
-        // Nothing the frame before reads is written while it flies: a
-        // caller that draws meanwhile waits for it here, which the
-        // presenter never does (`Presenter::frame` answers busy).
-        mem.settle(self, sheets)?;
         let (_, rows) = prepared.grid;
         let slide_rows = usize::from(input.slide.is_some());
         let draw_rows = rows.index().saturating_add(slide_rows);
@@ -1891,6 +2078,7 @@ impl Gpu {
         for (i, (chunk, inst)) in s
             .records
             .bytes
+            .get()
             .as_chunks_mut::<{ Instance::BYTES }>()
             .0
             .iter_mut()
@@ -1936,8 +2124,9 @@ impl Gpu {
         for (k, st) in strips.iter().enumerate() {
             s.put_u(Elems(k + 1), &st.u(cell_px, (side_m, side_c)));
         }
+        let mut cu_mem = s.cu.written();
         for (i, word) in cu.0.iter().enumerate() {
-            s.cu_mem.set(i, word.0);
+            cu_mem.set(i, word.0);
         }
         s.last = cu;
         // Each draw row's base into the set's table, written when the bases
@@ -1946,12 +2135,13 @@ impl Gpu {
         // than cut short.
         let (bases, stamp) = (&prepared.next.bases[..], prepared.based);
         if s.based != Some(stamp) {
-            let len = s.seg_mem.len();
+            let mut seg_mem = s.seg_base.written();
+            let len = seg_mem.len();
             if bases.len() > len {
                 return Err(Failed::Outside);
             }
-            s.seg_mem.slice(0..bases.len()).copy_from(bases);
-            s.seg_mem.slice(bases.len()..len).fill(0);
+            seg_mem.slice(0..bases.len()).copy_from(bases);
+            seg_mem.slice(bases.len()..len).fill(0);
             s.seg_base.owe(0..s.seg_len.0);
             s.based = Some(stamp);
         }
@@ -2005,7 +2195,7 @@ impl Gpu {
         // waited for -- a pipeline still building leaves the trail undrawn,
         // counted, and its build wakes the loop.
         let trail_pipes: Option<Vec<vk::Pipeline>> = {
-            let fx_u = &mut mem.sets[set].fx_u.bytes;
+            let fx_u = mem.sets[set].fx_u.bytes.get();
             let mut put = |floats: &[f32]| {
                 for (at, f) in fx_u.as_chunks_mut::<4>().0.iter_mut().zip(floats) {
                     at.copy_from_slice(&f.to_le_bytes());

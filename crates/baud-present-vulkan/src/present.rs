@@ -54,8 +54,8 @@ use baud_present_wayland::{Changed, Px};
 use baud_render::cell_frame::{CellInputs, CellParts, build_with};
 use baud_render::screens::{SETS, Screens, SetIx};
 use baud_render::{
-    BaseStamp, Candidate, Composition, Damage, GlyphMap, Instance, Kind, Leaving, Lent, Overlay,
-    Redraw, Renderer, SelectedSpan, StyleStamp,
+    BaseStamp, Candidate, Composition, Damage, GlyphMap, Instance, Kind, Leaving, Lent, MapKept,
+    Overlay, Redraw, Renderer, SelectedSpan, StyleStamp,
 };
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
@@ -210,7 +210,9 @@ struct Slot {
 /// records and grounds a frame builds, and the frame drawn last. The
 /// slices a frame is built into are lent to each [`CellState::build`].
 pub struct CellState {
-    map: GlyphMap<'static>,
+    /// The glyph map without its entries, resumed over the entries each
+    /// frame is lent; none only while a build holds it.
+    map: Option<MapKept>,
     exceptions: Overlay,
     screens: Screens,
     stamps: [StyleStamp; SETS],
@@ -274,11 +276,11 @@ pub struct Prepared<'f> {
 }
 
 impl CellState {
-    /// **The state of a cell path whose glyph map is `map`**, before its
-    /// first frame.
-    pub fn new(map: GlyphMap<'static>) -> CellState {
+    /// **The state of a cell path whose glyph map, split from its entries,
+    /// is `map`**, before its first frame.
+    pub fn new(map: MapKept) -> CellState {
         CellState {
-            map,
+            map: Some(map),
             exceptions: Overlay::new(),
             screens: Screens::ringed(),
             stamps: [StyleStamp::default(); SETS],
@@ -352,16 +354,20 @@ impl CellState {
             mut copies,
             mut styles,
             mut overlay,
-            ..
+            maps: [first, _],
         } = lent;
-        let Some(frame) = build_with(
+        let (Some(entries), Some(kept)) = (first, self.map.take()) else {
+            return Err(Failed::Outside);
+        };
+        let mut map = GlyphMap::resume(entries, kept);
+        let frame = build_with(
             renderer,
             term,
             seal,
             &damage,
             &cell_inputs,
             &mut CellParts {
-                map: &mut self.map,
+                map: &mut map,
                 exceptions: &mut self.exceptions,
                 screens: &mut self.screens,
                 copies_mem: &mut copies,
@@ -376,7 +382,11 @@ impl CellState {
             },
             &mut self.used,
             || Some(SetIx(0)),
-        ) else {
+        );
+        let (reach, map_gen) = (map.reach(), map.generation());
+        let (entries, kept) = map.into_parts();
+        self.map = Some(kept);
+        let Some(frame) = frame else {
             return Err(Failed::Outside);
         };
         let at = frame.at.0;
@@ -401,14 +411,14 @@ impl CellState {
             chrome: frame.chrome,
             slide: None,
             table: self.stamps[at],
-            reach: self.map.reach(),
-            map: (self.map.entries(), MapSide::First),
+            reach,
+            map: (&*entries, MapSide::First),
             screen: self.screens.now(),
             overlay,
             cells,
             styles,
             moving: (Elems(frame.moving.0), Elems(frame.moving.1)),
-            map_gen: self.map.generation(),
+            map_gen,
         };
         let mut prepared = Prepared::with(renderer, input, size, &mut self.last);
         prepared.cold = frame.cold;
@@ -465,7 +475,6 @@ pub struct Presenter {
     pipes: Pipelines,
     mem: CellMemory,
     sheets: Sheets,
-    lent: CellSlices<'static>,
     cells: CellState,
     slots: Vec<Slot>,
     next: TargetIx,
@@ -513,20 +522,22 @@ impl Presenter {
         // A failure part way destroys what the steps before it made: the
         // memory when the glyph map or the sheets fail, the pipelines when
         // anything after them does.
-        let made = CellMemory::new(gpu, &pipes, arm, sizes).and_then(|(mem, mut lent)| {
-            let held = lent.maps[0]
-                .take()
-                .ok_or(Failed::Outside)
-                .and_then(|m| Ok((m, gpu.sheets(&baud_domain::contrast::CURVES[..])?)));
+        let made = CellMemory::new(gpu, &pipes, arm, sizes).and_then(|mut mem| {
+            let map = mem
+                .lease()
+                .and_then(|lease| lease.lend().0.take_map(MapSide::First))
+                .map(|m| GlyphMap::over(m).into_parts().1)
+                .ok_or(Failed::Outside);
+            let held = map.and_then(|m| Ok((m, gpu.sheets(&baud_domain::contrast::CURVES[..])?)));
             match held {
-                Ok((m, sheets)) => Ok((mem, lent, sheets, GlyphMap::over(m))),
+                Ok((map, sheets)) => Ok((mem, sheets, map)),
                 Err(e) => {
                     mem.destroy(gpu);
                     Err(e)
                 }
             }
         });
-        let (mem, lent, sheets, map) = match made {
+        let (mem, sheets, map) = match made {
             Ok(made) => made,
             Err(e) => {
                 pipes.destroy();
@@ -537,7 +548,6 @@ impl Presenter {
             pipes,
             mem,
             sheets,
-            lent,
             cells: CellState::new(map),
             slots: Vec::new(),
             next: TargetIx(0),
@@ -663,8 +673,13 @@ impl Presenter {
             (FontPx::of(t.width.0), FontPx::of(t.height.0))
         };
         let pipes = &mut self.pipes;
+        // The lease is there: the frame in flight landed above.
+        let Some(lease) = self.mem.lease() else {
+            return Err(Failed::Outside);
+        };
+        let (slices, launch) = lease.lend();
         let built = self.cells.build(
-            self.lent.lend(),
+            slices,
             renderer,
             term,
             seal,
@@ -706,7 +721,7 @@ impl Presenter {
         };
         let drawn = gpu.draw_cells(
             &mut self.pipes,
-            &mut self.mem,
+            launch,
             &mut self.sheets,
             &prepared,
             renderer.atlas_mut(),
@@ -746,6 +761,7 @@ impl Presenter {
     /// `back` lines up under `seal` (`cell_frame::prepare`): the atlas, the
     /// shaper's caches and the map warmed, no set written. What the driver
     /// calls on a map and a resize, before the first frame is asked for.
+    /// Nothing is warmed while a frame flies: the map's entries are its.
     pub fn prepare(
         &mut self,
         renderer: &mut Renderer<'_, '_>,
@@ -753,18 +769,27 @@ impl Presenter {
         seal: Seal,
         back: Rows,
     ) {
+        let Some(lease) = self.mem.lease() else {
+            return;
+        };
+        let (mut slices, _) = lease.lend();
+        let (Some(entries), Some(kept)) = (slices.take_map(MapSide::First), self.cells.map.take())
+        else {
+            return;
+        };
+        let mut map = GlyphMap::resume(entries, kept);
         baud_render::cell_frame::prepare(
             renderer,
             term,
             seal,
             back,
             &mut CellParts {
-                map: &mut self.cells.map,
+                map: &mut map,
                 exceptions: &mut self.cells.exceptions,
                 screens: &mut self.cells.screens,
-                copies_mem: &mut self.lent.copies,
-                styles_mem: &mut self.lent.styles,
-                overlay_mem: &mut self.lent.overlay,
+                copies_mem: &mut slices.copies,
+                styles_mem: &mut slices.styles,
+                overlay_mem: &mut slices.overlay,
                 style_stamps: &mut self.cells.stamps,
                 lent: &mut self.cells.lending,
                 candidates: &mut self.cells.candidates,
@@ -773,6 +798,7 @@ impl Presenter {
                 lent_used: &mut self.cells.lent_used,
             },
         );
+        self.cells.map = Some(map.into_parts().1);
     }
 
     /// **A wake for the frame owed**, where every target waits for its
@@ -1034,6 +1060,7 @@ mod tests {
         copies: [Vec<PackedCell>; SETS],
         styles: [Vec<Resolved>; SETS],
         overlay: [Vec<u8>; SETS],
+        map: Vec<baud_render::MapEntry>,
     }
 
     impl Heap {
@@ -1047,16 +1074,17 @@ mod tests {
                 }),
                 styles: core::array::from_fn(|_| vec![Resolved::default(); styles]),
                 overlay: core::array::from_fn(|_| vec![0; cols.index() * rows1]),
+                map: GlyphMap::backing(),
             }
         }
 
         fn lend(&mut self) -> CellSlices<'_> {
-            CellSlices {
-                copies: self.copies.each_mut().map(|v| &mut v[..]),
-                styles: self.styles.each_mut().map(|v| &mut v[..]),
-                overlay: self.overlay.each_mut().map(|v| &mut v[..]),
-                maps: [None, None],
-            }
+            CellSlices::over(
+                self.copies.each_mut().map(|v| &mut v[..]),
+                self.styles.each_mut().map(|v| &mut v[..]),
+                self.overlay.each_mut().map(|v| &mut v[..]),
+                &mut self.map,
+            )
         }
     }
 
@@ -1130,10 +1158,8 @@ mod tests {
         let text = b"hello\r\nworld";
         t.write_at(BytePos::ZERO, text);
         t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
-        let entries: &'static mut [baud_render::MapEntry] =
-            Box::leak(GlyphMap::backing().into_boxed_slice());
-        let mut cells = CellState::new(GlyphMap::over(entries));
         let mut heap = Heap::of(&t);
+        let mut cells = CellState::new(GlyphMap::over(&mut heap.map).into_parts().1);
         assert_eq!(
             changed(&mut cells, &mut heap, &mut r, &mut t, Then::Commit),
             Redraw::Whole,

@@ -485,6 +485,7 @@ mod cells {
         copies: [Vec<PackedCell>; SETS],
         styles: [Vec<Resolved>; SETS],
         overlay: [Vec<u8>; SETS],
+        map: Vec<baud_render::MapEntry>,
     }
 
     impl Heap {
@@ -497,16 +498,17 @@ mod cells {
                 copies: core::array::from_fn(|_| vec![PackedCell::EMPTY; stride * rows1]),
                 styles: core::array::from_fn(|_| vec![Resolved::default(); styles]),
                 overlay: core::array::from_fn(|_| vec![0; cols.index() * rows1]),
+                map: GlyphMap::backing(),
             }
         }
 
         fn lend(&mut self) -> CellSlices<'_> {
-            CellSlices {
-                copies: self.copies.each_mut().map(|v| &mut v[..]),
-                styles: self.styles.each_mut().map(|v| &mut v[..]),
-                overlay: self.overlay.each_mut().map(|v| &mut v[..]),
-                maps: [None, None],
-            }
+            CellSlices::over(
+                self.copies.each_mut().map(|v| &mut v[..]),
+                self.styles.each_mut().map(|v| &mut v[..]),
+                self.overlay.each_mut().map(|v| &mut v[..]),
+                &mut self.map,
+            )
         }
     }
 
@@ -526,10 +528,8 @@ mod cells {
             let mut pixels = vec![0u32; usize::try_from(w.value() * h.value()).unwrap()];
             let mut owned = Owned::new(ws);
             let mut t = Term::new(owned.storage(), ws);
-            let entries: &'static mut [baud_render::MapEntry] =
-                Box::leak(GlyphMap::backing().into_boxed_slice());
-            let mut cells = CellState::new(GlyphMap::over(entries));
             let mut heap = Heap::of(&t);
+            let mut cells = CellState::new(GlyphMap::over(&mut heap.map).into_parts().1);
             let (mut at, mut frames) = (0usize, 0usize);
             let mut spent = std::time::Duration::ZERO;
             while at < data.len() {

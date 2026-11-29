@@ -52,9 +52,7 @@ use crate::common::{Bar, Cover, Rounding, Tie, Ties, assert_frame_covered};
 use baud_core::Term;
 use baud_domain::{BytePos, ReadLen, Row, RowExtent, Rows, WinSize};
 use baud_font::Px as FontPx;
-use baud_present_vulkan::cells::{
-    CellDraw, CellDrawn, CellMemory, CellSizes, CellSlices, Finish, MapSide,
-};
+use baud_present_vulkan::cells::{CellDraw, CellDrawn, CellMemory, CellSizes, Finish, MapSide};
 use baud_present_vulkan::chrome::Chrome;
 use baud_present_vulkan::draw::{Framing, Pass, Records, Scene, Texel, Texels};
 use baud_present_vulkan::frame::{Failed, Gpu, Target};
@@ -67,7 +65,7 @@ use baud_render::cell_frame::{CellFrame, CellInputs, CellParts, build_with};
 use baud_render::screens::{SETS, Screens, SetIx};
 use baud_render::{
     Blend, Candidate, Composition, Damage, GlyphMap, Highlight, Instance, Kind, Leaving, Lent,
-    MapStats, Overlay, PxSize, Renderer, Stack, StyleStamp, Target as CpuTarget, Theme,
+    MapKept, MapStats, Overlay, PxSize, Renderer, Stack, StyleStamp, Target as CpuTarget, Theme,
 };
 
 /// The bytes of a file in the repository, by its path from the root.
@@ -204,9 +202,10 @@ struct Held {
     pipes: Pipelines,
     mem: CellMemory,
     sheets: Sheets,
-    /// Each set's copy, table and overlay.
-    lent: CellSlices<'static>,
-    map: GlyphMap<'static>,
+    /// The glyph map over the first map's entries, without them, and its
+    /// counts as it was last left.
+    map: Option<MapKept>,
+    stats: MapStats,
     /// The frame drawn last, compared with the next; its glyph map is
     /// over the second map's memory, which no frame here binds.
     state: CellState,
@@ -239,10 +238,26 @@ impl Drawing<'_, '_, '_> {
         finish: Finish<'_>,
     ) -> Result<CellDrawn, Failed> {
         let size = (FontPx::of(target.width.0), FontPx::of(target.height.0));
-        let prepared = Prepared::of(self.renderer, input, size, self.state);
+        let Some(lease) = self.mem.lease() else {
+            return Err(Failed::Outside);
+        };
+        let (mut slices, launch) = lease.lend();
+        let at = input.set.0;
+        let cells = core::mem::take(&mut slices.copies()[at]);
+        let styles = core::mem::take(&mut slices.styles()[at]);
+        let overlay = core::mem::take(&mut slices.overlay()[at]);
+        let entries = slices.take_map(input.map.1).ok_or(Failed::Outside)?;
+        let input = CellDraw {
+            cells,
+            styles,
+            overlay,
+            map: (entries, input.map.1),
+            ..*input
+        };
+        let prepared = Prepared::of(self.renderer, &input, size, self.state);
         let drawn = self.gpu.draw_cells(
             self.pipes,
-            self.mem,
+            launch,
             self.sheets,
             &prepared,
             self.renderer.atlas_mut(),
@@ -315,13 +330,17 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             stride: t.stride(),
             styles: Elems(t.styles().one().len()),
         };
-        let (mem, mut lent) = CellMemory::new(gpu, &pipes, arm, sizes).expect("the cell memory");
+        let mut mem = CellMemory::new(gpu, &pipes, arm, sizes).expect("the cell memory");
         assert_eq!(mem.arm(), arm, "the memory is on the arm asked for");
         let sheets = gpu
             .sheets(&baud_domain::contrast::CURVES[..])
             .expect("the sheets");
-        let map = GlyphMap::over(lent.maps[0].take().expect("the first map"));
-        let state = CellState::new(GlyphMap::over(lent.maps[1].take().expect("the second map")));
+        let map = {
+            let mut slices = mem.lease().expect("no frame flies").lend().0;
+            let entries = slices.take_map(MapSide::First).expect("the first map");
+            GlyphMap::over(entries).into_parts().1
+        };
+        let state = CellState::new(GlyphMap::over(&mut GlyphMap::backing()).into_parts().1);
         Arms {
             gpu,
             renderer,
@@ -333,8 +352,8 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
                 pipes,
                 mem,
                 sheets,
-                lent,
-                map,
+                map: Some(map),
+                stats: MapStats::default(),
                 state,
             }),
             exceptions: Overlay::new(),
@@ -410,6 +429,12 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             pan: FontPx::of(0),
         };
         let damage = r.damage(t, inputs.back);
+        let mut slices = held.mem.lease().expect("no frame flies").lend().0;
+        let entries = slices.take_map(MapSide::First).expect("the first map");
+        let mut map = GlyphMap::resume(entries, held.map.take().expect("the map"));
+        let mut copies = core::mem::take(slices.copies());
+        let mut styles = core::mem::take(slices.styles());
+        let mut overlay = core::mem::take(slices.overlay());
         let frame = build_with(
             r,
             t,
@@ -417,12 +442,12 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             &damage,
             &inputs,
             &mut CellParts {
-                map: &mut held.map,
+                map: &mut map,
                 exceptions: &mut self.exceptions,
                 screens: &mut self.screens,
-                copies_mem: &mut held.lent.copies,
-                styles_mem: &mut held.lent.styles,
-                overlay_mem: &mut held.lent.overlay,
+                copies_mem: &mut copies,
+                styles_mem: &mut styles,
+                overlay_mem: &mut overlay,
                 style_stamps: &mut self.stamps,
                 lent: &mut self.lending,
                 candidates: &mut self.candidates,
@@ -434,6 +459,8 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             || Some(SetIx(0)),
         )
         .expect("set 0 is free");
+        held.stats = map.stats();
+        held.map = Some(map.into_parts().1);
         self.frame = Some(frame);
     }
 
@@ -442,18 +469,31 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
     /// renditions read from set 0's table.
     pub fn insert_from(&mut self, other: &Term<'_>) {
         let held = self.held.as_mut().expect("the arms' memory");
-        held.map.ensure(
+        let mut slices = held.mem.lease().expect("no frame flies").lend().0;
+        let entries = slices.take_map(MapSide::First).expect("the first map");
+        let mut map = GlyphMap::resume(entries, held.map.take().expect("the map"));
+        map.ensure(
             other,
             other.viewport(),
-            &held.lent.styles[0][..],
+            &slices.styles()[0][..],
             &mut self.renderer,
             &mut self.candidates,
         );
+        held.stats = map.stats();
+        held.map = Some(map.into_parts().1);
+    }
+
+    /// **The frame in flight met by a wait**, so the memory is lent again.
+    pub fn settle(&mut self) {
+        let held = self.held.as_mut().expect("the arms' memory");
+        held.mem
+            .settle(self.gpu, &held.sheets)
+            .expect("the frame in flight landed");
     }
 
     /// The glyph map's counts.
     pub fn map_stats(&self) -> MapStats {
-        self.held().map.stats()
+        self.held().stats
     }
 
     /// **`f` handed the last frame built, as the cell path is handed it**,
@@ -468,10 +508,31 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             pipes,
             mem,
             sheets,
-            lent,
             map,
+            stats,
             state,
         } = self.held.as_mut().expect("the arms' memory");
+        // What the lent memory holds, read once: each draw lends it again.
+        let (cells, styles, overlay, mut entries) = {
+            let mut slices = mem.lease().expect("no frame flies").lend().0;
+            let at = frame.at.0;
+            (
+                slices.copies()[at].to_vec(),
+                slices.styles()[at].to_vec(),
+                slices.overlay()[at].to_vec(),
+                slices
+                    .take_map(MapSide::First)
+                    .expect("the first map")
+                    .to_vec(),
+            )
+        };
+        let (reach, map_gen) = {
+            let resumed = GlyphMap::resume(&mut entries, map.take().expect("the map"));
+            let seen = (resumed.reach(), resumed.generation());
+            *map = Some(resumed.into_parts().1);
+            seen
+        };
+        let _ = stats;
         let input = CellDraw {
             set: frame.at,
             stride: t.stride(),
@@ -486,14 +547,14 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             chrome: frame.chrome,
             slide: None,
             table: self.stamps[frame.at.0],
-            reach: map.reach(),
-            map: (map.entries(), MapSide::First),
+            reach,
+            map: (&entries[..], MapSide::First),
             screen: self.screens.now(),
-            overlay: &lent.overlay[frame.at.0][..],
-            cells: &lent.copies[frame.at.0][..],
-            styles: &lent.styles[frame.at.0][..],
+            overlay: &overlay[..],
+            cells: &cells[..],
+            styles: &styles[..],
             moving: (Elems(frame.moving.0), Elems(frame.moving.1)),
-            map_gen: map.generation(),
+            map_gen,
         };
         let mut drawing = Drawing {
             gpu: self.gpu,
@@ -884,9 +945,9 @@ impl Drop for Arms<'_, '_, '_> {
             pipes,
             mem,
             sheets,
-            lent: _,
             map,
             state,
+            ..
         }) = self.held.take()
         {
             drop(map);
