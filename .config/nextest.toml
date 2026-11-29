@@ -101,6 +101,14 @@ test-group = 'pty'
 filter = 'package(baud) & test(/^programs::/)'
 leak-timeout = "2s"
 
+# **A program test's hang ends at 3 periods of 60 s, 3 minutes.** Its waits
+# end on what the program sends or on its exit, never on a clock, so the
+# runner's bound is the only one, set well past a loaded machine's slowest
+# program test so that it never fails one that finishes.
+[[profile.default.overrides]]
+filter = 'package(baud) & test(/^programs::/)'
+slow-timeout = { period = "60s", terminate-after = 3 }
+
 # The same mark on baud-bench's host suite; each test waits for what it
 # starts, and what holds the output open is not known. 2 s does not always
 # cover it: a run can still print LEAK and pass.

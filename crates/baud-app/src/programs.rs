@@ -1561,6 +1561,10 @@ fn chawan_draws_a_pages_picture_by_kittys_protocol() {
 /// kitten's keyboard flags, ends the hold, kitten exits, and the picture
 /// stays. Under VT102's `CSI ? 6 c` kitten waited out its ten seconds and
 /// sent no picture.
+///
+/// **The child's bytes decide, never a clock**: each wait ends at the hold
+/// or at the child's exit, however long a loaded machine makes them; the
+/// runner's timeout bounds a hang.
 #[test]
 fn kitten_icat_draws_the_logo_under_the_default_config() {
     let Some(kitten) = found("kitten") else {
@@ -1594,13 +1598,7 @@ fn kitten_icat_draws_the_logo_under_the_default_config() {
                 .placements()
                 .any(|(_, p)| t.images().image(p.image).is_some())
     };
-    let end = Instant::now() + DEADLINE;
     while !held(u.term) {
-        assert!(
-            Instant::now() < end,
-            "kitten's hold with the picture placed: not by the deadline; the screen:\n{}",
-            screen(u.term).join("\n")
-        );
         match u.read(MS * 50) {
             Heard::Bytes(b) => {
                 u.take(&b);
@@ -1621,9 +1619,7 @@ fn kitten_icat_draws_the_logo_under_the_default_config() {
             .key(baud_core::KeyEvent::press(baud_core::KeyCode::Enter, NONE))
     );
     let _ = u.answer();
-    let end = Instant::now() + DEADLINE;
     loop {
-        assert!(Instant::now() < end, "kitten's exit after Enter");
         match u.read(MS * 50) {
             Heard::Bytes(b) => {
                 u.take(&b);
@@ -1633,4 +1629,22 @@ fn kitten_icat_draws_the_logo_under_the_default_config() {
         }
     }
     assert_eq!(u.term.images().placements().count(), 1, "the picture stays");
+}
+
+/// **The image test's verdict is its child's, not a clock's**: its body
+/// reads no deadline, so only the child's bytes or its exit end its waits.
+#[test]
+fn the_kitten_test_waits_on_kittens_bytes_not_a_clock() {
+    const SRC: &str = include_str!("programs.rs");
+    let start = SRC
+        .find(concat!(
+            "fn kitten_icat_draws_the_logo",
+            "_under_the_default_config() {"
+        ))
+        .expect("the kitten test");
+    let body = &SRC[start..];
+    let body = &body[..body.find("\n}\n").expect("its end")];
+    for clock in ["DEADLINE", "Instant::now()"] {
+        assert!(!body.contains(clock), "the kitten test reads {clock}");
+    }
 }
