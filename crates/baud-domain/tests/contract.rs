@@ -47,6 +47,12 @@ const _: baud_domain::BidiDirection = baud_domain::BidiDirection::Rtl;
 // BoxMirror
 const _: baud_domain::BoxMirror = baud_domain::BoxMirror::Off;
 const _: baud_domain::BoxMirror = baud_domain::BoxMirror::On;
+// ByteCount
+const _: baud_domain::ByteCount = baud_domain::ByteCount::ZERO;
+const _: for<'a> fn(&'a [u32]) -> baud_domain::ByteCount = baud_domain::ByteCount::of::<u32>;
+const _: for<'a> fn(&'a mut baud_domain::ByteCount, baud_domain::ByteCount) =
+    baud_domain::ByteCount::add;
+const _: fn(baud_domain::ByteCount) -> u64 = baud_domain::ByteCount::bytes;
 // BytePos
 const _: baud_domain::BytePos = baud_domain::BytePos::ZERO;
 const _: fn(usize) -> baud_domain::BytePos = baud_domain::BytePos::from_index;
@@ -2519,6 +2525,9 @@ const WITNESSED: &[(&str, &str)] = &[
     ("WriteOnly", "E0599"),
     ("WriteOnly", "E0608"),
     ("Attrs", "E0369"),
+    ("ByteCount", "E0423"),
+    ("ByteCount", "E0616"),
+    ("ByteCount", "E0369"),
     ("BytePos", "E0369"),
     ("CellFlags", "E0603"),
     ("Chan", "E0603"),
