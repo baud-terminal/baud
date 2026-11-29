@@ -104,6 +104,12 @@ impl<T> Mapping<T> {
         Elems(self.len.0)
     }
 
+    /// **The pointers its elements lie between.**
+    pub(crate) fn span(&self) -> Range<*const T> {
+        let start = self.at.as_ptr().cast_const();
+        start..start.wrapping_add(self.len.0)
+    }
+
     /// The elements, for as long as the holder is borrowed.
     #[allow(unsafe_code)]
     pub(crate) fn get(&mut self) -> &mut [T] {
@@ -194,12 +200,35 @@ struct Mirror<T> {
     stored: Uploaded,
 }
 
-/// **What [`Lent::record`] stores from**: the slice the frame wrote, the
-/// mirror where there is one, or nothing for a lending whose slice is the
+/// **What [`Lent::record`] stores from**: the slice the frame wrote, proved
+/// to lie in the lending, or nothing for a lending whose slice is the
 /// mapping itself.
 pub(crate) enum Wrote<'a, T> {
-    Slice(&'a [T]),
+    Lent(LentRange<'a, T>),
     Mapping,
+}
+
+/// **What a frame wrote into one lending**, made only by [`Lent::range_of`]
+/// once the slice is found inside that lending's own memory, so memory
+/// from anywhere else -- a heap slice drawn over, another lending's --
+/// cannot reach [`Lent::record`].
+///
+/// ```compile_fail,E0451
+/// fn forge(c: &[u32]) -> baud_present_vulkan::lend::LentRange<'_, u32> {
+///     baud_present_vulkan::lend::LentRange { wrote: c }
+/// }
+/// ```
+///
+/// ```
+/// fn named(_: baud_present_vulkan::lend::LentRange<'_, u32>) {}
+/// ```
+pub struct LentRange<'a, T> {
+    wrote: &'a [T],
+}
+
+/// **Whether `wrote` lies inside `own`**, by its pointers alone.
+fn lies_in<T>(own: &Range<*const T>, wrote: &Range<*const T>) -> bool {
+    own.start <= wrote.start && wrote.end <= own.end
 }
 
 /// **Lent in place only where the CPU's reads are cached**: the CPU reads
@@ -537,6 +566,12 @@ impl<T: Plain> Lent<T> {
         unsafe { self.cpu.lent() }
     }
 
+    /// **`wrote` as this lending's writes**, when it lies in the lending's
+    /// own memory; none for a slice of any other memory.
+    pub(crate) fn range_of<'a>(&self, wrote: &'a [T]) -> Option<LentRange<'a, T>> {
+        lies_in(&self.cpu.span(), &wrote.as_ptr_range()).then_some(LentRange { wrote })
+    }
+
     /// **Its mapping as memory the CPU only writes**, for a lending made
     /// by [`Gpu::lend_written`].
     pub(crate) fn written(&mut self) -> WcSlice<'_, T> {
@@ -642,7 +677,7 @@ impl<T: Plain> Lent<T> {
             !(self.mirror.is_some() && matches!(wrote, Wrote::Mapping)),
             "a mirrored lending records from the slice it lent"
         );
-        if let (Some(m), Wrote::Slice(src)) = (&mut self.mirror, wrote) {
+        if let (Some(m), Wrote::Lent(LentRange { wrote: src })) = (&mut self.mirror, wrote) {
             // A range past the slice the frame was lent is past every write:
             // zero in the mirror and the mapping alike.
             let elem = |b: vk::DeviceSize| {
@@ -730,7 +765,8 @@ impl Gpu {
         // its mirror stores into, which is other memory, and it is dropped
         // when the wait returns.
         let wrote: &[T] = unsafe { lent.lent() };
-        self.submit_and_wait(|cb| lent.record(&d, cb, Wrote::Slice(wrote)))
+        let wrote = lent.range_of(wrote).ok_or(Failed::NotLent)?;
+        self.submit_and_wait(|cb| lent.record(&d, cb, Wrote::Lent(wrote)))
     }
 
     /// **The bytes `lent`'s stage reads**, copied back to the CPU.
@@ -759,6 +795,28 @@ impl Gpu {
 mod tests {
     use super::*;
     use vk::MemoryPropertyFlags as F;
+
+    /// **A slice up to its lending's end lies in it; one element past it,
+    /// or one of other memory, does not.**
+    #[test]
+    fn a_slice_lies_in_its_lending_only_up_to_its_end() {
+        let all = [0_u32; 9];
+        let own = all[..8].as_ptr_range();
+        assert!(lies_in(&own, &all[..8].as_ptr_range()), "the whole lending");
+        assert!(
+            lies_in(&own, &all[3..8].as_ptr_range()),
+            "up to its end bound"
+        );
+        assert!(
+            !lies_in(&own, &all[3..9].as_ptr_range()),
+            "one element past its end"
+        );
+        let other = [0_u32; 8];
+        assert!(
+            !lies_in(&own, &other[..].as_ptr_range()),
+            "another lending's memory"
+        );
+    }
 
     /// A device's memory: each type's flags and its heap's size in GiB.
     fn memory(types: &[(F, u64)]) -> vk::PhysicalDeviceMemoryProperties {

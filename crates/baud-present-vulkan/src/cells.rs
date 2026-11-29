@@ -2033,6 +2033,22 @@ impl Gpu {
         if set >= mem.sets.len() {
             return Err(Failed::Outside);
         }
+        // What is recorded is the lease's own memory: cells drawn over any
+        // other memory are refused before anything is recorded.
+        let s = &mem.sets[set];
+        let (Some(cells), Some(styles), Some(overlay)) = (
+            s.grid.range_of(input.cells),
+            s.styles.range_of(input.styles),
+            s.overlay.range_of(input.overlay),
+        ) else {
+            return Err(Failed::NotLent);
+        };
+        let map = input
+            .map
+            .1
+            .of(&mut mem.maps)
+            .range_of(input.map.0)
+            .ok_or(Failed::NotLent)?;
         let (_, rows) = prepared.grid;
         let slide_rows = usize::from(input.slide.is_some());
         let draw_rows = rows.index().saturating_add(slide_rows);
@@ -2348,16 +2364,16 @@ impl Gpu {
                 }
                 sheets.record(d, cb);
                 let s = &mut mem.sets[set];
-                s.grid.record(d, cb, Wrote::Slice(input.cells));
-                s.styles.record(d, cb, Wrote::Slice(input.styles));
-                s.overlay.record(d, cb, Wrote::Slice(input.overlay));
+                s.grid.record(d, cb, Wrote::Lent(cells));
+                s.styles.record(d, cb, Wrote::Lent(styles));
+                s.overlay.record(d, cb, Wrote::Lent(overlay));
                 s.cu.record(d, cb, Wrote::Mapping);
                 s.seg_base.record(d, cb, Wrote::Mapping);
                 input
                     .map
                     .1
                     .of(&mut mem.maps)
-                    .record(d, cb, Wrote::Slice(input.map.0));
+                    .record(d, cb, Wrote::Lent(map));
                 // A grid with no width or height draws nothing: Vulkan takes no
                 // empty viewport.
                 let drawable = boxed.grid.w > 0.0 && boxed.grid.h > 0.0;

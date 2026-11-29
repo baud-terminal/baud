@@ -210,6 +210,9 @@ pub enum Failed {
     NoSyncFile,
     /// A frame's end refused as its target's write fence.
     FenceRefused,
+    /// A frame's cells drawn over memory no lending of the frame holds,
+    /// refused before anything is recorded.
+    NotLent,
 }
 
 /// **What a [`Failed`] means to a caller deciding what to do next.**
