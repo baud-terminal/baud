@@ -539,3 +539,86 @@ enum Drawn {
     Whole,
     Bands,
 }
+
+/// **Staged, a typed character uploads its row, not the copy**: once the
+/// set was given the screen whole and an unchanged frame sent its `CU`
+/// alone, a frame that adds one character owes that row's cells, the `CU`
+/// and the overlay row that changed with it.
+#[test]
+fn staged_character_uploads_its_row() {
+    let gpu = lavapipe();
+    let data = jetbrains_mono();
+    let faces = [Face::parse(&data).expect("the face")];
+    let mut owned = Owned::new(&WS);
+    let mut t = Term::new(owned.storage(), &WS);
+    let mut arms = Arms::new(&gpu, Arm::Staging, renderer(&faces), &t);
+    feed(&mut t, &screen(text));
+    let mut sent = Vec::new();
+    for k in 0..3 {
+        if k == 2 {
+            feed(&mut t, b"x");
+        }
+        arms.build(&mut t);
+        sent.push(arms.with_frame(&t, |d, input| {
+            let (w, h) = d.renderer.whole_size();
+            let target = d
+                .gpu
+                .target(Px(w.value()), Px(h.value()))
+                .expect("a target");
+            let before = d.mem.uploaded();
+            d.draw(input, &target);
+            let s = d.mem.uploaded().0 - before.0;
+            d.mem.forget(d.gpu, &target);
+            d.gpu.drop_target(target);
+            s
+        }));
+    }
+    let (cols, rows) = (u64::from(WS.ws_col), u64::from(WS.ws_row));
+    let stride = u64::try_from(t.stride().index()).expect("a stride");
+    let cell = u64::try_from(core::mem::size_of::<baud_domain::PackedCell>()).expect("a size");
+    let cu = u64::try_from(4 * CU_WORDS).expect("bytes");
+    let whole = rows * stride * cell;
+    assert!(
+        sent[0] >= whole && sent[1] == cu,
+        "the premise: the first frame uploads the copy whole, an unchanged one its CU: {sent:?}"
+    );
+    assert!(
+        sent[2] <= stride * cell + cu + cols,
+        "a typed character uploads {} bytes, more than its row ({}), the CU ({cu}) \
+         and an overlay row ({cols})",
+        sent[2],
+        stride * cell
+    );
+}
+
+/// **Staged and in place draw each frame of a typing session alike**: the
+/// screen, a typed character, a new rendition with a glyph not drawn
+/// before, and a scroll of one row, each frame drawn staged from the runs
+/// its build wrote and in place, pixel for pixel.
+#[test]
+fn staged_typing_draws_alike() {
+    let gpu = lavapipe();
+    let data = jetbrains_mono();
+    let faces = [Face::parse(&data).expect("the face")];
+    let steps: [&[u8]; 4] = [&screen(text), b"x", b"\x1b[38;5;196mQ", b"\x1b[5;1H\r\n"];
+    let frames = |arm: Arm| -> Vec<Vec<u32>> {
+        let mut owned = Owned::new(&WS);
+        let mut t = Term::new(owned.storage(), &WS);
+        let mut arms = Arms::new(&gpu, arm, renderer(&faces), &t);
+        steps
+            .iter()
+            .map(|bytes| {
+                feed(&mut t, bytes);
+                arms.cell_frame(&mut t).0
+            })
+            .collect()
+    };
+    let (staged, in_place) = (frames(Arm::Staging), frames(Arm::InPlace));
+    assert_ne!(
+        staged[0], staged[1],
+        "the premise: the typed character is drawn"
+    );
+    for (k, (s, p)) in staged.iter().zip(&in_place).enumerate() {
+        assert_eq!(differing(s, p), 0, "frame {k}: staged and in place differ");
+    }
+}

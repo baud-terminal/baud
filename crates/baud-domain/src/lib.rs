@@ -265,6 +265,7 @@ pub mod vs16;
 mod vt;
 mod width;
 mod write_combined;
+mod written_runs;
 mod width_data {
     //! Width data, compiled by `build/width.rs` from the sources pinned in
     //! `docs/research/sources/MANIFEST.toml` (`[[source: eaw-data]]`,
@@ -345,6 +346,7 @@ pub use vs16::Vs16Width;
 pub use vt::*;
 pub use width::*;
 pub use write_combined::*;
+pub use written_runs::{MarkedSlice, RunsOwed, WrittenRuns, WrittenSerial};
 
 #[cfg(test)]
 mod endian_gates {

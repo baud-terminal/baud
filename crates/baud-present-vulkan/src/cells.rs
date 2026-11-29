@@ -28,7 +28,10 @@ use crate::sheets::Sheets;
 use crate::vk::Has;
 use ash::vk;
 use baud_domain::themefile::CellPaint;
-use baud_domain::{Col, Cols, CursorStyle, PackedCell, Row, RowRot, Rows, Stride};
+use baud_domain::{
+    Col, Cols, CursorStyle, PackedCell, Row, RowRot, Rows, RunsOwed, Stride, WrittenRuns,
+    WrittenSerial,
+};
 use baud_font::Px as FontPx;
 use baud_present_wayland::dmabuf::Point;
 use baud_present_wayland::{Changed, Px, Strip as Damaged};
@@ -439,11 +442,11 @@ struct CellSet {
     fx_set: vk::DescriptorSet,
     map_bound: Option<MapSide>,
     last: Cu,
-    /// Under staging, what the device's copies hold: the screen its grid
+    /// Under staging, what the device's copies hold: the build its grid
     /// was last given, the table its renditions were, and the overlay as
     /// it was last given (empty before the first frame). On either arm, the
     /// bases `seg_base` was last written at.
-    holds: Option<ScreenGen>,
+    grid_given: Option<WrittenSerial>,
     styled: Option<StyleStamp>,
     based: Option<BaseStamp>,
     overlay_given: Vec<u8>,
@@ -608,9 +611,11 @@ pub struct CellDraw<'a> {
     pub reach: Reach,
     /// The live glyph map's entries and which buffer they are.
     pub map: (&'a [MapEntry], MapSide),
-    /// The screen the set's copy holds (`Screens::now`): a staged frame
-    /// whose set's device copy holds it already uploads no cell of it.
+    /// The screen the set's copy holds (`Screens::now`).
     pub screen: ScreenGen,
+    /// The cells the set's build wrote into its copy (`Screens::written`):
+    /// what a staged frame owes a device copy given the build before it.
+    pub grid_written: &'a WrittenRuns,
     /// The set's overlay as the frame wrote it, through the slice it was
     /// lent.
     pub overlay: &'a [u8],
@@ -1066,7 +1071,7 @@ impl CellMemory {
                 fx_set: made[5],
                 map_bound: None,
                 last: Cu([Word(0); CU_WORDS]),
-                holds: None,
+                grid_given: None,
                 styled: None,
                 based: None,
                 overlay_given: Vec::new(),
@@ -2166,10 +2171,21 @@ impl Gpu {
         // each overlay row that differs from the last
         // given; `CU` always, its 152 bytes. In place, owing is nothing.
         if s.grid.arm() == Arm::Staging {
-            if s.holds != Some(input.screen) {
-                s.grid.owe(0..ring.saturating_mul(stride));
-                s.holds = Some(input.screen);
+            let whole = ring.saturating_mul(stride);
+            match input.grid_written.owes(s.grid_given) {
+                RunsOwed::Whole => s.grid.owe(0..whole),
+                RunsOwed::Runs(runs) => {
+                    for r in runs {
+                        let (Ok(start), Ok(end)) =
+                            (usize::try_from(r.start), usize::try_from(r.end))
+                        else {
+                            continue;
+                        };
+                        s.grid.owe(start.min(whole)..end.min(whole));
+                    }
+                }
             }
+            s.grid_given = Some(input.grid_written.serial());
             if s.styled != Some(input.table) {
                 s.styles.owe(0..s.styles_len.0);
                 s.styled = Some(input.table);

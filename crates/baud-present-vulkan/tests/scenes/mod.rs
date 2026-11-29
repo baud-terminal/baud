@@ -574,6 +574,7 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             reach,
             map: (&entries[..], MapSide::First),
             screen: self.screens.now(),
+            grid_written: self.screens.written(frame.at),
             overlay: &overlay[..],
             cells: &cells[..],
             styles: &styles[..],

@@ -414,6 +414,7 @@ impl CellState {
             reach,
             map: (&*entries, MapSide::First),
             screen: self.screens.now(),
+            grid_written: self.screens.written(SetIx(at)),
             overlay,
             cells,
             styles,

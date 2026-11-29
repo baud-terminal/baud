@@ -248,6 +248,9 @@ pub fn build_with(
     // cells after them: no frame in flight reads this set, so
     // its copy is the screen it was copied from again, and a
     // set that holds the screen need not copy it afresh.
+    // The set's build begins here, and each cell put back is one it wrote.
+    cell.screens.begin_written(at);
+    mark_rewrites(cell.screens, at, &cell.lent[set], term.stride());
     cell.lent[set].restore_ringed(cell.copies_mem[set], (term.stride(), cell.screens.ring(at)));
     renderer.give_back(
         &mut cell.styles_mem[set][..],
@@ -300,9 +303,10 @@ pub fn build_with(
     // (`Overlay::ensure_leaving`).
     if sliding {
         let (vcols, vrows) = (view.cols().index(), view.rows().index());
-        let at = vrows * term.stride().index();
-        let row = &mut cell.copies_mem[set][at..at + vcols];
+        let from = vrows * term.stride().index();
+        let row = &mut cell.copies_mem[set][from..from + vcols];
         renderer.copy_leaving(term, back, row);
+        cell.screens.mark_written(at, from..from + vcols);
     }
     let cursor_at = inputs.live;
     // A composition puts the drawn cursor after itself, as the
@@ -467,6 +471,9 @@ pub fn build_with(
         );
         renderer.keep_line_pairs(at, pairs);
     }
+    // Each cell the lending and the joined lines rewrote is one the build
+    // wrote.
+    mark_rewrites(screens, at, &cell.lent[set], term.stride());
     // What the walk, the overlay and a sized line read the copy
     // through: the words its lent slots were given.
     renderer.set_frame_lent(&cell.lent[set]);
@@ -529,11 +536,17 @@ pub fn build_with(
     // the screen skipped or not: a set that holds the screen may
     // not hold the notice's row. Outside the rows the view reads.
     if noticed == 1 {
-        let at = ring.slot(Row::from_index(vrows + lined)).index() * stride;
-        if let Some(row) = cell.copies_mem[set].get_mut(at..at + vcols) {
+        let from = ring.slot(Row::from_index(vrows + lined)).index() * stride;
+        if let Some(row) = cell.copies_mem[set].get_mut(from..from + vcols) {
             row.fill(PackedCell::EMPTY);
+            screens.mark_written(at, from..from + vcols);
         }
     }
+    // The set's copy is written for this frame: in builds with debug
+    // assertions, every cell that differs from its last build is one it
+    // marked.
+    #[cfg(debug_assertions)]
+    screens.check_written(at, cell.copies_mem[set]);
     // **The set's rows in the overlay's order** (`Renderer::overlay_rows`).
     let overlay = renderer.overlay_rows(term, at, leaving);
     // The copy the walk reads: the set's, where its lending rewrote ids or
@@ -851,4 +864,19 @@ fn number_joined(
         kept.push(pairs.clone());
     }
     kept
+}
+
+/// Each cell of set `at`'s copy its lending holds rewritten, marked as
+/// written by the set's build.
+fn mark_rewrites(
+    screens: &mut Screens,
+    at: crate::screens::SetIx,
+    lent: &Lent,
+    stride: baud_domain::Stride,
+) {
+    let (ring, stride) = (screens.ring(at), stride.index());
+    for &(y, x, _) in lent.rewrites() {
+        let i = ring.slot(Row::from_index(y)).index() * stride + x;
+        screens.mark_written(at, i..i + 1);
+    }
 }

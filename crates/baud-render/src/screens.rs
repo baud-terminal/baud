@@ -45,6 +45,7 @@ use crate::rebreak::Display;
 use crate::{LaidSeal, Leaving, Lending, Orders, Rejoin, Tally, WalkKey};
 use baud_core::StatusLine;
 use baud_domain::TermRead;
+use baud_domain::WrittenRuns;
 use baud_domain::{
     Cols, DirtyRows, LineRendition, PackedCell, Row, RowGens, RowRot, Rows, Seal, StatusGen,
     Stride, StyleId, Viewport, WindowAt,
@@ -503,11 +504,27 @@ pub struct Screens {
     /// from it only under the same lending, since a lent id means what it
     /// means only under its lending. The caller's to keep.
     pub lending: Lending,
+    /// **The cells each set's build wrote into its copy**, begun when
+    /// the set's build begins ([`Screens::begin_written`]): what a staged
+    /// upload owes the device copy that set was last given.
+    written: [WrittenRuns; SETS],
+    /// Each set's copy as its last build left it, which a build's writes
+    /// are checked against ([`Screens::check_written`]).
+    #[cfg(debug_assertions)]
+    seen: [Vec<PackedCell>; SETS],
 }
 
 impl Default for Screens {
     fn default() -> Screens {
         Screens::new()
+    }
+}
+
+/// Cells `r` of a copy marked in `w`; a copy past `u32` cells is owed whole.
+fn mark(w: &mut WrittenRuns, r: core::ops::Range<usize>) {
+    match (u32::try_from(r.start), u32::try_from(r.end)) {
+        (Ok(start), Ok(end)) => w.mark(start..end),
+        _ => w.mark_all(),
     }
 }
 
@@ -526,7 +543,56 @@ impl Screens {
             changed: Vec::new(),
             differ: None,
             lending: Lending::default(),
+            written: core::array::from_fn(|_| WrittenRuns::new()),
+            #[cfg(debug_assertions)]
+            seen: core::array::from_fn(|_| Vec::new()),
         }
+    }
+
+    /// **The cells set `set`'s last build wrote into its copy**, element
+    /// runs of the copy: what a staged upload owes a device copy given the
+    /// build before it.
+    pub fn written(&self, set: SetIx) -> &WrittenRuns {
+        &self.written[set.0]
+    }
+
+    /// **Set `set`'s build begun**: its runs start empty, based on its last.
+    pub(crate) fn begin_written(&mut self, set: SetIx) {
+        if let Some(w) = self.written.get_mut(set.0) {
+            w.begin();
+        }
+    }
+
+    /// **Cells `cells` of set `set`'s copy written** by its build.
+    pub(crate) fn mark_written(&mut self, set: SetIx, cells: core::ops::Range<usize>) {
+        if let Some(w) = self.written.get_mut(set.0) {
+            mark(w, cells);
+        }
+    }
+
+    /// **Every cell of set `set`'s copy that differs from its last build
+    /// is one its runs name**, `stride` cells a row: a write the build did
+    /// not mark is a cell a staged upload would not send. Checked in builds
+    /// with debug assertions, and the copy kept for the next.
+    #[cfg(debug_assertions)]
+    pub(crate) fn check_written(&mut self, set: SetIx, copy: &[PackedCell]) {
+        let (Some(seen), Some(w)) = (self.seen.get_mut(set.0), self.written.get(set.0)) else {
+            return;
+        };
+        if let (baud_domain::RunsOwed::Runs(runs), true) =
+            (w.owes(Some(w.base())), seen.len() == copy.len())
+        {
+            let named =
+                |i: usize| u32::try_from(i).is_ok_and(|i| runs.iter().any(|r| r.contains(&i)));
+            let unmarked = (0..copy.len()).find(|&i| seen[i] != copy[i] && !named(i));
+            assert_eq!(
+                unmarked, None,
+                "set {}'s build wrote a cell it did not mark",
+                set.0
+            );
+        }
+        seen.clear();
+        seen.extend_from_slice(copy);
     }
 
     /// **One key a buffer set, each set's copy a ring**: draw row `d` at
@@ -757,6 +823,9 @@ impl Screens {
                     false => &view.row(Row::from_index(y))[..cols],
                 };
                 copy[at..at + src.len()].copy_from_slice(src);
+                if let Some(w) = self.written.get_mut(set.0) {
+                    mark(w, at..at + src.len());
+                }
                 copied += src.len();
                 taken += 1;
             }
