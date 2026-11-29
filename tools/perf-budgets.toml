@@ -297,7 +297,7 @@ d1-64.d1mw = { value = 146, set_in = "2026-11-27, x86_64", reason = "first basel
 d1-64.d1mr = { value = 6862, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
 d1-64.llmr = { value = 58, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
 d1-64.llmw = { value = 6, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.d1mw = { value = 84, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-128.d1mw = { value = 84, spread = 2, spread_read = "the pin builds read 84 to 86 with Ir unchanged; the same binaries run from a second directory read 85 and 85", set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
 d1-128.d1mr = { value = 3447, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
 d1-128.llmr = { value = 36, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
 d1-128.llmw = { value = 3, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }

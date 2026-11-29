@@ -24,6 +24,14 @@
 #     that raises it gives its reason, recorded beside the new figure.
 #   * `D1mr`, `LLmr` and `LLmw` warn above +2% and never fail; an ingest
 #     entry reads them at the first plant.
+#   * A miss figure pinned with `spread = <misses>` after its value passes
+#     a rise past +2% of up to that many misses, only while the entry's
+#     `Ir` equals its baseline. The spread is the entry's layout spread:
+#     the largest move of that figure across the pin's builds and the same
+#     binaries run from a second directory, recorded beside it with how it
+#     was read (`spread_read`) and read again at each pin and toolchain
+#     bump; an `--update` that rewrites the figure drops it. When `Ir`
+#     moved, +2% holds.
 #
 # **An ingest entry runs at every heap plant** that `plants` in
 # `tools/perf-budgets.toml` lists, at both geometries. `BAUD_BENCH_PLANT=<plant>`
@@ -92,6 +100,9 @@
 # depend on the binary's layout, which the recording path compiled into the
 # bench moves, so every tree builds at one path (below).
 #
+# `PERF_GATE_PLANT=<entry>,<counter>,<misses>[;...]` adds that many to the
+# measured figure before it is checked and says "planted";
+# `tools/scripts/perf-gate-controls.sh` sets it to show the spread rule.
 # `PERF_GATE_CPUS`, when set, pins every run to those CPUs (`taskset -c`).
 # Work files go under `$TMPDIR`. `PERF_GATE_DROP=<plant>,<line>,<counter>`
 # removes that counter from the counts of every ingest run at that plant
@@ -221,6 +232,22 @@ baselines=$(awk '
   }' "$budgets")
 base_get() { printf '%s\n' "$baselines" | awk -F'\t' -v s="$1" -v k="$2" '$1 == s && $2 == k { print $3 }'; }
 
+# The layout spreads: one `<path>.<input>.<isa>\t<counter>\t<misses>` a line,
+# for each figure pinned with `spread = <misses>` after its value.
+spreads=$(awk '
+  /^\[/ { s = $0; sub(/^\[/, "", s); sub(/\].*$/, "", s); next }
+  s !~ /^gate\./ && /^[a-z0-9.-]+ *= *\{ *value *= *[0-9]+ *, *spread *= *[0-9]+/ {
+    k = $0; sub(/ *=.*/, "", k)
+    v = $0; sub(/^[^{]*\{ *value *= *[0-9]+ *, *spread *= */, "", v); sub(/[^0-9].*$/, "", v)
+    print s "\t" k "\t" v
+  }' "$budgets")
+# within <counter> <measured> <baseline>: entry `$e`'s figure rose by no
+# more than its layout spread, and the entry's `Ir` equals its baseline.
+within() {
+  spread=$(printf '%s\n' "$spreads" | awk -F'\t' -v s="$e" -v k="$1" '$1 == s && $2 == k { print $3 }')
+  [ -n "$spread" ] && [ "$ir_same" -eq 1 ] && [ $(($2 - $3)) -le "$spread" ]
+}
+
 # The simulated geometry: this host's L1d and last level, from the file.
 d1=$(awk -F'"' '/^d1 *=/ { print $2 }' "$budgets")
 ll=$(awk -F'"' '/^ll *=/ { print $2 }' "$budgets")
@@ -245,6 +272,7 @@ for p in "${plants[@]}"; do
   esac
 done
 drop=${PERF_GATE_DROP:-}
+plant_figure=${PERF_GATE_PLANT:-}
 
 if [ "$update" -eq 0 ] && ! printf '%s\n' "$baselines" | awk -F'\t' -v i="$isa" '{ n = split($1, a, "."); if (a[n] == i) f = 1 } END { exit !f }'; then
   echo "perf-gate: FAIL: no baselines for $isa in tools/perf-budgets.toml; tier D gates x86_64"
@@ -540,7 +568,14 @@ vacuous() {
 # raising `$status`. `Ir` and `D1mw` always go in `$note`; a warn-only
 # counter goes in when it is flagged.
 counter() {
-  local k=$1 m=$2 b d flag=""
+  local k=$1 m=$2 b d flag="" p pe pk pn
+  for p in ${plant_figure//;/ }; do
+    IFS=, read -r pe pk pn <<<"$p"
+    if [ "$pe" = "$e" ] && [ "$pk" = "$k" ]; then
+      m=$((m + pn))
+      echo "perf-gate: planted $k +$pn on $e"
+    fi
+  done
   measured+=("$e	$k	$m")
   b=$(base_get "$e" "$k")
   if [ -z "$b" ]; then
@@ -555,6 +590,7 @@ counter() {
   fi
   case "$k" in
   ir)
+    [ "$m" -ne "$b" ] || ir_same=1
     if [ "$kind" = ingest ]; then
       if above "$d" 0.2; then
         flag="$flag [Ir over +0.2%]"
@@ -573,14 +609,22 @@ counter() {
     ;;
   *.d1mw)
     if above "$d" 2; then
-      flag="$flag [D1mw: reason required]"
-      status=FAIL
+      if within "$k" "$m" "$b"; then
+        flag="$flag [within its layout spread $spread, Ir unchanged]"
+      else
+        flag="$flag [D1mw: reason required]"
+        status=FAIL
+      fi
     fi
     ;;
   *)
     if above "$d" 2; then
-      flag="$flag [warn: over +2%]"
-      [ "$status" = FAIL ] || status=WARN
+      if within "$k" "$m" "$b"; then
+        flag="$flag [within its layout spread $spread, Ir unchanged]"
+      else
+        flag="$flag [warn: over +2%]"
+        [ "$status" = FAIL ] || status=WARN
+      fi
     fi
     ;;
   esac
@@ -726,6 +770,7 @@ for e in "${entries[@]}"; do
 
   status=ok
   note=""
+  ir_same=0
   counter ir "$ir"
   for g in 64 128; do
     if [ "$kind" = ingest ]; then

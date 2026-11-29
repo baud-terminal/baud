@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # **The counter gate's controls**: `bash tools/scripts/perf-gate-controls.sh
-# [aa] [rise] [layout] [missing] [crash] [old <rev>]`, all but `old` when none is
+# [aa] [rise] [layout] [missing] [crash] [spread] [old <rev>]`, all but `old` when none is
 # named. Each shows one thing the gate (`tools/scripts/perf-gate.sh`) must do,
 # against a baseline it sets itself:
 #
@@ -19,6 +19,10 @@
 #   * `crash`: a bench that aborts at plant 00200 fails every ingest entry
 #     with "vacuous at p00200-64", naming the signal it died of, and keeps
 #     that run's log where the gate says, holding valgrind's report of it.
+#   * `spread`: sniff.cat's d1-128.d1mw, pinned with `spread = 2`, and a
+#     planted figure (`PERF_GATE_PLANT`): two more misses with `Ir`
+#     unchanged pass, the same two with `Ir` one higher fail, and three
+#     more fail.
 #   * `old <rev>`: the gate as it is at <rev>, baseline set and then run on
 #     the `layout` bench, to show what that gate reads of a layout move.
 #
@@ -43,23 +47,23 @@ controls=()
 old=""
 while [ $# -gt 0 ]; do
   case "$1" in
-  aa | rise | layout | missing | crash) controls+=("$1") ;;
+  aa | rise | layout | missing | crash | spread) controls+=("$1") ;;
   old)
     [ $# -ge 2 ] || {
-      echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [old <rev>]' >&2
+      echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [old <rev>]' >&2
       exit 2
     }
     old=$2
     shift
     ;;
   *)
-    echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [old <rev>]' >&2
+    echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [old <rev>]' >&2
     exit 2
     ;;
   esac
   shift
 done
-[ "${#controls[@]}" -gt 0 ] || [ -n "$old" ] || controls=(aa rise layout missing crash)
+[ "${#controls[@]}" -gt 0 ] || [ -n "$old" ] || controls=(aa rise layout missing crash spread)
 want() {
   local c
   for c in "${controls[@]}"; do [ "$c" = "$1" ] && return 0; done
@@ -206,6 +210,32 @@ if want missing; then
     verdict missing ok "the gate failed, MISSING D1mw at plant 00200 on $n of $all ingest entries"
   else
     verdict missing no "exit $s, MISSING on $n of $all ingest entries"
+  fi
+fi
+
+if want spread; then
+  cp "$src/tools/perf-budgets.toml" "$scratch/spread-budgets.toml"
+  s=$(gate "$src" "$scratch/spread-base.log" --update --only sniff.cat --reason "controls: the base")
+  sed -i '/^\[sniff\.cat\.x86_64\]/,/^\[/ s/^\(d1-128\.d1mw = { value = [0-9]*\),/\1, spread = 2,/' "$src/tools/perf-budgets.toml"
+  n=$(awk '/^\[/ { t = $0 } t == "[sniff.cat.x86_64]" && /^d1-128\.d1mw = \{ value = [0-9]+, spread = 2,/ { n++ } END { print n + 0 }' "$src/tools/perf-budgets.toml")
+  read_=""
+  bad=$([ "$s" -eq 0 ] && [ "$n" -eq 1 ] && echo 0 || echo 1)
+  for p in "pass|sniff.cat.x86_64,d1-128.d1mw,2" "fail|sniff.cat.x86_64,d1-128.d1mw,2;sniff.cat.x86_64,ir,1" "fail|sniff.cat.x86_64,d1-128.d1mw,3"; do
+    export PERF_GATE_PLANT=${p#*|}
+    gate "$src" "$scratch/spread.log" --only sniff.cat >/dev/null
+    unset PERF_GATE_PLANT
+    grep -E '^(ok  |WARN|FAIL) sniff\.cat\.x86_64:|^perf-gate: planted' "$scratch/spread.log" | sed 's/^/  /'
+    planted=$(grep -c '^perf-gate: planted ' "$scratch/spread.log" || true)
+    if grep -q '^FAIL sniff\.cat\.x86_64:' "$scratch/spread.log"; then got=fail; else got=pass; fi
+    want_=$(tr ';' '\n' <<<"${p#*|}" | grep -c .)
+    read_="$read_ ${p#*|}: $got ($planted of $want_ planted);"
+    [ "$got" = "${p%%|*}" ] && [ "$planted" -eq "$want_" ] || bad=1
+  done
+  cp "$scratch/spread-budgets.toml" "$src/tools/perf-budgets.toml"
+  if [ "$bad" -eq 0 ]; then
+    verdict spread ok "base exit $s, spread pinned;$read_"
+  else
+    verdict spread no "base exit $s, $n spread lines;$read_"
   fi
 fi
 
