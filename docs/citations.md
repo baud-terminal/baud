@@ -5326,7 +5326,7 @@ kitty: Copying all data types to the clipboard -- OSC 5522. Kovid Goyal, 2026, k
 - **sha256:** `a39c5000237a51b35bde98b07b0c335547013c9df92c290ab28598500b29afa9` (12096 bytes)
 - **Copy:** not committed; cited by URL and sha256
 - **Read:** 2026-10-28
-- **Cited in:** `crates/baud-core/src/osc.rs`, `crates/baud-core/tests/typesetting.rs`, `crates/baud-domain/src/base64.rs`, `crates/baud-domain/src/clipboard_read.rs`, `crates/baud-domain/src/vt/clip_write.rs`, `crates/baud-domain/src/vt/clipboard.rs`, `crates/baud-domain/src/vt/osc.rs`, `crates/baud-domain/tests/base64.rs`, `crates/baud-domain/tests/mime_type.rs`, `docs/vt-coverage.md`
+- **Cited in:** `crates/baud-core/src/clip.rs`, `crates/baud-core/src/osc.rs`, `crates/baud-core/tests/clip_write.rs`, `crates/baud-core/tests/typesetting.rs`, `crates/baud-domain/src/base64.rs`, `crates/baud-domain/src/clipboard_read.rs`, `crates/baud-domain/src/vt/clip_write.rs`, `crates/baud-domain/src/vt/clipboard.rs`, `crates/baud-domain/src/vt/osc.rs`, `crates/baud-domain/tests/base64.rs`, `crates/baud-domain/tests/mime_type.rs`, `docs/vt-coverage.md`
 
 <a id="kitty-color-names-1e1486e"></a>
 ### kitty-color-names-1e1486e

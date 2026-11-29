@@ -2299,7 +2299,6 @@ const _: fn(baud_domain::KittyWriteStatus) -> &'static [u8] = baud_domain::Kitty
 // MimeRefusal
 const _: baud_domain::MimeRefusal = baud_domain::MimeRefusal::Malformed;
 const _: baud_domain::MimeRefusal = baud_domain::MimeRefusal::TooLong;
-const _: baud_domain::MimeRefusal = baud_domain::MimeRefusal::TooMany;
 const _: fn(baud_domain::MimeRefusal) -> baud_domain::KittyWriteStatus =
     baud_domain::MimeRefusal::status;
 // MimeType

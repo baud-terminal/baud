@@ -50,6 +50,8 @@ pub(crate) enum Shown {
     Nothing,
     Set(Selections, ReadLen),
     Cleared(Selections),
+    /// An `OSC 5522` write, its parts in [`TypedClip`].
+    Typed(Selections),
 }
 
 /// The clipboard's state, in [`StrBuf`] beside its areas: the string in
@@ -128,8 +130,13 @@ impl Clip {
         self.refusals
     }
 
-    /// The last write published, read from the second half of `area`.
-    pub(crate) fn shown<'a>(&self, area: &'a [u8]) -> Option<ClipboardWrite<'a>> {
+    /// The last write published, read from the second half of `area`, an
+    /// `OSC 5522` write's parts through `typed`.
+    pub(crate) fn shown<'a>(
+        &self,
+        area: &'a [u8],
+        typed: Option<&'a TypedClip>,
+    ) -> Option<ClipboardWrite<'a>> {
         let done = &area[area.len() / 2..];
         match self.shown {
             Shown::Nothing => None,
@@ -140,6 +147,10 @@ impl Clip {
             Shown::Cleared(targets) => Some(ClipboardWrite {
                 targets,
                 content: ClipboardContent::Cleared,
+            }),
+            Shown::Typed(targets) => Some(ClipboardWrite {
+                targets,
+                content: ClipboardContent::Typed(typed?.shown.as_ref()?.parts(done)?),
             }),
         }
     }
@@ -344,5 +355,177 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
         if matches!(self.strs.clip.segment, Segment::Open { .. }) {
             self.segment_abandon();
         }
+    }
+}
+
+/// Where an `OSC 5522` clipboard write stands. After an error its packets
+/// are ignored until the next `type=write` (`[[source: kitty-clipboard]]`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum WriteStage {
+    /// No write open.
+    Idle,
+    /// A write open to `loc`, its answers to echo `id`.
+    Open { loc: ClipLoc, id: Option<ReplyId> },
+    /// The write open failed and was answered.
+    Failed,
+}
+
+/// An `OSC 5522` clipboard write that fits in one body: where it stands, the
+/// parts gathered into the clipboard's collecting area, and the write last
+/// published, whose octets are copied to the second area. Boxed beside the
+/// areas.
+#[derive(Debug)]
+#[cfg_attr(not(feature = "alloc"), allow(dead_code))]
+pub(crate) struct TypedClip {
+    stage: WriteStage,
+    parts: ClipParts,
+    shown: Option<ClipWritten>,
+}
+
+impl TypedClip {
+    /// No write open and none published.
+    #[cfg_attr(not(feature = "alloc"), allow(dead_code))]
+    pub(crate) fn new() -> TypedClip {
+        TypedClip {
+            stage: WriteStage::Idle,
+            parts: ClipParts::new(),
+            shown: None,
+        }
+    }
+}
+
+/// The selection an `OSC 5522` write's `loc` names.
+fn selections(loc: ClipLoc) -> Selections {
+    match loc {
+        ClipLoc::Clipboard => Selections::NONE.push(b'c'),
+        ClipLoc::Primary => Selections::NONE.push(b'p'),
+    }
+}
+
+impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
+    /// `type=write`: a write opens with no parts, and the write shown until
+    /// now is shown no longer. With no clipboard area, or no write state
+    /// lent, it is refused with `EPERM`; while another is open, with `EBUSY`,
+    /// and that one stays open.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn clip_write_open(&mut self, loc: ClipLoc, id: Option<ReplyId>) {
+        if self.strs.clip_area.len() / 2 == 0 {
+            return self.clip_write_fail(KittyWriteStatus::Eperm, id);
+        }
+        let Some(k) = self.strs.typed_clip.as_deref_mut() else {
+            return self.clip_write_fail(KittyWriteStatus::Eperm, id);
+        };
+        if matches!(k.stage, WriteStage::Open { .. }) {
+            return self.clip_write_refuse(KittyWriteStatus::Ebusy, id);
+        }
+        k.parts.reset();
+        k.shown = None;
+        k.stage = WriteStage::Open { loc, id };
+    }
+
+    /// One `type=wdata` chunk of the open write, gathered into the
+    /// collecting area. An error answers it and fails the write.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn clip_write_data(&mut self, mime: MimeType<'_>, chunk: &[u8]) {
+        let half = self.strs.clip_area.len() / 2;
+        let Some(k) = self.strs.typed_clip.as_deref_mut() else {
+            return;
+        };
+        let WriteStage::Open { id, .. } = k.stage else {
+            return;
+        };
+        if let Err(s) = k.parts.data(&mut self.strs.clip_area[..half], mime, chunk) {
+            self.clip_write_fail(s, id);
+        }
+    }
+
+    /// `type=walias`: the open write offers `target`'s octets under each
+    /// name `list` encodes. An error answers it and fails the write.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn clip_write_alias(&mut self, target: MimeType<'_>, list: &[u8]) {
+        let Some(k) = self.strs.typed_clip.as_deref_mut() else {
+            return;
+        };
+        let WriteStage::Open { id, .. } = k.stage else {
+            return;
+        };
+        if let Err(s) = k.parts.alias(target, list) {
+            self.clip_write_fail(s, id);
+        }
+    }
+
+    /// The empty final `type=wdata`: the open write is published as an
+    /// `OSC 52` write is, its octets copied to the second area, and answered
+    /// `DONE`; an error answers it and fails the write.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn clip_write_end(&mut self) {
+        let half = self.strs.clip_area.len() / 2;
+        let Some(k) = self.strs.typed_clip.as_deref_mut() else {
+            return;
+        };
+        let WriteStage::Open { loc, id } = k.stage else {
+            return;
+        };
+        let (collect, done) = self.strs.clip_area.split_at_mut(half);
+        match k.parts.end(collect) {
+            Err(s) => self.clip_write_fail(s, id),
+            Ok(w) => {
+                self.strs
+                    .clip
+                    .refusals
+                    .count(ClipboardRefusal::AliasesDropped(w.dropped()));
+                done[..half].copy_from_slice(collect);
+                k.shown = Some(w);
+                k.stage = WriteStage::Idle;
+                self.strs.clip.shown = Shown::Typed(selections(loc));
+                self.strs.clip.writes = self.strs.clip.writes.next();
+                self.clip_write_answer(KittyWriteStatus::Done, id);
+            }
+        }
+    }
+
+    /// A write packet the parser refused: answered with `status`, failing
+    /// the open write. Ignored after an error, until the next `type=write`.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn clip_write_refused(&mut self, status: KittyWriteStatus) {
+        let id = match self.strs.typed_clip.as_deref().map(|k| k.stage) {
+            Some(WriteStage::Failed) => return,
+            Some(WriteStage::Open { id, .. }) => id,
+            _ => None,
+        };
+        self.clip_write_fail(status, id);
+    }
+
+    /// Refuse, and ignore the write's packets until the next `type=write`.
+    fn clip_write_fail(&mut self, status: KittyWriteStatus, id: Option<ReplyId>) {
+        if let Some(k) = self.strs.typed_clip.as_deref_mut() {
+            k.stage = WriteStage::Failed;
+        }
+        self.clip_write_refuse(status, id);
+    }
+
+    /// Answer `status` and count the refusal.
+    fn clip_write_refuse(&mut self, status: KittyWriteStatus, id: Option<ReplyId>) {
+        self.strs.clip.refusals.count(ClipboardRefusal::Typed);
+        self.clip_write_answer(status, id);
+    }
+
+    /// `OSC 5522 ; type=write:status=..`, the id echoed when one was sent
+    /// (`[[source: kitty-clipboard]]` 245-252).
+    fn clip_write_answer(&mut self, status: KittyWriteStatus, id: Option<ReplyId>) {
+        let frame = StringReply::osc(StringTerm::St);
+        let mut b = self.reply.lend(self.cold).body(frame);
+        b.put(b"5522;type=write:status=");
+        b.put(status.token());
+        if let Some(i) = id {
+            b.put(b":id=");
+            b.put(i.as_bytes());
+        }
+        b.finish();
     }
 }

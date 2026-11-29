@@ -7352,12 +7352,15 @@ impl<'b> Term<'b> {
         self.store.strs.icon_enc
     }
 
-    /// The last `OSC 52` write published: the selections it named and what
+    /// The last `OSC 52` or `OSC 5522` write published: the selections it named and what
     /// they now hold. `None` until one is. Whether a selection is one the
     /// embedder has, and whether the octets are text, is the embedder's to
     /// judge -- the core stores what was sent, as it does a title.
     pub fn clipboard(&self) -> Option<ClipboardWrite<'_>> {
-        self.store.strs.clip.shown(self.store.strs.clip_area)
+        self.store.strs.clip.shown(
+            self.store.strs.clip_area,
+            self.store.strs.typed_clip.as_deref(),
+        )
     }
 
     /// How many `OSC 52` writes have been published: read after a read, and

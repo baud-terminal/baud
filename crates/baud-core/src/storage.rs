@@ -431,6 +431,10 @@ pub struct StrBuf<'b> {
     /// counts (`clip.rs`): here rather than in `Cold`, whose size is pinned
     /// and which the per-glyph write dereferences.
     pub(crate) clip: crate::clip::Clip,
+    /// The `OSC 5522` clipboard write in flight and the one last published
+    /// (`clip.rs`), boxed in [`Owned`]. None through [`StrBuf::new`], under
+    /// which every such write is refused with `EPERM`.
+    pub(crate) typed_clip: Option<&'b mut crate::clip::TypedClip>,
     /// The Sixel in flight, decoded as its body arrives into the image
     /// arena (`SixelStream`): its colour registers, position and claimed
     /// gap. **No body is kept**, which until 2026-10-14 a scratch of
@@ -655,6 +659,7 @@ impl<'b> StrBuf<'b> {
             link_book: baud_domain::LinkBook::NEW,
             clip_area: clip,
             clip: crate::clip::Clip::NEW,
+            typed_clip: None,
             sixel,
             regis,
             regis_page: crate::regis::Page::NONE,
@@ -778,6 +783,7 @@ pub struct Owned {
     colours: alloc::boxed::Box<crate::colour::KittyColours>,
     kitty_scratch: alloc::vec::Vec<u8>,
     clip: alloc::vec::Vec<u8>,
+    typed_clip: alloc::boxed::Box<crate::clip::TypedClip>,
     prompts: alloc::vec::Vec<PromptEntry>,
     print: alloc::vec::Vec<u8>,
     notices: alloc::vec::Vec<u8>,
@@ -960,6 +966,7 @@ impl Owned {
             // The `OSC 52` areas default absent, provisioned by
             // [`Owned::with_clipboard`].
             clip: vec::Vec::new(),
+            typed_clip: alloc::boxed::Box::new(crate::clip::TypedClip::new()),
             // One prompt a ring row: a log that never fills.
             prompts: vec![PromptEntry::EMPTY; rows.index() + depth.lines()],
             // The print area defaults absent, provisioned by
@@ -1155,6 +1162,7 @@ impl Owned {
                 link_book: baud_domain::LinkBook::NEW,
                 clip_area: &mut self.clip,
                 clip: crate::clip::Clip::NEW,
+                typed_clip: Some(&mut *self.typed_clip),
                 sixel: &mut self.sixel,
                 regis: &mut self.regis,
                 regis_page: crate::regis::Page::NONE,
@@ -1265,6 +1273,7 @@ impl Owned {
                 link_book: baud_domain::LinkBook::NEW,
                 clip_area: &mut self.clip,
                 clip: crate::clip::Clip::NEW,
+                typed_clip: Some(&mut *self.typed_clip),
                 sixel: &mut self.sixel,
                 regis: &mut self.regis,
                 regis_page: crate::regis::Page::NONE,

@@ -44,7 +44,6 @@ fn a_mime_type_is_built_only_by_parse() {
 
     assert_eq!(MimeRefusal::Malformed.status(), KittyWriteStatus::Einval);
     assert_eq!(MimeRefusal::TooLong.status(), KittyWriteStatus::Efbig);
-    assert_eq!(MimeRefusal::TooMany.status(), KittyWriteStatus::Efbig);
 
     let mut area = [0u8; 64];
     let mut w = ClipParts::new();

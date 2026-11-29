@@ -126,9 +126,8 @@ fn the_typesetting_functions_each_have_an_out_row() {
 /// **The control strings note BF read and rows `out` are counted and
 /// answered with silence**: DECSTUI, DECPFK and DECPAK, VS Code's
 /// `OSC 633`, an `OSC 5522` read whose payload is not padded base64
-/// (`[[source: kitty-clipboard]]` 38-39), an `OSC 5522` write, which is not
-/// built, and `OSC 5113` file transfer. `DECRQM ? 5522` answers not
-/// recognized.
+/// (`[[source: kitty-clipboard]]` 38-39), and `OSC 5113` file transfer.
+/// `DECRQM ? 5522` answers not recognized.
 #[test]
 fn the_refused_strings_are_counted_and_answered_with_silence() {
     let without = after(b"AB\x1b[2;3HCD");
@@ -144,7 +143,6 @@ fn the_refused_strings_are_counted_and_answered_with_silence() {
             b"\x1b]5522;type=read;dGV4d\x1b\\",
         ),
         ("OSC 5522 read, unpadded", b"\x1b]5522;type=read;Lg\x1b\\"),
-        ("OSC 5522 write", b"\x1b]5522;type=write\x1b\\"),
         ("OSC 5113 send", b"\x1b]5113;ac=send;id=x\x1b\\"),
     ] {
         let mut bytes = b"AB\x1b[2;3H".to_vec();
@@ -170,6 +168,27 @@ fn the_refused_strings_are_counted_and_answered_with_silence() {
     }
     let reply = support::render(&WS, b"\x1b[?5522$p", |t| t.reply().to_vec());
     assert_eq!(reply, b"\x1b[?5522;0$y", "DECRQM ? 5522: not recognized");
+}
+
+/// **An `OSC 5522` write with no clipboard area answers `status=EPERM`**
+/// and is counted (`[[source: kitty-clipboard]]` 100-170); it writes and
+/// moves nothing.
+#[test]
+fn a_5522_write_with_no_clipboard_area_answers_eperm() {
+    let without = after(b"AB\x1b[2;3HCD");
+    let (screen, cursor, typed, reply) =
+        support::render(&WS, b"AB\x1b[2;3H\x1b]5522;type=write\x1b\\CD", |t| {
+            (
+                support::screen(t),
+                t.cursor(),
+                t.clipboard_refusals().typed,
+                t.reply().to_vec(),
+            )
+        });
+    assert_eq!(screen, without.0, "it writes nothing");
+    assert_eq!(cursor, without.1, "it moves nothing");
+    assert_eq!(reply, b"\x1b]5522;type=write:status=EPERM\x1b\\");
+    assert_eq!(typed, 1, "it is counted");
 }
 
 /// **A well-formed `OSC 5522` read is refused with `status=EPERM`**, the

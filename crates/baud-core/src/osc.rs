@@ -1008,13 +1008,14 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
             // the cut, and this the request not honoured.
             Osc::Cut => self.unsupported_total += 1,
             Osc::KittyClipRead { id } => self.clip_read_refused(id),
-            Osc::KittyNotifyMalformed
-            | Osc::KittyClipWrite { .. }
-            | Osc::KittyClipData { .. }
-            | Osc::KittyClipEnd
-            | Osc::KittyClipAlias { .. }
-            | Osc::KittyClipWriteRefused(_)
-            | Osc::Unsupported => {
+            Osc::KittyClipWrite { loc, id } => self.clip_write_open(loc, id),
+            Osc::KittyClipData { mime, chunk } => self.clip_write_data(mime.as_type(), chunk),
+            Osc::KittyClipAlias { target, aliases } => {
+                self.clip_write_alias(target.as_type(), aliases)
+            }
+            Osc::KittyClipEnd => self.clip_write_end(),
+            Osc::KittyClipWriteRefused(status) => self.clip_write_refused(status),
+            Osc::KittyNotifyMalformed | Osc::Unsupported => {
                 self.strings_ignored += 1;
                 self.unsupported_total += 1;
             }

@@ -356,7 +356,7 @@ pub struct ClipboardWrite<'a> {
     pub content: ClipboardContent<'a>,
 }
 
-/// Why an `OSC 52` write was refused.
+/// Why a clipboard write, or a part of one, was refused.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ClipboardRefusal {
     /// The storage was given no clipboard area.
@@ -366,10 +366,16 @@ pub enum ClipboardRefusal {
     /// The decoded copy ran past the text area: its true length, which keeps
     /// counting after the area stops holding octets.
     Body(ReadLen),
+    /// An `OSC 5522` write was refused, and answered with its status.
+    Typed,
+    /// A published `OSC 5522` write dropped this many aliases, their target
+    /// never having come.
+    AliasesDropped(usize),
 }
 
-/// The refused writes split by why, the [`ImageRefusals`] shape: their total
-/// is the core's `clipboard_writes_refused`.
+/// The refused clipboard writes split by why, the [`ImageRefusals`] shape:
+/// the `OSC 52` ones total the core's `clipboard_writes_refused`, and
+/// `typed` and `aliases_dropped` count `OSC 5522`'s.
 ///
 /// [`ImageRefusals`]: crate::ImageRefusals
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -383,6 +389,11 @@ pub struct ClipboardRefusals {
     /// The true length of the last copy refused for it, so a reader can see
     /// how far to raise the budget. Zero until one is.
     pub body_len: ReadLen,
+    /// `OSC 5522` writes refused, each answered with its status.
+    pub typed: usize,
+    /// Aliases published `OSC 5522` writes dropped because their target
+    /// never came.
+    pub aliases_dropped: usize,
 }
 
 impl ClipboardRefusals {
@@ -392,6 +403,8 @@ impl ClipboardRefusals {
         no_selection: 0,
         body: 0,
         body_len: ReadLen::ZERO,
+        typed: 0,
+        aliases_dropped: 0,
     };
 
     /// One more refusal.
@@ -403,10 +416,12 @@ impl ClipboardRefusals {
                 self.body += 1;
                 self.body_len = len;
             }
+            ClipboardRefusal::Typed => self.typed += 1,
+            ClipboardRefusal::AliasesDropped(n) => self.aliases_dropped += n,
         }
     }
 
-    /// Every refusal, whatever its cause.
+    /// Every refused `OSC 52` write, whatever its cause.
     pub fn total(&self) -> usize {
         self.unprovisioned + self.no_selection + self.body
     }
@@ -463,15 +478,13 @@ impl KittyWriteStatus {
     }
 }
 
-/// Why a MIME type, or a write's parts, were refused.
+/// Why a MIME type was refused.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MimeRefusal {
     /// Not `type/subtype`, with optional parameters after a `;`.
     Malformed,
     /// Longer than the bound on a MIME type.
     TooLong,
-    /// More parts than one write carries.
-    TooMany,
 }
 
 impl MimeRefusal {
@@ -480,7 +493,7 @@ impl MimeRefusal {
     pub const fn status(self) -> KittyWriteStatus {
         match self {
             MimeRefusal::Malformed => KittyWriteStatus::Einval,
-            MimeRefusal::TooLong | MimeRefusal::TooMany => KittyWriteStatus::Efbig,
+            MimeRefusal::TooLong => KittyWriteStatus::Efbig,
         }
     }
 }
