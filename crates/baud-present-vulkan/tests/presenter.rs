@@ -197,11 +197,15 @@ fn settled(gpu: &Gpu, r: &mut Renderer<'_, '_>, t: &mut Term<'_>) -> Presenter {
     let mut p = warm(gpu, r, t);
     for b in [b"x".as_slice(), b"x", b"\x1b[2;1H", b"", b""] {
         feed(t, b);
-        let Frame::Drew(k) = frame(gpu, &mut p, r, t) else {
-            panic!("settling: drawn")
-        };
-        p.shown(k, DmabufShown::Yes);
-        p.released(k);
+        match frame(gpu, &mut p, r, t) {
+            Frame::Drew(k) => {
+                p.shown(k, DmabufShown::Yes);
+                p.released(k);
+            }
+            // Nothing fed, and the frame before shown: nothing to draw.
+            Frame::Same if b.is_empty() => {}
+            other => panic!("settling: {other:?}"),
+        }
     }
     p
 }
@@ -248,6 +252,8 @@ fn a_refused_frame_keeps_its_rows() {
     assert_ne!(other, refused, "the other target");
     p.shown(other, DmabufShown::Yes);
     p.released(other);
+    // The surface shows the other target's frame: a frame asks for a change.
+    feed(&mut t, b"\x1b[5;2H");
     assert_eq!(
         frame(&gpu, &mut p, &mut r, &mut t),
         Frame::Drew(refused),
@@ -274,6 +280,7 @@ fn a_gpu_frame_after_the_cpu_arm_draws_what_it_missed() {
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let mut p = settled(&gpu, &mut r, &mut t);
+    feed(&mut t, b"\x1b[3;1H");
     let Frame::Drew(k) = frame(&gpu, &mut p, &mut r, &mut t) else {
         panic!("drawn")
     };
@@ -284,7 +291,12 @@ fn a_gpu_frame_after_the_cpu_arm_draws_what_it_missed() {
     p.shown(k, DmabufShown::Yes);
     p.released(k);
     p.drawn_elsewhere();
+    // The next frame into each target is the whole: the first at once, the
+    // other once a change asks for a frame, the surface showing the first.
     for n in 0..2 {
+        if n == 1 {
+            feed(&mut t, b"\x1b[4;1H");
+        }
         let Frame::Drew(k) = frame(&gpu, &mut p, &mut r, &mut t) else {
             panic!("drawn")
         };
@@ -1449,5 +1461,38 @@ fn a_frame_after_a_failed_draw_is_drawn_whole() {
         matches!(p.damage(), Changed::Whole),
         "the frame after a failed draw is drawn whole"
     );
+    p.destroy(&gpu);
+}
+
+/// **A frame with nothing changed submits nothing**: on a settled screen
+/// whose last frame was shown, the next frame asked of the same terminal is
+/// the one the surface shows: `Frame::Same`, counted as such, no frame
+/// drawn, and no target given an acquire or release point.
+#[test]
+fn a_frame_with_nothing_changed_submits_nothing() {
+    let gpu = lavapipe();
+    let data = jetbrains_mono();
+    let faces = [Face::parse(&data).expect("the face")];
+    let mut r = renderer(&faces);
+    let mut owned = Owned::new(&WS);
+    let mut t = Term::new(owned.storage(), &WS);
+    let mut p = settled(&gpu, &mut r, &mut t);
+    feed(&mut t, b"y");
+    let Frame::Drew(k) = frame(&gpu, &mut p, &mut r, &mut t) else {
+        panic!("the premise: a change is drawn")
+    };
+    p.shown(k, DmabufShown::Yes);
+    p.released(k);
+    for k in 0..2 {
+        let _ = p.points(TargetIx(k));
+    }
+    let before = p.counts();
+    assert_eq!(frame(&gpu, &mut p, &mut r, &mut t), Frame::Same);
+    let after = p.counts();
+    assert_eq!(after.drew, before.drew, "nothing drawn");
+    assert_eq!(after.same.0, before.same.0 + 1, "counted as the same");
+    for k in 0..2 {
+        assert_eq!(p.points(TargetIx(k)), None, "no point given target {k}");
+    }
     p.destroy(&gpu);
 }

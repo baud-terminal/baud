@@ -4854,6 +4854,16 @@ impl Driver {
                 self.frame_for = FrameFor::Soonest;
                 return;
             }
+            crate::gpu_arm::Arm::Same => {
+                // Nothing was shown, so nothing is paced, counted or timed,
+                // and no frame callback comes: the bell and the caret are
+                // taken as they stand, and the next frame is drawn at once.
+                self.bell.commit(bell);
+                self.caret.commit(caret);
+                self.pending = Pending::Clean;
+                self.frame_for = FrameFor::Soonest;
+                return;
+            }
             crate::gpu_arm::Arm::Owed => return,
             crate::gpu_arm::Arm::Cpu(_) => {}
         }

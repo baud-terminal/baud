@@ -55,6 +55,25 @@ pub const CURSOR_SHAPE_SLOT: usize = 3;
 #[repr(transparent)]
 pub struct Word(pub u32);
 
+/// **What a frame owes its device buffers beyond its draw.**
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Uploads {
+    /// Nothing: they hold its build.
+    None,
+    /// Some run of its grid, table or map.
+    Pending,
+}
+
+/// **Whether a frame's `CU` is the last committed frame's**: the words
+/// that place and show the cursor and the bell among them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Caret {
+    /// Word for word the same.
+    Still,
+    /// Some word differs, or no frame was committed.
+    Moved,
+}
+
 /// **`CU`'s 38 words**, word `i` the one `CU_NAMES[i]` names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cu(pub [Word; CU_WORDS]);
@@ -353,6 +372,20 @@ pub struct FrameLease<'f> {
 pub struct Launch<'f> {
     mem: &'f mut CellMemory,
     _brand: PhantomData<fn(&'f ()) -> &'f ()>,
+}
+
+impl Launch<'_> {
+    /// What the frame built into `input`'s set owes its device buffers
+    /// ([`CellMemory::uploads`]).
+    pub(crate) fn uploads(&self, input: &CellDraw<'_>) -> Uploads {
+        self.mem.uploads(input)
+    }
+
+    /// The frame not drawn because it owed nothing, given to its device
+    /// buffers ([`CellMemory::given_unchanged`]).
+    pub(crate) fn given_unchanged(&mut self, input: &CellDraw<'_>) {
+        self.mem.given_unchanged(input);
+    }
 }
 
 impl<'f> FrameLease<'f> {
@@ -1552,6 +1585,40 @@ impl CellMemory {
         s.map_bound = Some(side);
     }
 
+    /// **What a frame built into `input`'s set owes its device buffers**:
+    /// under staging, nothing when no run of its grid, its table or its map
+    /// is owed; in place, nothing.
+    pub(crate) fn uploads(&self, input: &CellDraw<'_>) -> Uploads {
+        if self.arm == Arm::InPlace {
+            return Uploads::None;
+        }
+        let Some(s) = self.sets.get(input.set.0) else {
+            return Uploads::Pending;
+        };
+        let map_given = match input.map.1 {
+            MapSide::First => self.map_given[0],
+            MapSide::Second => self.map_given[1],
+        };
+        let none = |owed: RunsOwed<'_>| matches!(owed, RunsOwed::Runs(runs) if runs.is_empty());
+        match none(input.grid_written.owes(s.grid_given))
+            && none(input.styles_written.owes(s.styles_given))
+            && none(input.map_written.owes(map_given))
+        {
+            true => Uploads::None,
+            false => Uploads::Pending,
+        }
+    }
+
+    /// **A frame not drawn because it owed nothing**: its set's device
+    /// buffers and the map's hold its build already, and are given it.
+    pub(crate) fn given_unchanged(&mut self, input: &CellDraw<'_>) {
+        if let Some(s) = self.sets.get_mut(input.set.0) {
+            s.grid_given = Some(input.grid_written.serial());
+            s.styles_given = Some(input.styles_written.serial());
+        }
+        *input.map.1.of(&mut self.map_given) = Some(input.map_written.latest());
+    }
+
     /// **The live map's entries written since its device buffer was last
     /// given**: every one the first time, the runs stamped after its stamp
     /// after, none when it holds the latest. Nothing in place. Reads no
@@ -1847,6 +1914,10 @@ impl<'f> Prepared<'f> {
         // The last frame is taken: it is this one's once drawn, and none
         // if this one is not.
         let last = slot.take();
+        let caret = match last.as_deref() {
+            Some(l) if l.cu == cu => Caret::Still,
+            _ => Caret::Moved,
+        };
         let changed = match (last.as_deref(), moving) {
             (Some(l), Some(now)) if alike(l) => match ground_rows(l) {
                 Some(grounds) => {
@@ -1953,6 +2024,7 @@ impl<'f> Prepared<'f> {
             grid_w,
             based,
             cold: baud_render::Cold::No,
+            caret,
             next,
             slot,
         }

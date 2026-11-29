@@ -37,8 +37,8 @@
 //! ([`Inputs`]).
 
 use crate::cells::{
-    CellDraw, CellLast, CellMemory, CellSizes, CellSlices, Cu, CursorKind, End, Finish, Landing,
-    MapSide, Met, ShapeDraw, TrailU,
+    Caret, CellDraw, CellLast, CellMemory, CellSizes, CellSlices, Cu, CursorKind, End, Finish,
+    Landing, MapSide, Met, ShapeDraw, TrailU, Uploads,
 };
 use crate::chrome::Chrome;
 use crate::damage::{TARGETS, TargetIx};
@@ -93,6 +93,10 @@ pub enum Frame {
     Busy,
     /// The CPU arm draws it.
     Cpu(Cpu),
+    /// **Nothing changed of the frame the surface shows, and nothing is
+    /// owed**: nothing drawn, submitted or presented, and no frame
+    /// callback to wait for.
+    Same,
 }
 
 /// How often each arm was taken.
@@ -101,6 +105,8 @@ pub struct Counts {
     pub drew: Skipped,
     pub owed: Skipped,
     pub busy: Skipped,
+    /// Frames that were the one the surface shows ([`Frame::Same`]).
+    pub same: Skipped,
     pub building: Skipped,
     pub images: Skipped,
     pub trail: Skipped,
@@ -271,6 +277,8 @@ pub struct Prepared<'f> {
     pub(crate) based: BaseStamp,
     /// Whether the frame's build drew into the atlas.
     pub(crate) cold: baud_render::Cold,
+    /// Whether its `CU` is the last committed frame's.
+    pub(crate) caret: crate::cells::Caret,
     pub(crate) next: Box<CellLast>,
     pub(crate) slot: &'f mut Option<Box<CellLast>>,
 }
@@ -481,6 +489,8 @@ pub struct Presenter {
     cells: CellState,
     slots: Vec<Slot>,
     next: TargetIx,
+    /// Whether the surface shows the last frame committed.
+    surface: Surface,
     counts: Counts,
     /// What the last frame landed cost: the CPU's part, from its target in
     /// hand to its submission, and the GPU's pass (`timing.rs`), or with a
@@ -554,6 +564,7 @@ impl Presenter {
             cells: CellState::new(map),
             slots: Vec::new(),
             next: TargetIx(0),
+            surface: Surface::Behind,
             counts: Counts::default(),
             cost: std::time::Duration::ZERO,
             cold: baud_render::Cold::No,
@@ -680,7 +691,7 @@ impl Presenter {
         let Some(lease) = self.mem.lease() else {
             return Err(Failed::Outside);
         };
-        let (slices, launch) = lease.lend();
+        let (slices, mut launch) = lease.lend();
         let built = self.cells.build(
             slices,
             renderer,
@@ -703,6 +714,21 @@ impl Presenter {
                 return Ok(Frame::Cpu(cpu));
             }
         };
+        // **The frame the surface shows already**: committed, so the next is
+        // compared with it, and neither drawn nor presented.
+        let facts = (
+            &prepared.changed,
+            self.surface,
+            launch.uploads(&prepared.input),
+            prepared.cold,
+            prepared.caret,
+        );
+        if sameness(facts).is_ok() {
+            launch.given_unchanged(&prepared.input);
+            prepared.commit();
+            self.counts.same.0 += 1;
+            return Ok(Frame::Same);
+        }
         let slot = &mut self.slots[k.0];
         // The acquire point is the frame's own submission's to signal, so
         // the compositor reads the target once the GPU has drawn it; the
@@ -753,6 +779,7 @@ impl Presenter {
                 self.counts.signalled.0 += 1;
             }
         }
+        self.surface = Surface::Drawn(k);
         self.next = TargetIx((k.0 + 1) % TARGETS);
         self.counts.drew.0 += 1;
         // The frame a release point was owed is drawn.
@@ -925,10 +952,14 @@ impl Presenter {
                     Some(_) => Holder::Until(s.point),
                     None => Holder::Compositor,
                 };
+                if self.surface == Surface::Drawn(k) {
+                    self.surface = Surface::Holds;
+                }
             }
             _ => {
                 s.holder = Holder::Us;
                 self.mem.refused(&s.target);
+                self.surface = Surface::Behind;
             }
         }
     }
@@ -945,6 +976,7 @@ impl Presenter {
     /// **A frame drawn on the CPU arm**: neither target holds it, so the
     /// next frame into each draws whole.
     pub fn drawn_elsewhere(&mut self) {
+        self.surface = Surface::Behind;
         self.mem.drawn_elsewhere(Redraw::Whole);
     }
 
@@ -1012,6 +1044,7 @@ impl Presenter {
     }
 
     fn drop_slots(&mut self, gpu: &Gpu) {
+        self.surface = Surface::Behind;
         self.release = None;
         for s in self.slots.drain(..) {
             self.mem.forget(gpu, &s.target);
@@ -1044,9 +1077,101 @@ pub enum Remade {
     Busy,
 }
 
+/// **What the surface shows of the frames committed.**
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Surface {
+    /// Not the last committed frame: none yet, refused, drawn elsewhere, or
+    /// the targets made again.
+    Behind,
+    /// The last committed frame, drawn into this target and not yet taken.
+    Drawn(TargetIx),
+    /// The last committed frame.
+    Holds,
+}
+
+/// **What makes a built frame other than the one the surface shows.**
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unlike {
+    /// A row changed since the last committed frame.
+    Rows,
+    /// The surface does not show the last committed frame.
+    Surface,
+    /// A run of the grid, the table or the map is owed to a device buffer.
+    Uploads,
+    /// The build drew a glyph into the atlas.
+    Atlas,
+    /// The cursor's or the bell's words are not the last frame's.
+    Caret,
+}
+
+/// **Whether a built frame is the one the surface shows, with nothing
+/// owed**, the one test for [`Frame::Same`]: no row changed since
+/// the last committed frame, the surface shows that frame, no run is owed
+/// to a device buffer, the build drew nothing into the atlas, and the
+/// cursor's and bell's words are the last frame's. The first term that
+/// fails is the answer.
+fn sameness(
+    (changed, surface, uploads, cold, caret): (&Redraw, Surface, Uploads, baud_render::Cold, Caret),
+) -> Result<(), Unlike> {
+    if *changed != Redraw::NOTHING {
+        return Err(Unlike::Rows);
+    }
+    if surface != Surface::Holds {
+        return Err(Unlike::Surface);
+    }
+    if uploads != Uploads::None {
+        return Err(Unlike::Uploads);
+    }
+    if cold != baud_render::Cold::No {
+        return Err(Unlike::Atlas);
+    }
+    if caret != Caret::Still {
+        return Err(Unlike::Caret);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Built, CellState, Inputs};
+
+    /// **Each term of a frame being the one the surface shows breaks it
+    /// alone**: with every other term met, each one failing answers itself,
+    /// and all met answer the frame the same.
+    #[test]
+    fn each_term_alone_keeps_a_frame_from_being_the_same() {
+        use super::{Caret, Surface, TargetIx, Unlike, Uploads, sameness};
+        use baud_render::Cold;
+        let rows = Redraw::NOTHING.with(baud_domain::Row::from_index(0));
+        let met = (
+            &Redraw::NOTHING,
+            Surface::Holds,
+            Uploads::None,
+            Cold::No,
+            Caret::Still,
+        );
+        assert_eq!(sameness(met), Ok(()), "every term met");
+        let cases = [
+            ((&rows, met.1, met.2, met.3, met.4), Unlike::Rows),
+            (
+                (met.0, Surface::Behind, met.2, met.3, met.4),
+                Unlike::Surface,
+            ),
+            (
+                (met.0, Surface::Drawn(TargetIx(0)), met.2, met.3, met.4),
+                Unlike::Surface,
+            ),
+            (
+                (met.0, met.1, Uploads::Pending, met.3, met.4),
+                Unlike::Uploads,
+            ),
+            ((met.0, met.1, met.2, Cold::Yes, met.4), Unlike::Atlas),
+            ((met.0, met.1, met.2, met.3, Caret::Moved), Unlike::Caret),
+        ];
+        for (facts, unlike) in cases {
+            assert_eq!(sameness(facts), Err(unlike), "{unlike:?} alone");
+        }
+    }
     use crate::cells::CellSlices;
     use baud_core::{Owned, Term};
     use baud_domain::{BytePos, Cols, PackedCell, ReadLen, Rows, WinSize};

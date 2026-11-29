@@ -94,6 +94,9 @@ pub enum Arm {
     Shown,
     /// Nothing drawn: both buffers are the compositor's.
     Owed,
+    /// **Nothing changed of the frame the compositor shows**: nothing drawn,
+    /// presented or waited for.
+    Same,
     /// The CPU arm draws it, for this reason.
     Cpu(Why),
 }
@@ -173,6 +176,8 @@ pub struct Tally {
     pub shown: Frames,
     pub cpu: Cpus,
     pub owed: Frames,
+    /// Frames that were the one shown already ([`Arm::Same`]).
+    pub same: Frames,
 }
 
 /// The frames drawn on the CPU arm, one count a reason ([`Why`]).
@@ -218,6 +223,7 @@ impl Tally {
             Arm::Shown => &mut self.shown,
             Arm::Cpu(why) => self.cpu.of(why),
             Arm::Owed => &mut self.owed,
+            Arm::Same => &mut self.same,
         };
         n.0 += 1;
     }
@@ -240,7 +246,7 @@ impl core::fmt::Display for Tally {
             let sep = if i == 0 { "" } else { ", " };
             write!(f, "{sep}{} {}", why.word(), cpu.of(why).0)?;
         }
-        write!(f, "), {} owed", self.owed.0)
+        write!(f, "), {} owed, {} same", self.owed.0, self.same.0)
     }
 }
 
@@ -507,7 +513,7 @@ impl GpuArm {
                     on.presenter.drawn_elsewhere();
                 }
             }
-            Arm::Owed => {}
+            Arm::Owed | Arm::Same => {}
         }
         self.tally.count(arm);
         arm
@@ -711,6 +717,7 @@ impl On {
         {
             Frame::Drew(k) => k,
             Frame::Owed | Frame::Busy => return Ok(Arm::Owed),
+            Frame::Same => return Ok(Arm::Same),
             Frame::Cpu(cpu) => return Ok(Arm::Cpu(Why::of(cpu))),
         };
         let points = match (self.presenter.points(k), self.timelines[k.0]) {
@@ -823,7 +830,7 @@ mod tests {
             t.to_string(),
             "gpu exit: 0 frames shown on the device, 0 drawn on the CPU (waiting 0, off 0, \
              slide 0, sizeless 0, building 0, images 0, trail 0, unimported 0, refused 0), \
-             0 owed"
+             0 owed, 0 same"
         );
         for arm in [
             Arm::Cpu(Why::Waiting),
@@ -850,7 +857,7 @@ mod tests {
             t.to_string(),
             "gpu exit: 4 frames shown on the device, 12 drawn on the CPU (waiting 2, off 1, \
              slide 1, sizeless 1, building 3, images 1, trail 1, unimported 1, refused 1), \
-             1 owed"
+             1 owed, 0 same"
         );
     }
 
@@ -886,7 +893,7 @@ mod tests {
             line,
             "gpu exit: 0 frames shown on the device, 3 drawn on the CPU (waiting 0, off 3, \
              slide 0, sizeless 0, building 0, images 0, trail 0, unimported 0, refused 0), \
-             0 owed"
+             0 owed, 0 same"
         );
         assert!(!line.starts_with("gpu:"));
         let waiting = GpuArm::new(None);
