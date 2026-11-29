@@ -68,6 +68,9 @@ plants=(
   "ctl-nodevice|G6|^INVALID G6 baud r2: no device line"
   "ctl-kp1unimported4|G6|^INVALID G6 baud r1: 4 frames drawn on the CPU before the device imported its targets, over 3"
   "ctl-kp1unimported3|none|pass"
+  "ctl-kp1splitstart4|G6|^INVALID G6 baud r1: 4 frames drawn on the CPU before the device imported its targets, over 3"
+  "ctl-kp1splitstart3|none|pass"
+  "ctl-kp1splitafter1|G6|^INVALID G6 baud r1: 1 frames drawn on the CPU after the first frame shown on the device"
   "ctl-norect|G12|^INVALID G12 kitty r2: no rect from a calibration"
   "ctl-offrect|G12|^INVALID G12 foot r3: rect 3900 0 10 20 is not on the 3840x2160 output"
   "ctl-nogpupath|none|pass|^baud drew on the CPU in every launch"
@@ -105,6 +108,11 @@ plant() { # name dir
   # Round 1's baud launch drew 4, then 3, frames before the compositor answered its import.
   ctl-kp1unimported4) sed -i 's/unimported 1,/unimported 4,/; s/3 drawn on the CPU/6 drawn on the CPU/' "$2/r1-baud.term.log" ;;
   ctl-kp1unimported3) sed -i 's/unimported 1,/unimported 3,/; s/3 drawn on the CPU/5 drawn on the CPU/' "$2/r1-baud.term.log" ;;
+  # The same, on an exit line that splits the unimported frames at the first
+  # frame shown on the device; then one frame drawn on the CPU after it.
+  ctl-kp1splitstart4) sed -i 's/unimported 1,/unimported 4 at start, 0 after,/; s/3 drawn on the CPU/6 drawn on the CPU/' "$2/r1-baud.term.log" ;;
+  ctl-kp1splitstart3) sed -i 's/unimported 1,/unimported 3 at start, 0 after,/; s/3 drawn on the CPU/5 drawn on the CPU/' "$2/r1-baud.term.log" ;;
+  ctl-kp1splitafter1) sed -i 's/unimported 1,/unimported 1 at start, 1 after,/; s/3 drawn on the CPU/4 drawn on the CPU/' "$2/r1-baud.term.log" ;;
   ctl-kp1noexit) sed -i '/^gpu exit:/d' "$2/r2-baud.term.log" ;;
   # Round 1's baud-aa launch showed nothing on the device.
   ctl-kp1noshown) sed -i 's/^gpu exit: 64 frames shown/gpu exit: 0 frames shown/' "$2/r1-baud-aa.term.log" ;;

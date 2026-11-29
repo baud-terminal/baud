@@ -203,13 +203,19 @@ for arm in "${arms[@]}"; do
     # G6_UNIMPORTED, 3: baud asks for each dmabuf with create and draws on the CPU until the compositor
     # answers both targets (gpu_arm.rs:696), one startup round trip (ae912977); 1 predates that.
     # 3 was read on Hyprland 0.57.2, DP-1 at 240 Hz: frames per round trip scale with refresh, so a new rig re-reads it.
+    # The exit line splits the unimported frames at the first frame shown on the device. Frames after it wait on
+    # targets imported again, as after a resize; a KP1 run never resizes, so G6 holds them at 0. A line without the
+    # split counts every unimported frame at the start.
     printf '%s\n' "$ex" | awk -v id="$arm r$r" -v r="$r" -v first="$first" -v cap="${G6_BUILDING:-8}" -v ucap="${G6_UNIMPORTED:-3}" '
       !match($0, /^gpu exit: ([0-9]+) frames shown on the device, ([0-9]+) drawn on the CPU \(waiting [0-9]+, off [0-9]+, slide [0-9]+, sizeless [0-9]+, building ([0-9]+),/, m) {
         printf "INVALID G6 %s: the gpu exit: line does not parse: %s\n", id, $0; next }
       { shown = m[1] + 0; cpu = m[2] + 0; building = m[3] + 0
-        unimp = match($0, /unimported ([0-9]+),/, u) ? u[1] + 0 : 0
+        if (match($0, /unimported ([0-9]+) at start, ([0-9]+) after,/, u)) { start = u[1] + 0; after = u[2] + 0 }
+        else { start = match($0, /unimported ([0-9]+),/, u) ? u[1] + 0 : 0; after = 0 }
+        unimp = start + after
         if (shown == 0) printf "INVALID G6 %s: no frame shown on the device\n", id
-        if (unimp > ucap) printf "INVALID G6 %s: %d frames drawn on the CPU before the device imported its targets, over %d\n", id, unimp, ucap
+        if (start > ucap) printf "INVALID G6 %s: %d frames drawn on the CPU before the device imported its targets, over %d\n", id, start, ucap
+        if (after > 0) printf "INVALID G6 %s: %d frames drawn on the CPU after the first frame shown on the device, waiting on targets imported again\n", id, after
         if (cpu - building - unimp > 0) printf "INVALID G6 %s: %d frames drawn on the CPU other than while the pipelines build\n", id, cpu - building - unimp
         if (building > cap && r != first) printf "INVALID G6 %s: %d frames drawn on the CPU while the pipelines build, over %d\n", id, building, cap }' >>"$invalid"
   done
