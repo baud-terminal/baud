@@ -379,7 +379,7 @@ impl Find {
         // composition lays them ([`crate::overlay::clusters`]), after the
         // label's space: what joins that space is not shown.
         let cps: Vec<Codepoint> = typed.iter().map(|&(c, _)| c).collect();
-        let (lead, clusters) = crate::overlay::clusters(&cps, Measure::default());
+        let (lead, _, clusters) = crate::overlay::clusters(&cps, Measure::default());
         let mut first = typed.len();
         let mut used = 0;
         let mut kept = clusters.len();

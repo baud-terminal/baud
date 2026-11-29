@@ -4706,6 +4706,8 @@ pub struct Renderer<'f, 'a> {
     composition: KeptComposition,
     last_composition: KeptComposition,
     compose_inst: Vec<Instance>,
+    /// The composition laid out, kept while it holds (`ComposeLayout`).
+    compose: crate::overlay::ComposeLayout,
     /// The cells this frame's composition draws ([`crate::overlay::Taken`]):
     /// the letters beside it its words take in, converted blank and drawn
     /// unlit, and what its cells will hold, which the row's words read.
@@ -5346,6 +5348,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
             last_composition: KeptComposition::none(),
             taken: crate::overlay::Taken::default(),
             compose_inst: Vec::new(),
+            compose: crate::overlay::ComposeLayout::fitted(cols),
             splice: None,
             find: None,
             last_find: None,
@@ -5893,6 +5896,9 @@ impl<'f, 'a> Renderer<'f, 'a> {
         }
         self.overlay_set(OverlayChanges::IME);
         self.composition.show(c);
+        // Laid out again on the next frame, into buffers grown here, on the
+        // event, for a text longer than any before.
+        self.compose.set(c, self.cols);
     }
 
     /// **What the layout of the window `back` lines up reads as written**:
@@ -5927,8 +5933,10 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 .row(c.row)
                 .get(c.col.index())
                 .map_or(PackedCell::EMPTY.style, |cell| cell.style);
-            let cells = c.written(c.width_on(&vp), style);
-            beside.written.write(&vp, c.row, c.col, &cells);
+            let w = c.width_on(&vp);
+            self.compose.lay(c, w);
+            let cells = self.compose.written(w, style);
+            beside.written.write(&vp, c.row, c.col, cells);
         }
     }
 
@@ -8713,28 +8721,30 @@ impl<'f, 'a> Renderer<'f, 'a> {
             }
         }
         if let Some(comp) = self.composition.shown().filter(|c| c.row.index() < rows) {
-            let (start, end) = comp.columns(self.cols);
+            let (start, end) = self.compose.columns(comp, self.cols);
             // A cell two wide on a double-width or double-height line.
             let cw =
                 side(self.metrics.cell_w).saturating_mul(Stretch::of(self.size_of(comp.row)).x());
             let band = self.band(comp.row);
             let at = |n: usize| i32::try_from(n).unwrap_or(i32::MAX).saturating_mul(cw);
             // Each visual run the row's order draws its cells in.
-            let runs = match end > start {
-                true => {
-                    self.bidi
-                        .orders()
-                        .runs(comp.row, Col::at_index(start), Col::at_index(end - 1))
-                }
-                false => vec![(Col::at_index(start), Cols::of_index(0))],
-            };
-            for (v, n) in runs {
-                self.badge_holes.push([
+            let holes = &mut self.badge_holes;
+            let mut hole = |v: Col, n: Cols| {
+                holes.push([
                     at(v.index()),
                     side(band.top),
                     at(v.index() + n.index()),
                     side(band.bottom),
                 ]);
+            };
+            match end > start {
+                true => self.bidi.orders().each_run(
+                    comp.row,
+                    Col::at_index(start),
+                    Col::at_index(end - 1),
+                    hole,
+                ),
+                false => hole(Col::at_index(start), Cols::of_index(0)),
             }
         }
         self.cut_badge();
@@ -11525,7 +11535,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
                         .get(self.bidi.orders().visual_col(r, c.col).index())
                         .copied()
                         .unwrap_or(PackedCell::EMPTY);
-                    let _ = self.composed_parts(term, c, under, cursor, cols);
+                    self.composed_parts(term, c, under, cursor, cols);
                 }
                 self.convert_row(term, r, cursor, &mut exc);
                 self.splice = None;
@@ -11841,6 +11851,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
             Rows::of_index(main.index() + term.status_rows().index() + self.notice_rows().index());
         if cols.index() != self.cols.index() || rows.index() != self.rows.index() {
             self.resize(cols, rows);
+            self.compose.fit(cols);
         }
         if main != self.main {
             self.main = main;
@@ -12239,9 +12250,11 @@ impl<'f, 'a> Renderer<'f, 'a> {
         // Laid out with it written there (`bidi::Written`), its cells are
         // drawn where the row's order puts them, as the same text written.
         let mut under = PackedCell::EMPTY;
-        self.taken = crate::overlay::Taken::default();
+        self.taken.clear();
         if let Some(c) = self.composition.shown().filter(shown) {
-            let (start, end) = c.columns(c.width_on(&vp));
+            let w = c.width_on(&vp);
+            self.compose.lay(c, w);
+            let (start, end) = self.compose.columns(c, w);
             let at = self.slot_cells(c.row).start;
             self.veiled_now.push(c.row.index());
             if let Some(&cell) = vp.row(c.row).get(start) {
@@ -12260,7 +12273,9 @@ impl<'f, 'a> Renderer<'f, 'a> {
             }
             // The letters written beside it that its words take in, the
             // same way: its records draw them, in one word with its own.
-            self.taken = c.taken(term, orders, c.width_on(&vp), vp.rendition(c.row));
+            let size = vp.rendition(c.row);
+            self.compose
+                .take_into(c, (term, orders), w, size, &mut self.taken);
             for v in self.taken.beside(c.row) {
                 if let Some(cell) = self.cur.converting().0.get_mut(at + v) {
                     *cell = PackedCell {
@@ -12333,7 +12348,7 @@ impl<'f, 'a> Renderer<'f, 'a> {
             Some(at) => (back.index() == 0).then_some(at),
             None => (term.cursor_visible() && back.index() == 0)
                 .then(|| match self.composition.shown().filter(shown) {
-                    Some(c) => c.cursor(c.width_on(&vp)),
+                    Some(c) => self.compose.cursor(c, c.width_on(&vp)),
                     None => Some(term.cursor()),
                 })
                 .flatten()
@@ -12403,7 +12418,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
             diff.diff(&self.image_places, &self.last_image_places);
         }
         let any_new = images == ImageRows::Repainted && !diff.arrived.is_empty();
-        let mut composed_parts: Option<crate::overlay::Composed> = None;
+        // The row the composition's records were made on this frame.
+        let mut composed_parts: Option<Row> = None;
         self.splice = None;
         // **The rows compared with the last frame's**: those taken again,
         // and those veiled or lent now, which `cur` holds as drawn. Every
@@ -12520,7 +12536,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 .is_some_and(|c| c.row.index() == r)
             {
                 let lent = self.composition.lend();
-                composed_parts = Some(self.composed_parts(term, &lent, under, cursor, cols));
+                self.composed_parts(term, &lent, under, cursor, cols);
+                composed_parts = Some(lent.row);
                 self.composition.put_back(lent);
             }
             let spliced = self.splice.as_ref().is_some_and(|s| s.row.index() == r);
@@ -12689,8 +12706,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
             self.last_image_places.clone_from(&self.image_places);
         }
         self.compose_inst.clear();
-        if let Some(parts) = composed_parts {
-            parts.append_to(&mut self.compose_inst);
+        if composed_parts.is_some() {
+            self.compose.parts.append_to(&mut self.compose_inst);
         }
         // The matches' marks and the link's underline with the content;
         // the find field, its caret and the link's bar are baud's own and
@@ -13622,14 +13639,30 @@ impl<'f, 'a> Renderer<'f, 'a> {
         style: impl Into<TextFace>,
         span: CellSpan,
     ) -> Vec<ClusterGlyph> {
+        let mut out = Vec::new();
+        self.cluster_into(cps, style, span, &mut out);
+        out
+    }
+
+    /// [`Renderer::cluster`] written into `out`, cleared first: a kept
+    /// buffer no smaller than the cluster's glyphs is filled with no
+    /// allocation.
+    pub(crate) fn cluster_into(
+        &mut self,
+        cps: &[Codepoint],
+        style: impl Into<TextFace>,
+        span: CellSpan,
+        out: &mut Vec<ClusterGlyph>,
+    ) {
+        out.clear();
         let style = style.into();
         let Some(&base) = cps.first() else {
-            return Vec::new();
+            return;
         };
         if crate::boxes::covers(base) {
             // A box, block or braille cell is baud's own mask, whatever is
             // attached to it: the shaper is not consulted.
-            return vec![ClusterGlyph {
+            out.push(ClusterGlyph {
                 id: GlyphId::from_shaper(0),
                 source: GlyphSource::Procedural,
                 slot: self.procedural(base, span),
@@ -13637,7 +13670,8 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 dy: 0,
                 phase: Phase::ZERO,
                 units: Units::ZERO,
-            }];
+            });
+            return;
         }
         let face = self.face_for(cps, style);
         let phase = self.phase_in(face, base, span);
@@ -13646,7 +13680,6 @@ impl<'f, 'a> Renderer<'f, 'a> {
         let shaped = self.shape(face, Script::of_cluster(cps), Clusters::One(cps), &[], ..);
         let scale = self.scales[face.index()];
         let f = self.stack.face(face);
-        let mut out = Vec::new();
         for p in shaped.glyphs() {
             let slot = self.atlas.slot(f, face, p.id, scale, phase);
             out.push(ClusterGlyph {
@@ -13659,7 +13692,6 @@ impl<'f, 'a> Renderer<'f, 'a> {
                 units: Units::of(p),
             });
         }
-        out
     }
 
     /// [`Renderer::cluster`] on a line drawn at `stretch`: each glyph
@@ -16024,10 +16056,11 @@ impl<'f, 'a> Renderer<'f, 'a> {
         under: PackedCell,
         cursor: Cursor,
         cols: Cols,
-    ) -> crate::overlay::Composed {
+    ) {
         let styles = core::mem::take(&mut self.styles);
+        let mut lay = core::mem::take(&mut self.compose);
         let size = self.size_of(c.row);
-        let mut parts = crate::overlay::composition_parts(
+        crate::overlay::composition_parts(
             self,
             term,
             (c, crate::overlay::Laid::AsWritten),
@@ -16037,11 +16070,12 @@ impl<'f, 'a> Renderer<'f, 'a> {
             cols,
             size,
             Px::of(0),
+            &mut lay,
         );
         self.styles = styles;
-        self.splice = parts.splice(self.bidi.orders(), c.row);
-        self.taken.set_inks(parts.inks.clone());
-        parts
+        self.splice = lay.parts.splice(self.bidi.orders(), c.row);
+        self.taken.set_inks(lay.parts.inks.clone());
+        self.compose = lay;
     }
 
     /// Resolves one row's colours and glyphs.
@@ -16190,10 +16224,9 @@ impl<'f, 'a> Renderer<'f, 'a> {
                         taken.held(r, Col::at_index(x))
                     }),
                 };
-                (
-                    Some(std::rc::Rc::new(crate::kept::Found { parted, words })),
-                    None,
-                )
+                // Into the slot the composition's layout keeps for its row.
+                let found = self.compose.found(crate::kept::Found { parted, words });
+                (Some(found), None)
             }
         };
         let (syllables, words): (&[crate::syllable::Syllable], &[crate::word::Word]) = match &found

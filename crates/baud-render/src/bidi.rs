@@ -1765,29 +1765,35 @@ impl Orders {
     /// in, each its first visual column and its width: one run on a row in
     /// its own order, as many as the map splits it into on another.
     pub fn runs(&self, r: Row, from: Col, to: Col) -> Vec<(Col, Cols)> {
+        let mut out: Vec<(Col, Cols)> = Vec::new();
+        self.each_run(r, from, to, |v, n| out.push((v, n)));
+        out
+    }
+
+    /// [`Orders::runs`], each handed to `f` in turn, with nothing gathered.
+    pub(crate) fn each_run(&self, r: Row, from: Col, to: Col, mut f: impl FnMut(Col, Cols)) {
         let Some(o) = self.row(r) else {
-            return vec![(
+            f(
                 from,
                 Cols::of_index(to.index().saturating_sub(from.index()) + 1),
-            )];
+            );
+            return;
         };
-        let mut out: Vec<(Col, Cols)> = Vec::new();
         let mut start: Option<usize> = None;
         for (v, l) in o.from.iter().enumerate() {
             let inside = l.index() >= from.index() && l.index() <= to.index();
             match (inside, start) {
                 (true, None) => start = Some(v),
                 (false, Some(s)) => {
-                    out.push((Col::at_index(s), Cols::of_index(v - s)));
+                    f(Col::at_index(s), Cols::of_index(v - s));
                     start = None;
                 }
                 _ => {}
             }
         }
         if let Some(s) = start {
-            out.push((Col::at_index(s), Cols::of_index(o.from.len() - s)));
+            f(Col::at_index(s), Cols::of_index(o.from.len() - s));
         }
-        out
     }
 
     /// **The status line as the cell path reads it**: `line` itself while
@@ -2124,18 +2130,35 @@ struct Chars(usize);
 /// which moves left to make room, as the committed text will be drawn.
 /// Empty on nearly every frame, and then a layout reads the core's cells
 /// alone.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Written {
     rows: Vec<(Row, Vec<PackedCell>)>,
+    /// The rows a clear emptied, kept for the next writes, so a row written
+    /// again each frame allocates nothing.
+    spare: Vec<Vec<PackedCell>>,
 }
+
+/// Two are equal where they write the same rows; the rows kept spare are
+/// not compared.
+impl PartialEq for Written {
+    fn eq(&self, other: &Written) -> bool {
+        self.rows == other.rows
+    }
+}
+
+impl Eq for Written {}
 
 impl Written {
     /// Nothing written over any row, as a constant.
-    pub const NOTHING: Written = Written { rows: Vec::new() };
+    pub const NOTHING: Written = Written {
+        rows: Vec::new(),
+        spare: Vec::new(),
+    };
 
     /// Nothing written over any row.
     pub fn clear(&mut self) {
-        self.rows.clear();
+        let spare = &mut self.spare;
+        spare.extend(self.rows.drain(..).map(|(_, cells)| cells));
     }
 
     /// Row `r` as written, if anything is written over it.
@@ -2168,7 +2191,10 @@ impl Written {
             Some(i) => i,
             None => {
                 let row = vp.row(r);
-                self.rows.push((r, row[..ncols.min(row.len())].to_vec()));
+                let mut cells = self.spare.pop().unwrap_or_default();
+                cells.clear();
+                cells.extend_from_slice(&row[..ncols.min(row.len())]);
+                self.rows.push((r, cells));
                 self.rows.len() - 1
             }
         };
@@ -3447,12 +3473,24 @@ impl Reorder {
         let mut drawn_joins = false;
         let mut drawn_strung = false;
         // Where each drawn row names its cells' ids (`crate::frozen`).
-        let sources: Vec<RowSource<'v>> = (first.index()..=last.index())
-            .map(|y| self.row_source(term, vp, WindowLine::of(Row::from_index(y))))
-            .collect();
+        // Gathered here only where a display names them in runs; a row of one
+        // table is asked again, with nothing gathered.
+        let mut sources: Vec<RowSource<'v>> = match self.sourced {
+            Sourced::Window(..) => (first.index()..=last.index())
+                .map(|y| self.row_source(term, vp, WindowLine::of(Row::from_index(y))))
+                .collect(),
+            Sourced::Rows => Vec::new(),
+        };
         for y in first.index()..=last.index() {
             let r = Row::from_index(y);
-            let words = sources[y - first.index()].words();
+            let own;
+            let words = match sources.get(y - first.index()) {
+                Some(s) => s.words(),
+                None => {
+                    own = self.row_source(term, vp, WindowLine::of(r));
+                    own.words()
+                }
+            };
             let h = self.test_row(term, words, row_of(r));
             self.orders.keep_syllables(r, written, h);
             drawn_opens |= h.opens == Opens::Yes;
@@ -3556,6 +3594,11 @@ impl Reorder {
             (false, true) => Resolves::JoinOnly,
             (false, false) => return reach,
         };
+        if sources.is_empty() {
+            sources = (first.index()..=last.index())
+                .map(|y| self.row_source(term, vp, WindowLine::of(Row::from_index(y))))
+                .collect();
+        }
         let drawn: Vec<ParaRow<'_>> = (first.index()..=last.index())
             .map(|y| ParaRow {
                 cells: row_of(Row::from_index(y)),

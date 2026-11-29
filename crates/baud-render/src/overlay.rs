@@ -936,7 +936,10 @@ impl Overlay {
             .composition
             .filter(|c| c.row.index() < view.rows().index())
             .map_or_else(Taken::default, |c| {
-                c.taken(term, &orders, c.width_on(&view), view.rendition(c.row))
+                let mut taken = Taken::default();
+                let (w, size) = (c.width_on(&view), view.rendition(c.row));
+                ComposeLayout::default().take_into(c, (term, &orders), w, size, &mut taken);
+                taken
             });
         // The hovered link's fields, read as empty too, on the window's walk
         // alone -- a leaving row walked elsewhere is not their row: in the
@@ -964,7 +967,8 @@ impl Overlay {
                 .get(r.bidi().visual_col(c.row, c.col).index())
                 .copied()
                 .unwrap_or(PackedCell::EMPTY);
-            let laid = composition_parts(
+            let mut lay = ComposeLayout::default();
+            composition_parts(
                 r,
                 term,
                 (c, Laid::AsWritten),
@@ -974,8 +978,9 @@ impl Overlay {
                 view.cols(),
                 view.rendition(c.row),
                 scene.pan,
+                &mut lay,
             );
-            taken.set_inks(laid.inks);
+            taken.set_inks(core::mem::take(&mut lay.parts.inks));
         }
         if self.windows.len() > WINDOWS_MAX {
             self.windows.clear();
@@ -2654,7 +2659,8 @@ impl Overlay {
         // as a word's cells are, unlit, the block cursor off the shader
         // where it sits on one -- its words light their syllables' spans.
         if laid == Laid::AsWritten {
-            let taken = c.taken(term, r.bidi(), cols, size);
+            let mut taken = Taken::default();
+            ComposeLayout::default().take_into(c, (term, r.bidi()), cols, size, &mut taken);
             let block_at = block
                 .filter(|(_, _, s)| {
                     r.cursor_look() == CursorLook::Shaped
@@ -2670,8 +2676,20 @@ impl Overlay {
                 }
             }
         }
-        let mut parts =
-            composition_parts(r, term, (c, laid), under, styles, block, cols, size, pan);
+        let mut lay = ComposeLayout::default();
+        composition_parts(
+            r,
+            term,
+            (c, laid),
+            under,
+            styles,
+            block,
+            cols,
+            size,
+            pan,
+            &mut lay,
+        );
+        let parts = &mut lay.parts;
         // **On a row the layout joined, drawn in the row's order**, as the
         // instance path draws it ([`crate::renderer::Splice`]): on a line
         // that is not single-width the walk's records of the line already
@@ -3156,10 +3174,47 @@ impl Measure {
 
 /// **One cluster of a text as the core writes it**: the indices of the
 /// text's codepoints it holds, those it draws, and its cells.
+#[derive(Clone, Debug)]
 pub(crate) struct Cluster {
     pub(crate) codes: core::ops::Range<usize>,
-    pub(crate) cps: Vec<Codepoint>,
+    pub(crate) cps: CodeSpan,
     pub(crate) span: CellSpan,
+}
+
+/// **An index into the codepoints a layout keeps** ([`clusters_into`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct CodeIx(usize);
+
+/// **Room for so many codepoints** in a layout's buffers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Room(usize);
+
+/// **How many codepoints at a composition's head join the character
+/// before it**, and so are in no cluster of its own ([`clusters`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct HeadCodes(usize);
+
+/// **The codepoints one cluster draws**: the run `start..end` of the
+/// codepoints its layout keeps, a defective mark's no-break space with it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct CodeSpan {
+    start: CodeIx,
+    end: CodeIx,
+}
+
+impl CodeSpan {
+    /// The run from `start` to the end of `drawn`.
+    fn from_to_end(start: CodeIx, drawn: &[Codepoint]) -> CodeSpan {
+        CodeSpan {
+            start,
+            end: CodeIx(drawn.len()),
+        }
+    }
+
+    /// Its codepoints, read in `drawn`.
+    pub(crate) fn of(self, drawn: &[Codepoint]) -> &[Codepoint] {
+        drawn.get(self.start.0..self.end.0).unwrap_or(&[])
+    }
 }
 
 impl Cluster {
@@ -3168,10 +3223,12 @@ impl Cluster {
     /// core widens it (`baud_domain::vs16`), the codepoint before it
     /// deciding; under Unicode 8 the second regional indicator of a flag
     /// does (`[[source: eaw-data-8]]`), as the core's `widen_for` does.
-    fn join(&mut self, cp: Codepoint, m: Measure) {
-        let before = self.cps.last().copied();
-        let alone = self.cps.len() == 1;
-        self.cps.push(cp);
+    /// Its codepoints are the last of `drawn`, and `cp` is kept after them.
+    fn join(&mut self, drawn: &mut Vec<Codepoint>, cp: Codepoint, m: Measure) {
+        let own = self.cps.of(drawn);
+        let (before, alone) = (own.last().copied(), own.len() == 1);
+        drawn.push(cp);
+        self.cps.end = CodeIx(drawn.len());
         self.codes.end += 1;
         if self.span == CellSpan::Two {
             return;
@@ -3207,19 +3264,38 @@ impl Cluster {
 /// count returned first -- joins it, as a write of the text does, and
 /// is in no cluster of its own: [`Composition::at_cursor`] leads the
 /// text with that character's cluster, so it is drawn there.
-pub(crate) fn clusters(text: &[Codepoint], m: Measure) -> (usize, Vec<Cluster>) {
+pub(crate) fn clusters(text: &[Codepoint], m: Measure) -> (usize, Vec<Codepoint>, Vec<Cluster>) {
+    let (mut drawn, mut out) = (Vec::new(), Vec::new());
+    let lead = clusters_into(text, m, &mut drawn, &mut out);
+    (lead.0, drawn, out)
+}
+
+/// [`clusters`] into kept buffers, each cleared first and none replaced:
+/// the codepoints each cluster draws kept in `drawn`, in turn, and the
+/// clusters in `out`, so buffers no smaller than the text allocate
+/// nothing. The count of what joins the character before the text is
+/// returned.
+pub(crate) fn clusters_into(
+    text: &[Codepoint],
+    m: Measure,
+    drawn: &mut Vec<Codepoint>,
+    out: &mut Vec<Cluster>,
+) -> HeadCodes {
+    drawn.clear();
+    out.clear();
     let policy = WidthPolicy::of(m.ambiguous, m.widths);
     let mut machine = ClusterBreak::after_ascii_run();
     let mut lead = 0;
-    let mut out: Vec<Cluster> = Vec::new();
     for (i, &cp) in text.iter().enumerate() {
         // Printable ASCII is written without asking the machine, and tells
         // it a letter went past: a cluster of its own, whatever is before.
         if char::from_u32(cp.value()).is_some_and(|c| c.is_ascii() && !c.is_ascii_control()) {
             machine = ClusterBreak::after_ascii_run();
+            let at = drawn.len();
+            drawn.push(cp);
             out.push(Cluster {
                 codes: i..i + 1,
-                cps: vec![cp],
+                cps: CodeSpan::from_to_end(CodeIx(at), drawn),
                 span: CellSpan::One,
             });
             continue;
@@ -3237,7 +3313,7 @@ pub(crate) fn clusters(text: &[Codepoint], m: Measure) -> (usize, Vec<Cluster>) 
         let marks = matches!(cl.class, GraphemeClass::Extend | GraphemeClass::Zwj);
         if joins || (w == Width::ZERO && !marks) {
             match out.last_mut() {
-                Some(last) => last.join(cp, m),
+                Some(last) => last.join(drawn, cp, m),
                 None => lead = i + 1,
             }
             continue;
@@ -3250,18 +3326,23 @@ pub(crate) fn clusters(text: &[Codepoint], m: Measure) -> (usize, Vec<Cluster>) 
             }
             continue;
         }
-        let (cps, span) = match w {
-            w if w == Width::ZERO => (vec![Codepoint::from_char('\u{a0}'), cp], CellSpan::One),
-            w if w == Width::WIDE => (vec![cp], CellSpan::Two),
-            _ => (vec![cp], CellSpan::One),
+        let at = drawn.len();
+        let span = match w {
+            w if w == Width::ZERO => {
+                drawn.push(Codepoint::from_char('\u{a0}'));
+                CellSpan::One
+            }
+            w if w == Width::WIDE => CellSpan::Two,
+            _ => CellSpan::One,
         };
+        drawn.push(cp);
         out.push(Cluster {
             codes: i..i + 1,
-            cps,
+            cps: CodeSpan::from_to_end(CodeIx(at), drawn),
             span,
         });
     }
-    (lead, out)
+    HeadCodes(lead)
 }
 
 /// **Where an input method puts the cursor in its composition**, by
@@ -3329,12 +3410,240 @@ impl Hints {
 /// how many cells it takes and the hints on its first -- with the
 /// selection where the input method's range covers any of its codepoints
 /// -- and the indices of the text's codepoints it holds.
+#[derive(Clone, Debug)]
 struct Piece {
     col: Col,
-    cps: Vec<Codepoint>,
+    cps: CodeSpan,
     span: CellSpan,
     hints: Hints,
     codes: core::ops::Range<usize>,
+}
+
+/// **How many codepoints of a preedit a layout is first reserved for, per
+/// visible column**, at `fit`. Neither input path bounds a preedit:
+/// `text-input-v3` sends it in one message, and only says of the surrounding
+/// text that a message's maximum length keeps it to 4000 bytes
+/// (`[[source: wp-text-input-unstable-v3]]`), and AppKit's `setMarkedText`
+/// names no length (`[[source: apple-nstextinputclient]]`). So the reserve
+/// is the visible columns, what one line shows; a longer text grows the
+/// buffers once, when it is set ([`ComposeLayout::set`]), and no
+/// buffer shrinks.
+pub(crate) const PREEDIT_PER_COLUMN: usize = 1;
+
+/// The codepoints a layout keeps for each of a preedit's: a defective
+/// mark's no-break space is kept with it.
+const DRAWN_PER_CODEPOINT: usize = 2;
+
+/// **A composition laid out, kept while what it is laid from holds**: its
+/// clusters and the pieces a screen of the columns it was laid for shows,
+/// each a run of the codepoints kept here ([`CodeSpan`]), and the cells its
+/// write leaves. Laid out again only when the composition is set again
+/// (its setter compares first) or the columns change; every buffer is
+/// cleared and refilled, never replaced, so a composition no longer than
+/// any before it lays out with no allocation.
+#[derive(Default)]
+pub(crate) struct ComposeLayout {
+    /// The columns it was laid out for, or none since it was set.
+    laid: Option<Cols>,
+    drawn: Vec<Codepoint>,
+    clusters: Vec<Cluster>,
+    pieces: Vec<Piece>,
+    /// How many codepoints at the composition's head join the character
+    /// before it, and so are in no piece.
+    lead: HeadCodes,
+    /// The cells its write leaves, and the rendition they were written in.
+    written: Vec<PackedCell>,
+    written_in: Option<(Cols, baud_domain::StyleId)>,
+    /// What the records are made with ([`composition_parts`]).
+    pub(crate) scratch: PartsScratch,
+    /// The cells it draws on its row, kept for the records ([`Taken`]).
+    pub(crate) taken: Taken,
+    /// The records, kept for the next ([`Composed`]).
+    pub(crate) parts: Composed,
+    /// What the walk of its row found, kept for the next walk.
+    found: Option<std::rc::Rc<crate::kept::Found>>,
+}
+
+impl ComposeLayout {
+    /// **`f`, what the walk of the composition's row found, in the slot kept
+    /// for it**: written in place where no reader holds the last one, so a
+    /// walk each frame allocates no new slot.
+    pub(crate) fn found(&mut self, f: crate::kept::Found) -> std::rc::Rc<crate::kept::Found> {
+        let slot = match self.found.take() {
+            Some(mut kept) => match std::rc::Rc::get_mut(&mut kept) {
+                Some(k) => {
+                    *k = f;
+                    kept
+                }
+                None => std::rc::Rc::new(f),
+            },
+            None => std::rc::Rc::new(f),
+        };
+        self.found = Some(std::rc::Rc::clone(&slot));
+        slot
+    }
+
+    /// **Reserved at `fit` for a screen `cols` wide**: a preedit as long as
+    /// [`PREEDIT_PER_COLUMN`] names, and the row-wide buffers.
+    pub(crate) fn fit(&mut self, cols: Cols) {
+        self.reserve_for(Room(cols.index() * PREEDIT_PER_COLUMN), cols);
+    }
+
+    /// A layout reserved at `fit` for a screen `cols` wide.
+    pub(crate) fn fitted(cols: Cols) -> ComposeLayout {
+        let mut out = ComposeLayout::default();
+        out.fit(cols);
+        out
+    }
+
+    /// **Grown, never shrunk, for a text of `n` codepoints on a screen
+    /// `cols` wide**: what a composition set calls, so a longer text than
+    /// any before grows the buffers then, and no frame does. Stale until
+    /// laid out again.
+    pub(crate) fn set(&mut self, c: Option<&Composition>, cols: Cols) {
+        self.laid = None;
+        self.written_in = None;
+        self.reserve_for(Room(c.map_or(0, |c| c.text.len())), cols);
+    }
+
+    /// Room for a text of `n` codepoints on a screen `cols` wide, laid out as
+    /// it is.
+    fn reserve_for(&mut self, Room(n): Room, cols: Cols) {
+        let grow = |len: usize, want: usize| want.saturating_sub(len);
+        let drawn = n * DRAWN_PER_CODEPOINT;
+        self.drawn.reserve(grow(self.drawn.len(), drawn));
+        self.clusters.reserve(grow(self.clusters.len(), n));
+        self.pieces
+            .reserve(grow(self.pieces.len(), n.min(cols.index())));
+        self.written.reserve(grow(self.written.len(), cols.index()));
+        self.scratch.reserve_for(Room(drawn), cols);
+        self.taken.reserve_for(cols);
+        self.parts.reserve_for(Room(drawn), cols);
+    }
+
+    /// **`c` laid out on a screen `cols` wide**, unless it is already:
+    /// clusters past the right edge are not drawn, nor anything after one
+    /// that would cross it -- a composition is shown on its line, as
+    /// `NSTextView` shows marked text at the insertion point.
+    pub(crate) fn lay(&mut self, c: &Composition, cols: Cols) {
+        if self.laid == Some(cols) {
+            return;
+        }
+        self.laid = Some(cols);
+        self.written_in = None;
+        let ranged = |i: usize| match c.caret {
+            Caret::Range(start, end) => (start..end).contains(&i),
+            Caret::End | Caret::At(_) | Caret::Hidden => false,
+        };
+        self.lead = clusters_into(&c.text, c.measure, &mut self.drawn, &mut self.clusters);
+        self.pieces.clear();
+        let mut x = c.col.index();
+        for cl in &self.clusters {
+            let n = cl.span.cells().index();
+            if x + n > cols.index() {
+                break;
+            }
+            let h = c.hint_at(cl);
+            self.pieces.push(Piece {
+                col: Col::at_index(x),
+                hints: match cl.codes.clone().any(ranged) {
+                    true => h.with(Hints::SELECTION),
+                    false => h,
+                },
+                cps: cl.cps,
+                span: cl.span,
+                codes: cl.codes.clone(),
+            });
+            x += n;
+        }
+    }
+
+    /// The codepoints piece `p` draws.
+    fn cps(&self, p: &Piece) -> &[Codepoint] {
+        p.cps.of(&self.drawn)
+    }
+
+    /// **The cells `c`'s write leaves**, laid out for `cols` (as
+    /// [`ComposeLayout::lay`] last laid it), in rendition `style`
+    /// ([`Composition::written`]).
+    pub(crate) fn written(&mut self, cols: Cols, style: baud_domain::StyleId) -> &[PackedCell] {
+        if self.written_in != Some((cols, style)) {
+            self.written_in = Some((cols, style));
+            let mut out = core::mem::take(&mut self.written);
+            out.clear();
+            for p in &self.pieces {
+                let first = self
+                    .cps(p)
+                    .first()
+                    .copied()
+                    .unwrap_or(Codepoint::from_char(' '));
+                out.push(PackedCell {
+                    content: Content::codepoint(first),
+                    style,
+                    flags: baud_domain::CellFlags::NONE,
+                });
+                if p.span == CellSpan::Two {
+                    out.push(PackedCell {
+                        content: Content::WIDE_TAIL,
+                        style,
+                        flags: baud_domain::CellFlags::NONE,
+                    });
+                }
+            }
+            self.written = out;
+        }
+        &self.written
+    }
+
+    /// The columns `c` covers, `start..end` ([`Composition::columns`]).
+    pub(crate) fn columns(&self, c: &Composition, cols: Cols) -> (usize, usize) {
+        let start = c.col.index();
+        // Printable ASCII is a cluster and a column a character, in every
+        // `Measure`.
+        if c.text.iter().all(|c| c.is_printable_ascii()) {
+            let room = cols.index().saturating_sub(start);
+            return (start, start + c.text.len().min(room));
+        }
+        self.columns_of_pieces(c, cols)
+    }
+
+    /// [`ComposeLayout::columns`], from its pieces: those of a layout laid
+    /// out for `cols`, if this one is not.
+    fn columns_of_pieces(&self, c: &Composition, cols: Cols) -> (usize, usize) {
+        if self.laid != Some(cols) {
+            return c.laid_on(cols).columns_of_pieces(c, cols);
+        }
+        let start = c.col.index();
+        let end = self.pieces.last().map_or(start, |p| {
+            p.col.index() + if p.span == CellSpan::Two { 2 } else { 1 }
+        });
+        (start, end)
+    }
+
+    /// Where `c`'s cursor is drawn ([`Composition::cursor`]).
+    pub(crate) fn cursor(&self, c: &Composition, cols: Cols) -> Option<(Row, Col)> {
+        if self.laid != Some(cols) {
+            return c.laid_on(cols).cursor(c, cols);
+        }
+        let last = cols.index().saturating_sub(1);
+        let after = |(_, end): (usize, usize)| (c.row, Col::at_index(end.min(last)));
+        match c.caret {
+            Caret::End => Some(after(self.columns(c, cols))),
+            Caret::At(i) => {
+                // What joins the character before it is in no cluster: the
+                // clusters' codepoints start after those.
+                if i < self.lead.0 {
+                    return Some((c.row, c.col));
+                }
+                if let Some(p) = self.pieces.iter().find(|p| i < p.codes.end) {
+                    return Some((c.row, p.col));
+                }
+                // At the count, or past the clusters the edge cut.
+                Some(after(self.columns(c, cols)))
+            }
+            Caret::Range(..) | Caret::Hidden => None,
+        }
+    }
 }
 
 /// The line a cluster's hints draw under or through it. Later rules in
@@ -3481,7 +3790,7 @@ impl Composition {
         // The cell's cluster continued by what `text` starts with -- the
         // machine run over the cluster itself, so a flag's second half
         // joins its first -- as wide as the cell or as the commit widens it.
-        let (_, laid) = clusters(&text, self.measure);
+        let (_, drawn, laid) = clusters(&text, self.measure);
         let wide = cells.get(at + 1).is_some_and(|c| c.content.is_wide_tail());
         let first = laid.first()?;
         // Or the cell's cluster whole, where what the text starts with takes
@@ -3489,9 +3798,12 @@ impl Composition {
         // (`crate::syllable`): the composition is drawn from the cell, the
         // syllable across both, as the commit's will be.
         let syllable = first.codes == (0..k)
-            && laid
-                .get(1)
-                .is_some_and(|n| crate::syllable::continues(&text[..k], n.cps[0]));
+            && laid.get(1).is_some_and(|n| {
+                n.cps
+                    .of(&drawn)
+                    .first()
+                    .is_some_and(|&cp| crate::syllable::continues(&text[..k], cp))
+            });
         if first.codes.start != 0
             || (first.codes.end <= k && !syllable)
             || (wide && first.span == CellSpan::One)
@@ -3528,40 +3840,20 @@ impl Composition {
     /// writes them ([`clusters`]): one that would cross the right edge is
     /// not drawn, nor anything after it -- a composition is shown on its
     /// line, as `NSTextView` shows marked text at the insertion point.
-    fn pieces(&self, cols: Cols) -> Vec<Piece> {
-        self.laid(cols).1
+    fn laid_on(&self, cols: Cols) -> ComposeLayout {
+        let mut out = ComposeLayout::default();
+        out.lay(self, cols);
+        out
     }
 
-    /// [`Composition::pieces`], after how many of its codepoints at its
-    /// head join the character before it and so are in none.
-    fn laid(&self, cols: Cols) -> (usize, Vec<Piece>) {
-        let ranged = |i: usize| match self.caret {
-            Caret::Range(start, end) => (start..end).contains(&i),
-            Caret::End | Caret::At(_) | Caret::Hidden => false,
-        };
-        let hints: Vec<Hints> = self.hints_each().take(self.text.len()).collect();
-        let (lead, clusters) = clusters(&self.text, self.measure);
-        let mut out: Vec<Piece> = Vec::new();
-        let mut x = self.col.index();
-        for c in clusters {
-            let n = c.span.cells().index();
-            if x + n > cols.index() {
-                break;
-            }
-            let h = hints.get(c.codes.start).copied().unwrap_or(Hints::NONE);
-            out.push(Piece {
-                col: Col::at_index(x),
-                hints: match c.codes.clone().any(ranged) {
-                    true => h.with(Hints::SELECTION),
-                    false => h,
-                },
-                cps: c.cps,
-                span: c.span,
-                codes: c.codes,
-            });
-            x += n;
+    /// The hints on codepoint `i`, read in place: `whole` on every one when
+    /// the composition carries none, and none past the last it carries.
+    fn hint_at(&self, cl: &Cluster) -> Hints {
+        let i = cl.codes.start;
+        match self.hints.is_empty() {
+            true if i < self.text.len() => Hints::WHOLE,
+            _ => self.hints.get(i).copied().unwrap_or(Hints::NONE),
         }
-        (lead, out)
     }
 
     /// **The width its line gives it on `view`**: the screen's on a
@@ -3577,16 +3869,6 @@ impl Composition {
         }
     }
 
-    /// The hints on each codepoint in turn: `whole` on every one when the
-    /// composition carries none, and none past the last it carries.
-    fn hints_each(&self) -> impl Iterator<Item = Hints> + '_ {
-        let rest = match self.hints.is_empty() {
-            true => Hints::WHOLE,
-            false => Hints::NONE,
-        };
-        self.hints.iter().copied().chain(core::iter::repeat(rest))
-    }
-
     /// **Its cells as a write of its text leaves them**, from its column on
     /// a screen `cols` wide, in rendition `style`: each cluster's first
     /// character in its cell, a wide one's tail after it. What its row is
@@ -3594,22 +3876,7 @@ impl Composition {
     /// on their cell there and move with it.
     #[inline(never)]
     pub fn written(&self, cols: Cols, style: baud_domain::StyleId) -> Vec<PackedCell> {
-        let mut out = Vec::new();
-        for p in self.pieces(cols) {
-            out.push(PackedCell {
-                content: Content::codepoint(p.cps[0]),
-                style,
-                flags: baud_domain::CellFlags::NONE,
-            });
-            if p.span == CellSpan::Two {
-                out.push(PackedCell {
-                    content: Content::WIDE_TAIL,
-                    style,
-                    flags: baud_domain::CellFlags::NONE,
-                });
-            }
-        }
-        out
+        self.laid_on(cols).written(cols, style).to_vec()
     }
 
     /// The columns it covers, `start..end`.
@@ -3626,11 +3893,7 @@ impl Composition {
 
     /// [`Composition::columns`], from its clusters laid out.
     fn columns_of_pieces(&self, cols: Cols) -> (usize, usize) {
-        let start = self.col.index();
-        let end = self.pieces(cols).last().map_or(start, |p| {
-            p.col.index() + if p.span == CellSpan::Two { 2 } else { 1 }
-        });
-        (start, end)
+        self.laid_on(cols).columns_of_pieces(self, cols)
     }
 
     /// **Where the cursor is drawn while it is held**, if anywhere: with
@@ -3640,25 +3903,7 @@ impl Composition {
     /// and past the clusters the edge cut, the same last column; with a
     /// range or hidden, none.
     pub fn cursor(&self, cols: Cols) -> Option<(Row, Col)> {
-        let last = cols.index().saturating_sub(1);
-        let after = |(_, end): (usize, usize)| (self.row, Col::at_index(end.min(last)));
-        match self.caret {
-            Caret::End => Some(after(self.columns(cols))),
-            Caret::At(i) => {
-                // What joins the character before it is in no cluster: the
-                // clusters' codepoints start after those.
-                let (lead, pieces) = self.laid(cols);
-                if i < lead {
-                    return Some((self.row, self.col));
-                }
-                if let Some(p) = pieces.iter().find(|p| i < p.codes.end) {
-                    return Some((self.row, p.col));
-                }
-                // At the count, or past the clusters the edge cut.
-                Some(after(self.columns(cols)))
-            }
-            Caret::Range(..) | Caret::Hidden => None,
-        }
+        self.laid_on(cols).cursor(self, cols)
     }
 
     /// **The cells the input method's cursor names**, for the rectangle
@@ -3670,10 +3915,11 @@ impl Composition {
     /// or a range holds no cluster drawn.
     pub fn caret_cells(&self, cols: Cols) -> Option<(Row, Col, Cols)> {
         let width = |p: &Piece| Cols::of_index(if p.span == CellSpan::Two { 2 } else { 1 });
-        let pieces = self.pieces(cols);
+        let laid = self.laid_on(cols);
+        let pieces = &laid.pieces;
         match self.caret {
             Caret::End | Caret::At(_) => {
-                let (row, col) = self.cursor(cols)?;
+                let (row, col) = laid.cursor(self, cols)?;
                 let w = pieces
                     .iter()
                     .find(|p| p.col == col)
@@ -3682,7 +3928,7 @@ impl Composition {
             }
             Caret::Range(start, end) => {
                 let mut cells: Option<(Col, usize)> = None;
-                for p in &pieces {
+                for p in pieces {
                     if p.codes.start < end && start < p.codes.end {
                         let right = p.col.index() + width(p).index();
                         cells = Some(cells.map_or((p.col, right), |(l, _)| (l, right)));
@@ -3701,14 +3947,21 @@ impl Composition {
 /// two or more clusters only where its cells lie left to right on the
 /// screen, as the grid finds a syllable along the row as drawn; on a line
 /// drawn in reverse each cluster is alone, as written there.
-fn units_of(clusters: &[(&[Codepoint], usize, usize)]) -> Vec<(usize, usize, usize)> {
+/// Each cluster's codepoints are a run of `drawn`, and the units are
+/// written into `units`, cleared first.
+fn units_of(
+    drawn: &[Codepoint],
+    clusters: &[(CodeSpan, usize, usize)],
+    units: &mut Vec<(usize, usize, usize)>,
+) {
+    units.clear();
     let laid_right = |first: usize, n: usize| {
         clusters[first..first + n]
             .windows(2)
             .all(|w| w[1].1 == w[0].1 + w[0].2)
     };
-    let grouped = crate::syllable::of_clusters(clusters.iter().map(|&(cps, _, n)| (cps, n)));
-    let mut units = Vec::new();
+    let grouped =
+        crate::syllable::of_clusters(clusters.iter().map(|&(cps, _, n)| (cps.of(drawn), n)));
     let mut i = 0;
     while i < clusters.len() {
         match grouped.iter().find(|g| g.0 == i && laid_right(g.0, g.1)) {
@@ -3722,7 +3975,6 @@ fn units_of(clusters: &[(&[Codepoint], usize, usize)]) -> Vec<(usize, usize, usi
             }
         }
     }
-    units
 }
 
 /// **The cells an input method's composition draws on its row**, laid as
@@ -3799,43 +4051,112 @@ impl Taken {
     }
 }
 
-impl Composition {
-    /// **The cells it draws on its row** ([`Taken`]) on a line `size`
-    /// drawn in `orders`, `cols` wide: the row read with its own cells blank,
-    /// as the grid reads it, and a word of that row's written against its
-    /// first or last cluster taken in where that cluster leads a syllable
+impl Taken {
+    /// Room for a row `cols` wide.
+    fn reserve_for(&mut self, cols: Cols) {
+        self.held
+            .reserve(cols.index().saturating_sub(self.held.len()));
+    }
+
+    /// None drawn, its buffers kept.
+    pub(crate) fn clear(&mut self) {
+        self.row = None;
+        self.held.clear();
+        self.beside = [None, None];
+        self.inks.clear();
+    }
+}
+
+/// **What a composition's records and the cells it takes are made with**,
+/// kept for the next frame: each cleared and refilled, never replaced.
+#[derive(Default)]
+pub(crate) struct PartsScratch {
+    /// Each piece's index and its visual column.
+    placed: Vec<(usize, usize)>,
+    /// Each cluster laid along the row: its codepoints in `cps`, its visual
+    /// column and its cells.
+    clusters: Vec<(CodeSpan, usize, usize)>,
+    cps: Vec<Codepoint>,
+    units: Vec<(usize, usize, usize)>,
+    /// The row's cells in visual order.
+    row: Vec<PackedCell>,
+    /// Each piece, its visual column and what is drawn there.
+    shown_at: Vec<(Piece, usize, (Codepoint, Flip, Leans))>,
+    /// Each piece's look and its rendition.
+    styled: Vec<(
+        Drawing,
+        Resolved,
+        (Option<crate::stack::Lean>, crate::stack::TextFace),
+    )>,
+    /// Each cluster in the row's order: its codepoints in `cps`, its visual
+    /// column, its cells and the piece it is.
+    all: Vec<(CodeSpan, usize, usize, Option<usize>)>,
+    /// The cell each visual column shows.
+    shows: Vec<usize>,
+    lights: Vec<crate::word::Light>,
+    beside: Vec<usize>,
+    /// One cluster's glyphs, and the codepoints they are shaped from.
+    glyphs: Vec<ClusterGlyph>,
+    one: Vec<Codepoint>,
+}
+
+impl PartsScratch {
+    fn reserve_for(&mut self, Room(drawn): Room, cols: Cols) {
+        let n = cols.index();
+        let grow = |len: usize, want: usize| want.saturating_sub(len);
+        self.placed.reserve(grow(self.placed.len(), n));
+        self.clusters.reserve(grow(self.clusters.len(), n));
+        self.cps.reserve(grow(self.cps.len(), drawn));
+        self.units.reserve(grow(self.units.len(), n));
+        self.row.reserve(grow(self.row.len(), n));
+        self.shown_at.reserve(grow(self.shown_at.len(), n));
+        self.styled.reserve(grow(self.styled.len(), n));
+        self.all.reserve(grow(self.all.len(), n));
+        self.shows.reserve(grow(self.shows.len(), n));
+        self.lights.reserve(grow(self.lights.len(), n));
+        self.glyphs.reserve(grow(self.glyphs.len(), drawn));
+        self.one.reserve(grow(self.one.len(), drawn));
+    }
+}
+
+impl ComposeLayout {
+    /// **The cells `c` draws on its row** ([`Taken`]), into `out`, on a line
+    /// `size` drawn in `orders`, `cols` wide: the row read with its own cells
+    /// blank, as the grid reads it, and a word of that row's written against
+    /// its first or last cluster taken in where that cluster leads a syllable
     /// with a letter, the row's text running on across it. None on a line
-    /// that is not single-width, where no word is laid.
-    pub(crate) fn taken(
-        &self,
-        term: &impl TermRead,
-        orders: &crate::bidi::Orders,
+    /// that is not single-width, where no word is laid. `c` is laid out
+    /// first ([`ComposeLayout::lay`]).
+    pub(crate) fn take_into(
+        &mut self,
+        c: &Composition,
+        (term, orders): (&impl TermRead, &crate::bidi::Orders),
         cols: Cols,
         size: LineRendition,
-    ) -> Taken {
-        let pieces = self.pieces(cols);
-        if size.is_double()
-            || pieces.is_empty()
-            || self.row.index() >= term.viewport().rows().index()
+        out: &mut Taken,
+    ) {
+        out.clear();
+        self.lay(c, cols);
+        let (pieces, drawn, s) = (&self.pieces, &self.drawn, &mut self.scratch);
+        if size.is_double() || pieces.is_empty() || c.row.index() >= term.viewport().rows().index()
         {
-            return Taken::default();
+            return;
         }
-        let row = self.row;
-        let placed: Vec<(&Piece, usize)> = pieces
-            .iter()
-            .map(|p| {
-                let v = Laid::AsWritten.column(orders, row, p.col);
-                let v = match p.span {
-                    CellSpan::Two => v.min(Laid::AsWritten.column(orders, row, p.col.after())),
-                    CellSpan::One => v,
-                };
-                (p, v.index())
-            })
-            .collect();
-        let mut held = Vec::new();
-        for &(p, v) in &placed {
+        let row = c.row;
+        s.placed.clear();
+        s.placed.extend(pieces.iter().enumerate().map(|(i, p)| {
+            let v = Laid::AsWritten.column(orders, row, p.col);
+            let v = match p.span {
+                CellSpan::Two => v.min(Laid::AsWritten.column(orders, row, p.col.after())),
+                CellSpan::One => v,
+            };
+            (i, v.index())
+        }));
+        let held = &mut out.held;
+        for &(i, v) in &s.placed {
+            let p = &pieces[i];
             for k in 0..p.span.cells().index() {
-                let h = match p.cps.first() {
+                let h = match p.cps.of(drawn).first() {
                     Some(&cp) if cp == Codepoint::from_char(' ') => crate::word::Held::Blank,
                     Some(&cp) if crate::word::is_letter(cp) && k == 0 => crate::word::Held::Letter,
                     _ => crate::word::Held::Other,
@@ -3843,14 +4164,18 @@ impl Composition {
                 held.push((v + k, h));
             }
         }
-        let clusters: Vec<(&[Codepoint], usize, usize)> = placed
-            .iter()
-            .map(|&(p, v)| (p.cps.as_slice(), v, p.span.cells().index()))
-            .collect();
-        let units = units_of(&clusters);
+        s.clusters.clear();
+        s.clusters.extend(
+            s.placed
+                .iter()
+                .map(|&(i, v)| (pieces[i].cps, v, pieces[i].span.cells().index())),
+        );
+        units_of(drawn, &s.clusters, &mut s.units);
+        let (clusters, units) = (&s.clusters, &s.units);
         let lettered = |i: usize| {
             clusters[i]
                 .0
+                .of(drawn)
                 .first()
                 .is_some_and(|&c| crate::word::is_letter(c))
         };
@@ -3858,24 +4183,23 @@ impl Composition {
         let screen = term.viewport();
         let row_cells = screen.row(row);
         let logical = |v: Col| orders.logical_col(row, v);
-        let mut drawn: Vec<PackedCell> = (0..width)
-            .map(|v| {
-                row_cells
-                    .get(logical(Col::at_index(v)).index())
-                    .copied()
-                    .unwrap_or(PackedCell::EMPTY)
-            })
-            .collect();
-        for &(x, _) in &held {
-            if let Some(cell) = drawn.get_mut(x) {
+        s.row.clear();
+        s.row.extend((0..width).map(|v| {
+            row_cells
+                .get(logical(Col::at_index(v)).index())
+                .copied()
+                .unwrap_or(PackedCell::EMPTY)
+        }));
+        for &(x, _) in held.iter() {
+            if let Some(cell) = s.row.get_mut(x) {
                 *cell = PackedCell::EMPTY;
             }
         }
         // The live screen's row, whose ids name the live table.
-        let (parted, letters) = crate::syllable::of_row((term, Words::LIVE), &drawn, logical);
+        let (parted, letters) = crate::syllable::of_row((term, Words::LIVE), &s.row, logical);
         let words = match letters {
             crate::word::Letters::Seen => {
-                crate::word::of_row(term, &drawn, logical, &parted, |_| None)
+                crate::word::of_row(term, &s.row, logical, &parted, |_| None)
             }
             crate::word::Letters::None => Vec::new(),
         };
@@ -3888,22 +4212,23 @@ impl Composition {
         let mut beside = [None, None];
         // A paragraph the layout re-broke draws other cells on the row
         // than the core's: there the row's letters stay the grid's.
-        let units = match orders.display() {
-            Some(_) => Vec::new(),
+        let units: &[(usize, usize, usize)] = match orders.display() {
+            Some(_) => &[],
             None => units,
         };
         if let (Some(first), Some(last)) = (units.first(), units.last()) {
             let left = clusters[first.0].1;
-            if lettered(first.0) && placed.iter().all(|&(_, v)| v >= left) && follows(left) {
+            if lettered(first.0) && s.placed.iter().all(|&(_, v)| v >= left) && follows(left) {
                 beside[0] = words
                     .iter()
                     .find(|w| w.end().index() == left)
                     .map(|w| (w.at.index(), w.cells.index()));
             }
             let right = clusters[last.0].1 + last.2;
-            let ends = placed
+            let ends = s
+                .placed
                 .iter()
-                .all(|&(p, v)| v + p.span.cells().index() <= right);
+                .all(|&(i, v)| v + pieces[i].span.cells().index() <= right);
             if lettered(last.0) && ends && follows(right) {
                 beside[1] = words
                     .iter()
@@ -3914,12 +4239,8 @@ impl Composition {
         for &(at, n) in beside.iter().flatten() {
             held.extend((at..at + n).map(|x| (x, crate::word::Held::Letter)));
         }
-        Taken {
-            row: Some(row),
-            held,
-            beside,
-            inks: Vec::new(),
-        }
+        out.row = Some(row);
+        out.beside = beside;
     }
 }
 
@@ -4012,7 +4333,20 @@ pub(crate) fn composition_records(
     pan: Px,
     records: &mut Vec<Instance>,
 ) {
-    composition_parts(r, term, (c, laid), under, styles, block, cols, size, pan).append_to(records);
+    let mut lay = ComposeLayout::default();
+    composition_parts(
+        r,
+        term,
+        (c, laid),
+        under,
+        styles,
+        block,
+        cols,
+        size,
+        pan,
+        &mut lay,
+    );
+    lay.parts.append_to(records);
 }
 
 /// **A composition's records in their parts**: the selection's pages under
@@ -4022,9 +4356,11 @@ pub(crate) fn composition_records(
 #[derive(Default)]
 pub(crate) struct Composed {
     pub(crate) pages: Vec<Instance>,
-    /// Each cluster's visual column, its glyphs' records inside its row,
-    /// and their parts above it.
-    pub(crate) glyphs: Vec<(usize, Vec<Instance>, Vec<Instance>)>,
+    /// Each cluster's visual column and its glyphs' records: runs of
+    /// `inside`, inside its row, and of `above`, their parts above it.
+    glyphs: Vec<GlyphsAt>,
+    inside: Vec<Instance>,
+    above: Vec<Instance>,
     pub(crate) rules: Vec<Instance>,
     /// Each Devanagari word it draws ([`Taken::ink_before`]): its first
     /// visual column and its ink's right edge, in pixels from the row's
@@ -4032,7 +4368,65 @@ pub(crate) struct Composed {
     pub(crate) inks: Vec<(usize, f32)>,
 }
 
+/// One cluster's glyph records in a [`Composed`]: its visual column and
+/// its runs of records.
+#[derive(Clone, Debug)]
+struct GlyphsAt {
+    x: Col,
+    inside: core::ops::Range<usize>,
+    above: core::ops::Range<usize>,
+}
+
 impl Composed {
+    /// Room for a text of `drawn` codepoints on a row `cols` wide: a glyph
+    /// and its parts a codepoint, a page and a line a cell.
+    fn reserve_for(&mut self, Room(drawn): Room, cols: Cols) {
+        let grow = |len: usize, want: usize| want.saturating_sub(len);
+        let n = cols.index();
+        self.pages.reserve(grow(self.pages.len(), n));
+        self.glyphs.reserve(grow(self.glyphs.len(), drawn));
+        self.inside.reserve(grow(self.inside.len(), drawn));
+        self.above.reserve(grow(self.above.len(), drawn));
+        self.rules.reserve(grow(self.rules.len(), n));
+    }
+
+    /// None, each buffer kept.
+    fn clear(&mut self) {
+        self.pages.clear();
+        self.glyphs.clear();
+        self.inside.clear();
+        self.above.clear();
+        self.rules.clear();
+        self.inks.clear();
+    }
+
+    /// The glyph records `emit` writes, kept as the cluster at visual
+    /// column `x`'s.
+    fn emit_glyphs(&mut self, x: Col, emit: impl FnOnce(&mut Vec<Instance>, &mut Vec<Instance>)) {
+        let (i, a) = (self.inside.len(), self.above.len());
+        emit(&mut self.inside, &mut self.above);
+        self.glyphs.push(GlyphsAt {
+            x,
+            inside: i..self.inside.len(),
+            above: a..self.above.len(),
+        });
+    }
+
+    /// Every cluster's glyph records, left to right, those made first
+    /// first at one column.
+    fn sort_glyphs(&mut self) {
+        // In place and stable, so the sort allocates nothing: the clusters
+        // come nearly in order.
+        let g = &mut self.glyphs;
+        for i in 1..g.len() {
+            let mut k = i;
+            while k > 0 && g[k - 1].x.index() > g[k].x.index() {
+                g.swap(k - 1, k);
+                k -= 1;
+            }
+        }
+    }
+
     /// **Its pages and glyphs, taken to be drawn in the order of row
     /// `row`**, on a row `orders` joined, where its letters' ink meets that
     /// of the letters beside them ([`crate::renderer::Splice`]); none, and
@@ -4043,27 +4437,29 @@ impl Composed {
         row: Row,
     ) -> Option<crate::renderer::Splice> {
         orders.joins(row)?;
-        Some(crate::renderer::Splice {
-            row,
-            pages: core::mem::take(&mut self.pages),
-            glyphs: core::mem::take(&mut self.glyphs)
-                .into_iter()
-                .map(|(x, mut inside, above)| {
-                    inside.extend(above);
-                    (x, inside)
-                })
-                .collect(),
-        })
+        let glyphs = self
+            .glyphs
+            .iter()
+            .map(|g| {
+                let mut inside = self.inside[g.inside.clone()].to_vec();
+                inside.extend_from_slice(&self.above[g.above.clone()]);
+                (g.x.index(), inside)
+            })
+            .collect();
+        let pages = self.pages.clone();
+        self.pages.clear();
+        self.glyphs.clear();
+        Some(crate::renderer::Splice { row, pages, glyphs })
     }
 
     /// The pages, every cluster's glyphs left to right, then the rules.
-    pub(crate) fn append_to(self, records: &mut Vec<Instance>) {
-        records.extend(self.pages);
-        for (_, inside, above) in self.glyphs {
-            records.extend(inside);
-            records.extend(above);
+    pub(crate) fn append_to(&self, records: &mut Vec<Instance>) {
+        records.extend_from_slice(&self.pages);
+        for g in &self.glyphs {
+            records.extend_from_slice(&self.inside[g.inside.clone()]);
+            records.extend_from_slice(&self.above[g.above.clone()]);
         }
-        records.extend(self.rules);
+        records.extend_from_slice(&self.rules);
     }
 }
 
@@ -4079,16 +4475,37 @@ pub(crate) fn composition_parts(
     cols: Cols,
     size: LineRendition,
     pan: Px,
-) -> Composed {
+    lay: &mut ComposeLayout,
+) {
     // Only a block swaps a cell's colours; a bar or an underline the input
     // method put inside the composition is drawn over its row as anywhere.
     let block = block.filter(|(_, _, s)| {
         r.cursor_look() == CursorLook::Shaped
             && matches!(s, CursorStyle::BlinkingBlock | CursorStyle::SteadyBlock)
     });
+    lay.parts.clear();
     if size.is_double() {
-        return sized_composition(r, term, (c, laid), under, styles, block, cols, size, pan);
+        lay.parts = sized_composition(r, term, (c, laid), under, styles, block, cols, size, pan);
+        return;
     }
+    // **The letters written beside it that its words take in** ([`Taken`]),
+    // which the grid leaves to it, on a row laid as written.
+    let mut taken = core::mem::take(&mut lay.taken);
+    match laid {
+        Laid::AsWritten => lay.take_into(c, (term, r.bidi()), cols, size, &mut taken),
+        Laid::OnScreen => {
+            taken.clear();
+            lay.lay(c, cols);
+        }
+    }
+    let ComposeLayout {
+        pieces,
+        drawn,
+        scratch: s,
+        parts: out,
+        ..
+    } = lay;
+    let (pieces, drawn) = (&*pieces, &*drawn);
     let geom = Geom {
         m: r.metrics(),
         cols,
@@ -4106,20 +4523,39 @@ pub(crate) fn composition_parts(
     // mirror L4 gives it there, flipped where the written cell is
     // ([`Composition::mirror`]); on screen, its own column and character.
     let orders = r.bidi();
-    let placed: Vec<(Piece, usize, (Codepoint, Flip, Leans))> = c
-        .pieces(cols)
-        .into_iter()
-        .map(|p| {
-            let v = laid.column(orders, c.row, p.col);
-            let v = match p.span {
-                CellSpan::Two => v.min(laid.column(orders, c.row, p.col.after())),
-                CellSpan::One => v,
-            };
-            let (shown, flip) = c.mirror(orders, laid, v, p.cps[0]);
-            let leans = c.leans(orders, laid, v, p.span);
-            (p, v.index(), (shown, flip, leans))
-        })
-        .collect();
+    let PartsScratch {
+        shown_at,
+        styled,
+        all,
+        cps: all_cps,
+        clusters: all_laid,
+        units,
+        row: grid_row,
+        shows,
+        lights,
+        beside,
+        glyphs,
+        one: cps_one,
+        ..
+    } = s;
+    shown_at.clear();
+    shown_at.extend(pieces.iter().map(|p| {
+        let v = laid.column(orders, c.row, p.col);
+        let v = match p.span {
+            CellSpan::Two => v.min(laid.column(orders, c.row, p.col.after())),
+            CellSpan::One => v,
+        };
+        let first = p
+            .cps
+            .of(drawn)
+            .first()
+            .copied()
+            .unwrap_or(Codepoint::from_char(' '));
+        let (shown, flip) = c.mirror(orders, laid, v, first);
+        let leans = c.leans(orders, laid, v, p.span);
+        (p.clone(), v.index(), (shown, flip, leans))
+    }));
+    let placed = &*shown_at;
     let block = block.map(|(br, bc, s)| (br, laid.column(orders, br, bc), s));
     let px = |p: Px| i32::try_from(p.value()).unwrap_or(0);
     let at = |v: i32| Screen(i16::try_from(v).unwrap_or(i16::MAX));
@@ -4127,75 +4563,71 @@ pub(crate) fn composition_parts(
     let row_top = i32::try_from(y).unwrap_or(0) * cell_h + px(pan);
     // The selection's pages under every glyph, the glyphs, then each
     // cell's line over them, as `Renderer::convert_row` orders a row.
-    let (mut pages, mut glyphs_out, mut rules) = (Vec::new(), Vec::new(), Vec::new());
-    let styled: Vec<(
-        Drawing,
-        Resolved,
-        (Option<crate::stack::Lean>, crate::stack::TextFace),
-    )> = placed
-        .iter()
-        .map(|(p, _, (_, _, leans))| {
-            let look = Drawing::of(p.hints);
-            let one = base.of(r, term, look);
-            (look, one, leans.lean(r, one.shapes.text_face()))
-        })
-        .collect();
-    let mut joined = joined_pieces(
-        r,
-        (term, styles),
-        (c.row, laid),
-        &placed
-            .iter()
-            .zip(&styled)
-            .map(|((p, x0, _), (_, _, (_, style)))| (*x0, p.cps.as_slice(), p.span, *style))
-            .collect::<Vec<_>>(),
-        Stretch::One,
-    );
-    // **The letters written beside it that its words take in** ([`Taken`]),
-    // which the grid leaves to it, on a row laid as written.
-    let taken = match laid {
-        Laid::AsWritten => c.taken(term, r.bidi(), cols, size),
-        Laid::OnScreen => Taken::default(),
+    styled.clear();
+    styled.extend(placed.iter().map(|(p, _, (_, _, leans))| {
+        let look = Drawing::of(p.hints);
+        let one = base.of(r, term, look);
+        (look, one, leans.lean(r, one.shapes.text_face()))
+    }));
+    let styled = &*styled;
+    // Gathered only on a row the layout joined.
+    let mut joined = match laid == Laid::AsWritten && r.bidi().joins(c.row).is_some() {
+        true => joined_pieces(
+            r,
+            (term, styles),
+            (c.row, laid),
+            &placed
+                .iter()
+                .zip(styled)
+                .map(|((p, x0, _), (_, _, (_, style)))| (*x0, p.cps.of(drawn), p.span, *style))
+                .collect::<Vec<_>>(),
+            Stretch::One,
+        ),
+        false => Vec::new(),
     };
     let screen = term.viewport();
     let row_cells = screen.row(c.row);
     // The cell each visual column shows, as the row's order draws it.
-    let shows: Vec<usize> = (0..cols.index())
-        .map(|v| r.bidi().logical_col(c.row, Col::at_index(v)).index())
-        .collect();
+    shows.clear();
+    shows.extend((0..cols.index()).map(|v| r.bidi().logical_col(c.row, Col::at_index(v)).index()));
+    let shows = &*shows;
     let cell_at = |v: usize| shows.get(v).and_then(|&l| row_cells.get(l)).copied();
     // **Every cluster in the order the row draws them**: the letters taken
     // in on its left, its own, then those on its right -- each its
-    // codepoints, its visual column, its cells, and the piece it is.
-    let mut all: Vec<(Vec<Codepoint>, usize, usize, Option<usize>)> = Vec::new();
-    let take = |all: &mut Vec<(Vec<Codepoint>, usize, usize, Option<usize>)>,
+    // codepoints (a run of `all_cps`), its visual column, its cells, and
+    // the piece it is.
+    all.clear();
+    all_cps.clear();
+    let take = |all: &mut Vec<(CodeSpan, usize, usize, Option<usize>)>,
+                all_cps: &mut Vec<Codepoint>,
                 side: Option<(usize, usize)>| {
         for v in side.into_iter().flat_map(|(at, n)| at..at + n) {
             if let Some(cell) = cell_at(v).filter(|c| !c.content.is_wide_tail()) {
-                all.push((
-                    crate::renderer::cell_cps(term, frame.words(), cell),
-                    v,
-                    1,
-                    None,
-                ));
+                let at = all_cps.len();
+                all_cps.extend(crate::renderer::cell_cps(term, frame.words(), cell));
+                all.push((CodeSpan::from_to_end(CodeIx(at), all_cps), v, 1, None));
             }
         }
     };
-    take(&mut all, taken.beside[0]);
-    all.extend(
-        placed
-            .iter()
-            .enumerate()
-            .map(|(i, (p, v, _))| (p.cps.clone(), *v, p.span.cells().index(), Some(i))),
-    );
-    take(&mut all, taken.beside[1]);
+    take(all, all_cps, taken.beside[0]);
+    for (i, (p, v, _)) in placed.iter().enumerate() {
+        let at = all_cps.len();
+        all_cps.extend_from_slice(p.cps.of(drawn));
+        all.push((
+            CodeSpan::from_to_end(CodeIx(at), all_cps),
+            *v,
+            p.span.cells().index(),
+            Some(i),
+        ));
+    }
+    take(all, all_cps, taken.beside[1]);
+    let (all, all_cps) = (&*all, &*all_cps);
     // **The syllables among them** (`crate::syllable`), across the letters
     // taken in, as the commit's row will part them.
-    let units = units_of(
-        &all.iter()
-            .map(|(cps, v, n, _)| (cps.as_slice(), *v, *n))
-            .collect::<Vec<_>>(),
-    );
+    all_laid.clear();
+    all_laid.extend(all.iter().map(|&(cps, v, n, _)| (cps, v, n)));
+    units_of(all_cps, all_laid, units);
+    let units = &*units;
     // What a cell of the row holds once the commit is written: the
     // composition's cluster over the cells it covers, the row's elsewhere.
     use crate::word::Held;
@@ -4204,7 +4636,7 @@ pub(crate) fn composition_parts(
             .iter()
             .find(|(p, v, _)| x >= *v && x < v + p.span.cells().index())
         {
-            return match p.cps.first() {
+            return match p.cps.of(drawn).first() {
                 Some(&cp) if cp == Codepoint::from_char(' ') => Held::Blank,
                 Some(&cp) if crate::word::is_letter(cp) && x == *v => Held::Letter,
                 _ => Held::Other,
@@ -4232,26 +4664,27 @@ pub(crate) fn composition_parts(
     // cell outside the composition draws: a letter taken in unlit, its
     // light drawn over its syllable's span, as the grid draws a word's.
     let highlight = r.highlight();
-    let lights: Vec<crate::word::Light> = (0..cols.index())
-        .map(|x| {
-            let cell = cell_at(x).unwrap_or(PackedCell::EMPTY);
-            let l = Col::at_index(shows.get(x).copied().unwrap_or(x));
-            crate::word::Light {
-                selected: match highlight
-                    .is_some_and(|h| r.bidi().selects(&h, c.row, l, cell.content))
-                {
-                    true => Selected::Yes,
-                    false => Selected::No,
-                },
-                block: match block.is_some_and(|(br, bc, _)| br == c.row && bc.index() == x) {
-                    true => BlockCursor::Yes(block_paint),
-                    false => BlockCursor::No,
-                },
-                cursor,
-            }
-        })
-        .collect();
-    let beside: Vec<usize> = taken.beside(c.row).collect();
+    lights.clear();
+    lights.extend((0..cols.index()).map(|x| {
+        let cell = cell_at(x).unwrap_or(PackedCell::EMPTY);
+        let l = Col::at_index(shows.get(x).copied().unwrap_or(x));
+        crate::word::Light {
+            selected: match highlight.is_some_and(|h| r.bidi().selects(&h, c.row, l, cell.content))
+            {
+                true => Selected::Yes,
+                false => Selected::No,
+            },
+            block: match block.is_some_and(|(br, bc, _)| br == c.row && bc.index() == x) {
+                true => BlockCursor::Yes(block_paint),
+                false => BlockCursor::No,
+            },
+            cursor,
+        }
+    }));
+    let lights = &*lights;
+    beside.clear();
+    beside.extend(taken.beside(c.row));
+    let beside = &*beside;
     let row_drawn = |cell: PackedCell, l: crate::word::Light| {
         styles
             .get(cell.style.index())
@@ -4300,6 +4733,7 @@ pub(crate) fn composition_parts(
     let letter = |u: &(usize, usize, usize)| {
         all[u.0]
             .0
+            .of(all_cps)
             .first()
             .is_some_and(|&c| crate::word::is_letter(c))
     };
@@ -4308,19 +4742,21 @@ pub(crate) fn composition_parts(
     // (`crate::word::lay`), so each of its words is laid after the row's
     // words before it, as the commit's row will lay them in turn, and the
     // row's word after it closes on its ink ([`Taken::ink_before`]).
-    let grid_row: Vec<PackedCell> = (0..cols.index())
-        .map(|v| match taken.held(c.row, Col::at_index(v)) {
+    grid_row.clear();
+    grid_row.extend(
+        (0..cols.index()).map(|v| match taken.held(c.row, Col::at_index(v)) {
             Some(_) => PackedCell::EMPTY,
             None => cell_at(v).unwrap_or(PackedCell::EMPTY),
-        })
-        .collect();
+        }),
+    );
+    let grid_row = &*grid_row;
     let logical_of = |v: Col| Col::at_index(shows.get(v.index()).copied().unwrap_or(v.index()));
     let grid_words = match laid {
         Laid::OnScreen => Vec::new(),
         Laid::AsWritten => {
-            match crate::syllable::of_row((term, frame.words()), &grid_row, logical_of) {
+            match crate::syllable::of_row((term, frame.words()), grid_row, logical_of) {
                 (parted, crate::word::Letters::Seen) => {
-                    crate::word::of_row(term, &grid_row, logical_of, &parted, |x| {
+                    crate::word::of_row(term, grid_row, logical_of, &parted, |x| {
                         taken.held(c.row, Col::at_index(x))
                     })
                 }
@@ -4330,7 +4766,7 @@ pub(crate) fn composition_parts(
     };
     let mut next_grid = 0usize;
     let mut last: Option<f32> = None;
-    let mut inks: Vec<(usize, f32)> = Vec::new();
+    let inks = &mut out.inks;
     let mut worded: Vec<(usize, Vec<Instance>, Vec<Instance>)> = Vec::new();
     let mut k = 0;
     while k < units.len() {
@@ -4339,9 +4775,13 @@ pub(crate) fn composition_parts(
             if let (true, Some(piece)) = (n > 1, all[first].3) {
                 let cps: Vec<Codepoint> = all[first..first + n]
                     .iter()
-                    .flat_map(|cl| cl.0.iter().copied())
+                    .flat_map(|cl| cl.0.of(all_cps).iter().copied())
                     .collect();
                 let style = styled[piece].2.1;
+                // A syllable's glyphs are kept by its first piece's.
+                if joined.is_empty() {
+                    joined.resize(placed.len(), None);
+                }
                 if let Some(slot) = joined.get_mut(piece) {
                     *slot = Some(r.syllable(&cps, style, Cols::of_index(cells), Stretch::One));
                 }
@@ -4376,7 +4816,7 @@ pub(crate) fn composition_parts(
             .map(|u| {
                 all[u.0..u.0 + u.1]
                     .iter()
-                    .flat_map(|cl| cl.0.iter().copied())
+                    .flat_map(|cl| cl.0.of(all_cps).iter().copied())
                     .collect()
             })
             .collect();
@@ -4384,7 +4824,7 @@ pub(crate) fn composition_parts(
         let mut counts = vec![0usize; cells];
         for cl in word.iter().flat_map(|u| &all[u.0..u.0 + u.1]) {
             if let Some(h) = cl.1.checked_sub(at).and_then(|x| counts.get_mut(x)) {
-                *h = cl.0.len();
+                *h = cl.0.of(all_cps).len();
             }
         }
         let text = crate::word::WordText {
@@ -4474,8 +4914,8 @@ pub(crate) fn composition_parts(
             room,
         };
         while let Some(g) = grid_words.get(next_grid).filter(|g| g.at.index() < at) {
-            let cut = crate::renderer::word_text(term, frame.words(), &grid_row, g);
-            let faces = crate::word::faces_of(styles, &grid_row, g);
+            let cut = crate::renderer::word_text(term, frame.words(), grid_row, g);
+            let faces = crate::word::faces_of(styles, grid_row, g);
             last = r
                 .word_ink(
                     (&cut, &g.syllables),
@@ -4509,6 +4949,9 @@ pub(crate) fn composition_parts(
             inside.extend(inner);
         }
         worded.push((at, inside, over));
+        if joined.is_empty() {
+            joined.resize(placed.len(), None);
+        }
         for cl in word.iter().flat_map(|u| &all[u.0..u.0 + u.1]) {
             if let Some(slot) = cl.3.and_then(|i| joined.get_mut(i)) {
                 *slot = Some(Vec::new());
@@ -4516,13 +4959,20 @@ pub(crate) fn composition_parts(
         }
         k = m;
     }
-    for (i, ((p, x0, (shown, flip, _)), (look, one, (lean, style)))) in
-        placed.into_iter().zip(styled).enumerate()
+    for (i, ((p, x0, (shown, flip, _)), (look, one, (lean, style)))) in placed
+        .iter()
+        .cloned()
+        .zip(styled.iter().copied())
+        .enumerate()
     {
         let one = [one];
         let n = if p.span == CellSpan::Two { 2 } else { 1 };
-        let mut cps = p.cps.clone();
-        cps[0] = shown;
+        let cps = &mut *cps_one;
+        cps.clear();
+        cps.extend_from_slice(p.cps.of(drawn));
+        if let Some(first) = cps.first_mut() {
+            *first = shown;
+        }
         let drawn = |x: usize| {
             let under_cursor = block.is_some_and(|(br, bc, _)| br == c.row && bc.index() == x);
             one[0].drawn(Swaps {
@@ -4539,13 +4989,22 @@ pub(crate) fn composition_parts(
                 cursor,
             })
         };
-        let (mut glyphs, flip) = match (joined.get_mut(i).and_then(Option::take), flip) {
-            (Some(g), _) => (g, Flip::Kept),
-            (None, Flip::Flipped) => (r.cluster_flipped(&cps, style, p.span), flip),
-            (None, Flip::Kept) => (r.cluster(&cps, style, p.span), flip),
+        let flip = match (joined.get_mut(i).and_then(Option::take), flip) {
+            (Some(g), _) => {
+                *glyphs = g;
+                Flip::Kept
+            }
+            (None, Flip::Flipped) => {
+                *glyphs = r.cluster_flipped(cps, style, p.span);
+                flip
+            }
+            (None, Flip::Kept) => {
+                r.cluster_into(cps, style, p.span, glyphs);
+                flip
+            }
         };
         if let Some(l) = lean {
-            r.shear_glyphs(&mut glyphs, l, Stretch::One, flip);
+            r.shear_glyphs(glyphs, l, Stretch::One, flip);
         }
         let cell = PackedCell {
             content: Content::codepoint(cps[0]),
@@ -4569,23 +5028,16 @@ pub(crate) fn composition_parts(
             block_paint,
             orders: None,
         };
-        let (mut inside, mut over) = (Vec::new(), Vec::new());
-        Overlay::emit(
-            &mut inside,
-            &mut over,
-            (x0, y),
-            &glyphs,
-            cell,
-            &paint,
-            &geom,
-        );
-        glyphs_out.push((x0, inside, over));
+        out.emit_glyphs(Col::at_index(x0), |inside, over| {
+            Overlay::emit(inside, over, (x0, y), glyphs, cell, &paint, &geom);
+        });
         for x in x0..x0 + n {
             let d = drawn(x);
             let left = i32::try_from(x).unwrap_or(0) * cell_w;
             if look.selected == Selected::Yes || matches!(look.pair, Paired::Yes | Paired::Default)
             {
-                pages.push(bar(at(left), at(row_top), m.cell_w, m.cell_h, d.bg));
+                out.pages
+                    .push(bar(at(left), at(row_top), m.cell_w, m.cell_h, d.bg));
             }
             if !d.text.draws() {
                 continue;
@@ -4600,18 +5052,18 @@ pub(crate) fn composition_parts(
                 strike: px(m.strike),
             };
             place.push(look.rule, d.fg, d.rule(one[0].underline), &mut |i| {
-                rules.push(i)
+                out.rules.push(i)
             });
         }
     }
-    glyphs_out.extend(worded);
-    glyphs_out.sort_by_key(|&(x, _, _)| x);
-    Composed {
-        pages,
-        glyphs: glyphs_out,
-        rules,
-        inks,
+    for (x, inside, over) in worded {
+        out.emit_glyphs(Col::at_index(x), |i, a| {
+            i.extend(inside);
+            a.extend(over);
+        });
     }
+    out.sort_glyphs();
+    lay.taken = taken;
 }
 
 /// **What the row's joining draws a composition's clusters as**, laid as
@@ -4955,9 +5407,10 @@ fn sized_composition(
     // as `composition_records` places it on a single-width line: the line
     // is laid out over its half with the composition written in it.
     let block = block.map(|(br, bc, s)| (br, laid.column(r.bidi(), br, bc), s));
-    let placed: Vec<(Piece, Flip, Leans)> = c
-        .pieces(line)
-        .into_iter()
+    let laid_out = c.laid_on(line);
+    let placed: Vec<(Piece, Vec<Codepoint>, Flip, Leans)> = laid_out
+        .pieces
+        .iter()
         .map(|p| {
             let orders = r.bidi();
             let v = laid.column(orders, c.row, p.col);
@@ -4965,11 +5418,19 @@ fn sized_composition(
                 CellSpan::Two => v.min(laid.column(orders, c.row, p.col.after())),
                 CellSpan::One => v,
             };
-            let mut cps = p.cps.clone();
-            let (shown, flip) = c.mirror(orders, laid, v, p.cps[0]);
+            let mut cps = laid_out.cps(p).to_vec();
+            let (shown, flip) = c.mirror(orders, laid, v, cps[0]);
             let leans = c.leans(orders, laid, v, p.span);
             cps[0] = shown;
-            (Piece { col: v, cps, ..p }, flip, leans)
+            (
+                Piece {
+                    col: v,
+                    ..p.clone()
+                },
+                cps,
+                flip,
+                leans,
+            )
         })
         .collect();
     let styled: Vec<(
@@ -4978,7 +5439,7 @@ fn sized_composition(
         (Option<crate::stack::Lean>, crate::stack::TextFace),
     )> = placed
         .iter()
-        .map(|(p, _, leans)| {
+        .map(|(p, _, _, leans)| {
             let look = Drawing::of(p.hints);
             let one = base.of(r, term, look);
             (look, one, leans.lean(r, one.shapes.text_face()))
@@ -4991,13 +5452,13 @@ fn sized_composition(
         &placed
             .iter()
             .zip(&styled)
-            .map(|((p, _, _), (_, _, (_, style)))| {
-                (p.col.index(), p.cps.as_slice(), p.span, *style)
+            .map(|((p, cps, _, _), (_, _, (_, style)))| {
+                (p.col.index(), cps.as_slice(), p.span, *style)
             })
             .collect::<Vec<_>>(),
         st,
     );
-    for (i, ((p, flip, _), (look, rendition, (lean, style)))) in
+    for (i, ((p, cps, flip, _), (look, rendition, (lean, style)))) in
         placed.into_iter().zip(styled).enumerate()
     {
         let drawn = |x: usize, line: Line| {
@@ -5045,14 +5506,14 @@ fn sized_composition(
                 rules.extend(stretched(i, size, band));
             });
         }
-        let d = drawn(p.col.index(), Line::of(Content::codepoint(p.cps[0])));
+        let d = drawn(p.col.index(), Line::of(Content::codepoint(cps[0])));
         if !d.text.draws() {
             continue;
         }
         let (mut glyphs, flip) = match (joined.get_mut(i).and_then(Option::take), flip) {
             (Some(g), _) => (g, Flip::Kept),
-            (None, Flip::Flipped) => (r.cluster_flipped_at(&p.cps, style, p.span, st), flip),
-            (None, Flip::Kept) => (r.cluster_at(&p.cps, style, p.span, st), flip),
+            (None, Flip::Flipped) => (r.cluster_flipped_at(&cps, style, p.span, st), flip),
+            (None, Flip::Kept) => (r.cluster_at(&cps, style, p.span, st), flip),
         };
         if let Some(l) = lean {
             r.shear_glyphs(&mut glyphs, l, st, flip);
@@ -5079,13 +5540,19 @@ fn sized_composition(
         }
         glyphs_out.push((p.col.index(), inside, over));
     }
-    glyphs_out.sort_by_key(|&(x, _, _)| x);
-    Composed {
+    let mut out = Composed {
         pages,
-        glyphs: glyphs_out,
         rules,
-        inks: Vec::new(),
+        ..Composed::default()
+    };
+    for (x, inside, over) in glyphs_out {
+        out.emit_glyphs(Col::at_index(x), |i, a| {
+            i.extend(inside);
+            a.extend(over);
+        });
     }
+    out.sort_glyphs();
+    out
 }
 
 #[cfg(test)]
