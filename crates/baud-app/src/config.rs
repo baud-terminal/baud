@@ -1114,8 +1114,9 @@ pub enum LightsSetting {
 }
 
 /// The systems the lights' places differ on: macOS's window has a title
-/// strip for them, Linux's has none -- it asks the compositor for no
-/// decorations and draws none (`linux.rs`).
+/// strip for them, Linux's has none -- it asks the compositor for
+/// server-side decorations, whose title bar holds no lights, and draws no
+/// frame of its own (`linux.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Os {
     MacOs,

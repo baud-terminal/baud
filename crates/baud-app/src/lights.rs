@@ -52,9 +52,10 @@
 //! `Renderer::set_lights_line`), with no plate in the title bar and the
 //! lockup beside the traffic lights (`mark.rs`), and `line_tip.rs` shows each
 //! light's hover text from its place on that line. The Linux window has no
-//! title bar -- no compositor decorations are asked for and none are drawn --
-//! so the line is its default, and its lights are drawn there by the Linux
-//! driver.
+//! title bar of its own -- it asks for server-side decorations, a title bar
+//! the compositor draws holds no lights, and where the compositor leaves the
+//! decorations to the client none are drawn -- so the line is its default,
+//! and its lights are drawn there by the Linux driver.
 
 use baud_present_macos::hover::Crossings;
 use baud_render::lights::{
