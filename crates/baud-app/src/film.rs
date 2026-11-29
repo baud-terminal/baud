@@ -1502,7 +1502,7 @@ enum Cut {
 }
 
 /// **A multiplexer redrawing a pane the cursor is not in**, its frames in
-/// turn, in the shape herdr 0.9.5 sends with a spinner running in an
+/// turn, in the shape a multiplexer sends with a spinner running in an
 /// unfocused split: a synchronised update that hides the cursor, closes any
 /// link, redraws a spinner and its counter, puts the cursor back on the
 /// focused pane's cell (row 8, column 30) and shows it, and after the update
@@ -1590,7 +1590,7 @@ fn stream_with(event: Event, at: Duration) -> Vec<(Duration, Event)> {
     log
 }
 
-/// **A spinner in another pane does not hold the cursor steady**: herdr's
+/// **A spinner in another pane does not hold the cursor steady**: a multiplexer's
 /// frames, 9.3 a second, each hiding the cursor inside a synchronised
 /// update and showing it again on the cell it left, half of them cut across
 /// two reads with a frame instant inside the update. The cursor presented

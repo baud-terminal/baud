@@ -1201,7 +1201,7 @@ name = "The wheel scrolls pagers"
 does = "The wheel scrolls pagers and manual pages, and a long fling arrives whole, even through a multiplexer."
 status = "built"
 platform = "both"
-tests = ["crates/baud-app/src/wheel.rs::a_long_fling_under_herdr_reaches_the_child_whole"]
+tests = ["crates/baud-app/src/wheel.rs::a_long_fling_under_a_multiplexer_reaches_the_child_whole"]
 rows = ["vt:`CSI ? 1007 h/l`"]
 
 [[feature]]

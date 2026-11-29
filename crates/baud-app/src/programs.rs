@@ -986,46 +986,160 @@ fn the_wheel_scrolls_a_zellij_pane() {
 /// environment.
 struct Herdr<'d> {
     dir: &'d Scratch,
+    server: std::process::Child,
+    config: PathBuf,
 }
 
-impl Drop for Herdr<'_> {
-    fn drop(&mut self) {
-        let _ = std::process::Command::new("herdr")
-            .args(["server", "stop"])
+/// herdr's environment: the scratch home's, with herdr's configuration,
+/// state and sockets in `config`, a short directory, so that each of its
+/// socket paths fits a socket address.
+fn herdr_env(
+    dir: &Scratch,
+    config: &std::path::Path,
+    extra: &[(&str, &str)],
+) -> Vec<(OsString, OsString)> {
+    // In place of the scratch home's: a pty child keeps the first entry of
+    // each name (`ChildEnv::of`), so a second would reach `herdr status`
+    // and `herdr server` but not the client on the pty.
+    let mut env = dir.env(extra);
+    env.retain(|(k, _)| k != "XDG_CONFIG_HOME");
+    env.push(("XDG_CONFIG_HOME".into(), config.as_os_str().to_owned()));
+    env
+}
+
+/// What `herdr status` says in [`herdr_env`].
+fn herdr_status(dir: &Scratch, config: &std::path::Path) -> String {
+    let out = std::process::Command::new("herdr")
+        .arg("status")
+        .env_clear()
+        .envs(herdr_env(dir, config, &[]))
+        .output()
+        .expect("herdr status");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// The bytes a socket address holds for its path (`sun_path`).
+const SUN_PATH: usize = 108;
+
+/// How often herdr's status is asked while its server comes up.
+const STATUS_EVERY: Duration = Duration::from_millis(10);
+
+impl<'d> Herdr<'d> {
+    /// **Its server started first, and waited on**: `herdr server` in the
+    /// scratch home, and the test goes on once `herdr status` there says
+    /// it runs, so herdr's client attaches to a server already up and never
+    /// waits on one it starts itself. The server's socket path must fit a
+    /// socket address, and a server that exits before it runs fails the
+    /// test with its stderr.
+    fn start(dir: &'d Scratch) -> Herdr<'d> {
+        // A directory of its own, made exclusively: a name already taken,
+        // by a reused pid or one left over, is passed over.
+        let runtime =
+            std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+        let config = (0..)
+            .map(|n| runtime.join(format!("bh.{}.{n}", std::process::id())))
+            .find(|p| match std::fs::create_dir(p) {
+                Ok(()) => true,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
+                Err(e) => panic!("herdr's configuration directory {}: {e}", p.display()),
+            })
+            .expect("a free name for herdr's configuration directory");
+        let sock = config.join("herdr/herdr-client.sock");
+        if sock.as_os_str().len() >= SUN_PATH {
+            let _ = std::fs::remove_dir(&config);
+            panic!(
+                "herdr's socket path is {} bytes, past a socket address's {SUN_PATH}: {}",
+                sock.as_os_str().len(),
+                sock.display()
+            );
+        }
+        let status = herdr_status(dir, &config);
+        if !status.contains("status: not running")
+            || !status.contains(&config.display().to_string())
+        {
+            let _ = std::fs::remove_dir_all(&config);
+            panic!("herdr is not isolated, so it is not started: {status}");
+        }
+        let errors = config.join("server.stderr");
+        let server = std::process::Command::new("herdr")
+            .arg("server")
             .env_clear()
-            .envs(self.dir.env(&[]))
-            .output();
+            .envs(herdr_env(dir, &config, &[("SHELL", "/bin/sh")]))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::fs::File::create(&errors).expect("herdr server's stderr"))
+            .spawn()
+            .expect("herdr server");
+        let mut h = Herdr {
+            dir,
+            server,
+            config,
+        };
+        let end = Instant::now() + DEADLINE;
+        loop {
+            if let Some(exit) = h.server.try_wait().expect("herdr server's state") {
+                let text = std::fs::read_to_string(&errors).unwrap_or_else(|e| format!("({e})"));
+                panic!("herdr's server exited before it was ready, {exit}; its stderr:\n{text}");
+            }
+            if herdr_status(dir, &h.config).contains("status: running") {
+                break h;
+            }
+            assert!(
+                Instant::now() < end,
+                "herdr's server: not running by the deadline"
+            );
+            std::thread::sleep(STATUS_EVERY);
+        }
     }
 }
 
-/// **The wheel scrolls a herdr pane**: past herdr's welcome and its
-/// settings, its shell prints [`ROWS`], herdr tracks the mouse, the seat's
-/// wheel over the pane reaches it as buttons 4 and 5, and herdr moves the
-/// pane back over the rows and forward again.
+/// The lines of herdr's server log a failing test shows.
+const SERVER_LOG_LINES: usize = 40;
+
+impl Drop for Herdr<'_> {
+    fn drop(&mut self) {
+        // A failing test shows the server's own account of itself: its
+        // log's last lines, read before the server is stopped.
+        if std::thread::panicking() {
+            let log = self.config.join("herdr/herdr-server.log");
+            let text = std::fs::read_to_string(&log).unwrap_or_else(|e| format!("({e})"));
+            let lines: Vec<&str> = text.lines().collect();
+            let tail = lines[lines.len().saturating_sub(SERVER_LOG_LINES)..].join("\n");
+            eprintln!("herdr's server log, {}:\n{tail}", log.display());
+        }
+        let _ = std::process::Command::new("herdr")
+            .args(["server", "stop"])
+            .env_clear()
+            .envs(herdr_env(self.dir, &self.config, &[]))
+            .output();
+        let _ = self.server.kill();
+        let _ = self.server.wait();
+        let _ = std::fs::remove_dir_all(&self.config);
+    }
+}
+
+/// **The wheel scrolls a multiplexer pane**, herdr's: past herdr's welcome
+/// and its settings, its shell prints [`ROWS`], herdr tracks the mouse, the
+/// seat's wheel over the pane reaches it as buttons 4 and 5, and herdr
+/// moves the pane back over the rows and forward again.
 #[test]
-fn the_wheel_scrolls_a_herdr_pane() {
+fn the_wheel_scrolls_a_multiplexer_pane() {
     let Some(_) = found("herdr") else { return };
     let dir = Scratch::new("hw");
-    let status = std::process::Command::new("herdr")
-        .arg("status")
-        .env_clear()
-        .envs(dir.env(&[]))
-        .output()
-        .expect("herdr status");
-    let status = String::from_utf8_lossy(&status.stdout).into_owned();
-    let sock = dir.path().join("c").display().to_string();
-    assert!(
-        status.contains("status: not running") && status.contains(&sock),
-        "herdr is not isolated, so it is not started: {status}"
-    );
-    let h = Herdr { dir: &dir };
+    let h = Herdr::start(&dir);
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
-    let env = dir.env(&[("SHELL", "/bin/sh")]);
+    let env = herdr_env(&dir, &h.config, &[("SHELL", "/bin/sh")]);
     let mut u = Under::start(&mut t, "exec herdr", env);
     u.until("herdr's welcome", |t, _| {
         screen(t).iter().any(|r| r.contains("continue"))
     });
+    let own = dir.path().join("c/herdr");
+    assert!(
+        !own.exists(),
+        "herdr's client did not attach to the server started for it: it made {}",
+        own.display()
+    );
     u.typed(b"\r");
     u.until("herdr's settings", |t, _| {
         screen(t).iter().any(|r| r.contains("esc close"))

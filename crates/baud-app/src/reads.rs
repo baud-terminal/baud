@@ -1055,7 +1055,7 @@ fn paced_one<T: Part>(
 
 /// **A read stops for its answers to go out** (`Term::set_reply_hold`),
 /// and [`paced`] sends them and feeds the rest: one read of questions that
-/// owes more than the core's reply buffer holds -- herdr's palette, a
+/// owes more than the core's reply buffer holds -- a multiplexer's palette, a
 /// DECRQSS for each seven bytes -- is answered whole and in order, where
 /// the answers past the buffer were dropped. Both drivers set it.
 pub fn hold_replies(term: &mut Term<'_>) {
@@ -1261,7 +1261,7 @@ mod tests {
     };
 
     /// **Every palette query is answered, in order, however many reads the
-    /// pump takes at once.** herdr 0.9.3 asks `OSC 4 ; n ; ?` for every `n`
+    /// pump takes at once.** A multiplexer asks `OSC 4 ; n ; ?` for every `n`
     /// at startup and after a resize. Here each query sits in 600 bytes of
     /// drawing, so no read of `READ_CHUNK` holds more answers than the
     /// reply buffer -- the test asserts that -- and a loss can only

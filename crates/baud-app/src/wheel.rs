@@ -210,7 +210,7 @@ pub fn keys(lines: Lines) -> impl Iterator<Item = KeyEvent> {
 /// **The reply buffer is drained after every report**, not once after the
 /// loop. It was 256 bytes then, and an SGR wheel report is ten to sixteen,
 /// so the loop that drained it once sent the first 21 lines of a 40-line
-/// fling at column 51 and dropped the other 19 -- herdr's state, 2026-10-09.
+/// fling at column 51 and dropped the other 19.
 /// Each report lands in an empty buffer now and none can overflow, so a
 /// `false` from `mouse_report` is the application not wanting the event,
 /// which is the same answer for every line of it.
@@ -289,10 +289,10 @@ mod tests {
         y: ImagePx::ZERO,
     };
 
-    /// The modes herdr 0.9.3 leaves the terminal in, in the order it sends
-    /// them (captured 2026-10-09): the alternate screen, all three tracking
+    /// The modes a multiplexer leaves the terminal in, in the order it sends
+    /// them: the alternate screen, all three tracking
     /// levels with `?1003` last, `?1015` and then `?1006`, which wins.
-    const HERDR: &[u8] =
+    const ALTERNATE_SCREEN_AND_ALL_TRACKING: &[u8] =
         b"\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1015h\x1b[?1006h\x1b[?2004h\x1b[?1004h";
 
     fn feed(t: &mut Term<'_>, b: &[u8]) {
@@ -362,10 +362,10 @@ mod tests {
     /// 22nd to the 40th were dropped -- counted in `ReplyCounts::overflows`, and
     /// answered `true` by a `mouse_report` that had not queued them.
     #[test]
-    fn a_long_fling_under_herdr_reaches_the_child_whole() {
+    fn a_long_fling_under_a_multiplexer_reaches_the_child_whole() {
         let mut s = Owned::new(&WS);
         let mut t = Term::new(s.storage(), &WS);
-        feed(&mut t, HERDR);
+        feed(&mut t, ALTERNATE_SCREEN_AND_ALL_TRACKING);
         t.clear_reply();
         let before = t.reply_counts().overflows;
         let mut child = Vec::new();
@@ -390,7 +390,7 @@ mod tests {
     fn a_fling_down_past_the_cap_sends_the_cap() {
         let mut s = Owned::new(&WS);
         let mut t = Term::new(s.storage(), &WS);
-        feed(&mut t, HERDR);
+        feed(&mut t, ALTERNATE_SCREEN_AND_ALL_TRACKING);
         t.clear_reply();
         let mut child = Vec::new();
         report(
@@ -411,7 +411,7 @@ mod tests {
     fn what_the_core_already_owed_goes_ahead_of_the_reports() {
         let mut s = Owned::new(&WS);
         let mut t = Term::new(s.storage(), &WS);
-        feed(&mut t, HERDR);
+        feed(&mut t, ALTERNATE_SCREEN_AND_ALL_TRACKING);
         t.clear_reply();
         feed(&mut t, b"\x1b[5n");
         assert_eq!(t.reply(), b"\x1b[0n", "the control: a reply is owed");
