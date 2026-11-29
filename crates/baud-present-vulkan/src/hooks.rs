@@ -49,6 +49,16 @@ pub(crate) enum Export {
     Signalled,
 }
 
+/// **The host memory the device offers**: its own types, or each type with
+/// `HOST_CACHED` taken off, as a device with no cached host memory has.
+#[cfg(feature = "test-hooks")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Host {
+    #[default]
+    AsDevice,
+    Uncached,
+}
+
 #[derive(Default)]
 struct State {
     live: Live,
@@ -67,6 +77,9 @@ struct State {
     wakes: Wakes,
     /// What frames' ends export as.
     export: Export,
+    /// The host memory the device is taken to offer.
+    #[cfg(feature = "test-hooks")]
+    host: Host,
 }
 
 /// The targets alive, and the landings, sync files, wakes and exports
@@ -207,6 +220,18 @@ impl Hooks {
         memory: ash::vk::DeviceMemory,
     ) -> Option<ash::vk::MemoryPropertyFlags> {
         self.with(|s| s.memory.get(&memory).copied())
+    }
+
+    /// **The device taken to offer no host-cached memory** from now.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn uncached(&self) {
+        self.with(|s| s.host = Host::Uncached);
+    }
+
+    /// The host memory the device is taken to offer.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn host(&self) -> Host {
+        self.with(|s| s.host)
     }
 
     /// **The held landings released**: their end turns readable.

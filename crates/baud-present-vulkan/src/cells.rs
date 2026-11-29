@@ -21,14 +21,14 @@ use crate::chrome::{Chrome, View, scissor};
 use crate::damage::{self, BANDS, Stale, TARGETS, TargetIx};
 use crate::draw::Buffer;
 use crate::frame::{Done, Failed, Gpu, Recorder, Signals, Target, Timeline};
-use crate::lend::{Arm, Elems, Lent, Plain, Uploaded};
+use crate::lend::{Arm, Elems, Lent, Plain, Uploaded, Wrote};
 use crate::pipeline::{Blend, Fragment, Fx, Pipelines, Skipped};
 use crate::present::{CellState, Prepared};
 use crate::sheets::Sheets;
 use crate::vk::Has;
 use ash::vk;
 use baud_domain::themefile::CellPaint;
-use baud_domain::{Col, Cols, CursorStyle, PackedCell, Row, RowRot, Rows, Stride};
+use baud_domain::{Col, Cols, CursorStyle, PackedCell, Row, RowRot, Rows, Stride, WcSlice};
 use baud_font::Px as FontPx;
 use baud_present_wayland::dmabuf::Point;
 use baud_present_wayland::{Changed, Px, Strip as Damaged};
@@ -230,11 +230,11 @@ struct CellSet {
     overlay: Lent<u8>,
     overlay_len: Elems,
     cu: Lent<u32>,
-    cu_mem: &'static mut [u32],
+    cu_mem: WcSlice<'static, u32>,
     seg_base: Lent<u32>,
     /// `seg_base` as the host writes it: each draw row's base into the
     /// set's table (`Renderer::cell_bases`).
-    seg_mem: &'static mut [u32],
+    seg_mem: WcSlice<'static, u32>,
     seg_len: Elems,
     /// Set 0 of the cell layout.
     set: vk::DescriptorSet,
@@ -731,6 +731,19 @@ impl Making<'_> {
         Ok((lent, slice))
     }
 
+    /// [`Gpu::lend_written`], its buffers kept.
+    fn lend_written<T: Plain>(
+        &mut self,
+        arm: Arm,
+        n: Elems,
+        usage: vk::BufferUsageFlags,
+    ) -> Result<(Lent<T>, WcSlice<'static, T>), Failed> {
+        let (lent, slice) = self.gpu.lend_written::<T>(arm, n, usage)?;
+        self.made
+            .extend(lent.buffers().map(|b| Made::Buffer(b.buffer, b.memory)));
+        Ok((lent, slice))
+    }
+
     /// [`Gpu::mapped`], its buffer kept.
     fn mapped(&mut self, bytes: Elems, usage: vk::BufferUsageFlags) -> Result<Mapped, Failed> {
         let m = self.gpu.mapped(bytes, usage)?;
@@ -819,11 +832,13 @@ impl CellMemory {
             let (styles, styles_mem) = making.lend::<Resolved>(arm, sizes.styles, storage)?;
             styles_mem.fill(Resolved::default());
             let (overlay, overlay_mem) = making.lend::<u8>(arm, overlay_len, storage)?;
-            let (cu, cu_mem) =
-                making.lend::<u32>(arm, Elems(CU_WORDS), vk::BufferUsageFlags::UNIFORM_BUFFER)?;
+            let (cu, cu_mem) = making.lend_written::<u32>(
+                arm,
+                Elems(CU_WORDS),
+                vk::BufferUsageFlags::UNIFORM_BUFFER,
+            )?;
             let seg_len = Elems(rows1);
-            let (seg_base, seg_mem) = making.lend::<u32>(arm, seg_len, storage)?;
-            seg_mem.fill(0);
+            let (seg_base, seg_mem) = making.lend_written::<u32>(arm, seg_len, storage)?;
             let layouts = [
                 pipes.cell_set,
                 pipes.sets[0],
@@ -994,7 +1009,7 @@ impl CellMemory {
     /// each named: every set's copy, renditions and overlay, and the two
     /// glyph maps.
     #[cfg(feature = "test-hooks")]
-    pub fn read_back(&self, gpu: &Gpu) -> Vec<(&'static str, Option<vk::MemoryPropertyFlags>)> {
+    pub fn read_back(&self, gpu: &Gpu) -> Vec<(&'static str, crate::lend::SliceMemory)> {
         let sets = self.sets.iter().flat_map(|s| {
             [
                 ("copy", s.grid.slice_memory(gpu)),
@@ -1004,6 +1019,20 @@ impl CellMemory {
         });
         let maps = self.maps.iter().map(|m| ("glyph map", m.slice_memory(gpu)));
         sets.chain(maps).collect()
+    }
+
+    /// **Host memory its mirrors hold** beside the mappings: every set's
+    /// copy, renditions and overlay and the two glyph maps', on a host
+    /// with no cached memory; none elsewhere.
+    #[cfg(feature = "test-hooks")]
+    pub fn mirror_bytes(&self) -> crate::lend::Held {
+        let sets = self.sets.iter().map(|s| {
+            s.grid.mirror_bytes().0 + s.styles.mirror_bytes().0 + s.overlay.mirror_bytes().0
+        });
+        crate::lend::Held(
+            sets.chain(self.maps.iter().map(|m| m.mirror_bytes().0))
+                .sum(),
+        )
     }
 
     /// The `CU` the last frame drawn from `set` was given.
@@ -1907,8 +1936,8 @@ impl Gpu {
         for (k, st) in strips.iter().enumerate() {
             s.put_u(Elems(k + 1), &st.u(cell_px, (side_m, side_c)));
         }
-        for (w, word) in s.cu_mem.iter_mut().zip(cu.0) {
-            *w = word.0;
+        for (i, word) in cu.0.iter().enumerate() {
+            s.cu_mem.set(i, word.0);
         }
         s.last = cu;
         // Each draw row's base into the set's table, written when the bases
@@ -1917,11 +1946,12 @@ impl Gpu {
         // than cut short.
         let (bases, stamp) = (&prepared.next.bases[..], prepared.based);
         if s.based != Some(stamp) {
-            let Some(head) = s.seg_mem.get_mut(..bases.len()) else {
+            let len = s.seg_mem.len();
+            if bases.len() > len {
                 return Err(Failed::Outside);
-            };
-            head.copy_from_slice(bases);
-            s.seg_mem[bases.len()..].fill(0);
+            }
+            s.seg_mem.slice(0..bases.len()).copy_from(bases);
+            s.seg_mem.slice(bases.len()..len).fill(0);
             s.seg_base.owe(0..s.seg_len.0);
             s.based = Some(stamp);
         }
@@ -2128,12 +2158,16 @@ impl Gpu {
                 }
                 sheets.record(d, cb);
                 let s = &mut mem.sets[set];
-                s.grid.record(d, cb);
-                s.styles.record(d, cb);
-                s.overlay.record(d, cb);
-                s.cu.record(d, cb);
-                s.seg_base.record(d, cb);
-                input.map.1.of(&mut mem.maps).record(d, cb);
+                s.grid.record(d, cb, Wrote::Slice(input.cells));
+                s.styles.record(d, cb, Wrote::Slice(input.styles));
+                s.overlay.record(d, cb, Wrote::Slice(input.overlay));
+                s.cu.record(d, cb, Wrote::Mapping);
+                s.seg_base.record(d, cb, Wrote::Mapping);
+                input
+                    .map
+                    .1
+                    .of(&mut mem.maps)
+                    .record(d, cb, Wrote::Slice(input.map.0));
                 // A grid with no width or height draws nothing: Vulkan takes no
                 // empty viewport.
                 let drawable = boxed.grid.w > 0.0 && boxed.grid.h > 0.0;

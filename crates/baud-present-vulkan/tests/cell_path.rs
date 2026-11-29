@@ -247,6 +247,17 @@ fn the_cell_path_is_the_cpu_path_staged() {
     against_cpu(&lavapipe(), Arm::Staging);
 }
 
+/// **Staged through a cached mirror, as on a host with no cached memory**:
+/// lavapipe taken to offer no host-cached memory draws what the CPU path
+/// draws, and what the instance path draws.
+#[test]
+fn the_cell_path_is_the_cpu_path_through_a_mirror() {
+    let gpu = lavapipe();
+    gpu.force_uncached_host();
+    against_cpu(&gpu, Arm::Staging);
+    against_instances(&gpu, Arm::Staging);
+}
+
 #[test]
 fn the_cell_path_is_the_instance_path() {
     let gpu = lavapipe();

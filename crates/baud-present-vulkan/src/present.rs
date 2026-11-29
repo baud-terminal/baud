@@ -967,10 +967,7 @@ impl Presenter {
     /// **The memory types behind the lent slices its frames' builds read
     /// back** ([`CellMemory::read_back`]).
     #[cfg(feature = "test-hooks")]
-    pub fn read_back(
-        &self,
-        gpu: &Gpu,
-    ) -> Vec<(&'static str, Option<ash::vk::MemoryPropertyFlags>)> {
+    pub fn read_back(&self, gpu: &Gpu) -> Vec<(&'static str, crate::lend::SliceMemory)> {
         self.mem.read_back(gpu)
     }
 

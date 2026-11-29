@@ -32,7 +32,7 @@ use baud_present_vulkan::chrome::Chrome;
 use baud_present_vulkan::draw::{Framing, Pass, Records, Scene, Texel, Texels};
 use baud_present_vulkan::frame::{Failed, Gpu, Premultiplied};
 use baud_present_vulkan::hooks::{Calls, Live};
-use baud_present_vulkan::lend::{Arm, Elems, Uploaded};
+use baud_present_vulkan::lend::{Arm, Elems, SliceMemory, Uploaded};
 use baud_present_vulkan::pipeline::{Blend, Fragment, Fx, Pipelines};
 use baud_present_vulkan::present::Presenter;
 use baud_present_vulkan::vk::Has;
@@ -67,7 +67,7 @@ fn owes_what_it_was_told(gpu: &Gpu, arm: Arm) {
         *c = cell(0xA0, i);
     }
     lent.owe(0..COLS * ROWS);
-    gpu.settle(&mut lent).expect("settled");
+    gpu.settle(&mut lent, cells).expect("settled");
     assert_eq!(
         gpu.read_back(&lent).expect("read back"),
         bytes_of(cells),
@@ -82,7 +82,7 @@ fn owes_what_it_was_told(gpu: &Gpu, arm: Arm) {
     }
     lent.owe(2 * COLS..3 * COLS);
     lent.owe(3 * COLS..4 * COLS);
-    gpu.settle(&mut lent).expect("settled");
+    gpu.settle(&mut lent, cells).expect("settled");
     let got = gpu.read_back(&lent).expect("read back");
     let size = size_of::<u32>();
     let (owed_from, owed_to) = (2 * COLS * size, 4 * COLS * size);
@@ -106,7 +106,13 @@ fn owes_what_it_was_told(gpu: &Gpu, arm: Arm) {
             );
         }
     }
-    gpu.settle(&mut lent).expect("settled");
+    // Through a mirror the mapping takes the owed bytes and no more, stored
+    // from the mirror; a mapping the CPU writes itself is stored nothing.
+    match lent.slice_memory(gpu) {
+        SliceMemory::Mirror => assert_eq!(lent.stored(), lent.uploaded(), "{arm:?}: stored"),
+        _ => assert_eq!(lent.stored(), Uploaded(0), "{arm:?}: stored"),
+    }
+    gpu.settle(&mut lent, cells).expect("settled");
     assert_eq!(
         gpu.read_back(&lent).expect("read back"),
         got,
@@ -121,6 +127,26 @@ fn lent_memory_is_read_as_owed_on_lavapipe() {
     for arm in [Arm::InPlace, Arm::Staging] {
         owes_what_it_was_told(&gpu, arm);
     }
+}
+
+/// **On a host with no cached memory the CPU writes a cached mirror**, and
+/// the stage reads the owed ranges of it and no others: lavapipe taken to
+/// offer no host-cached memory, so staging's host memory is uncached.
+#[test]
+fn lent_memory_is_read_as_owed_through_a_mirror_on_lavapipe() {
+    let gpu = common::lavapipe();
+    gpu.force_uncached_host();
+    let (lent, slice) = gpu
+        .lend::<u32>(Arm::Staging, Elems(4), vk::BufferUsageFlags::STORAGE_BUFFER)
+        .expect("lent memory");
+    assert_eq!(
+        lent.slice_memory(&gpu),
+        SliceMemory::Mirror,
+        "the slice is the mirror"
+    );
+    let _ = slice;
+    lent.destroy(&gpu);
+    owes_what_it_was_told(&gpu, Arm::Staging);
 }
 
 #[test]
@@ -901,4 +927,85 @@ fn a_4k_screen_s_copies_are_lent_on_the_machine_s_committed_arm_on_radv() {
     if let Err(e) = judged(&path, text.as_deref(), &device, live) {
         panic!("{e}");
     }
+}
+
+/// **The `CU` words and the band bases are written and never read**: each
+/// set holds them as a `WcSlice` on every host, so a read of either does not
+/// compile (`baud_domain::WcSlice`'s `compile_fail` cases).
+#[test]
+fn the_uniforms_and_bases_are_write_only() {
+    let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/cells.rs"))
+        .expect("cells.rs");
+    for field in ["cu_mem", "seg_mem"] {
+        let decl = src
+            .lines()
+            .map(str::trim)
+            .find(|l| l.starts_with(&format!("{field}: ")))
+            .unwrap_or_else(|| panic!("{field}: no field"));
+        assert_eq!(
+            decl,
+            format!("{field}: WcSlice<'static, u32>,"),
+            "{field} is held write-only"
+        );
+    }
+}
+
+/// **What a mirror costs in host memory**: on a host with no cached memory,
+/// each set's copy, renditions and overlay and both glyph maps are held
+/// twice, mapped and mirrored, and the mirrors are those slices' bytes and
+/// no more. Printed at 200x51 and 400x150 for the memory column.
+#[test]
+fn a_mirror_holds_the_read_slices_once_more_and_no_more() {
+    let gpu = common::lavapipe();
+    gpu.force_uncached_host();
+    let pipes = Pipelines::new(&gpu).expect("the pipelines");
+    for (c, r) in [(200, 51), (400, 150)] {
+        let ws = WinSize {
+            ws_col: c,
+            ws_row: r,
+        };
+        let mut owned = Owned::new(&ws);
+        let t = Term::new(owned.storage(), &ws);
+        let (cols, rows) = t.geometry();
+        let sizes = CellSizes {
+            cols,
+            rows,
+            stride: t.stride(),
+            styles: Elems(baud_render::cell_styles_len(&t, cols, rows).0),
+        };
+        let (mem, slices) = CellMemory::new(&gpu, &pipes, Arm::Staging, sizes).expect("memory");
+        let bytes = |n: usize, size: usize| u64::try_from(n * size).expect("bytes");
+        let copies: u64 = slices
+            .copies
+            .iter()
+            .map(|s| bytes(s.len(), size_of::<baud_domain::PackedCell>()))
+            .sum();
+        let styles: u64 = slices
+            .styles
+            .iter()
+            .map(|s| bytes(s.len(), size_of::<baud_render::Resolved>()))
+            .sum();
+        let overlay: u64 = slices
+            .overlay
+            .iter()
+            .map(|s| bytes(s.len().div_ceil(4).max(1), 4))
+            .sum();
+        let maps: u64 = slices
+            .maps
+            .iter()
+            .flatten()
+            .map(|s| bytes(s.len(), size_of::<baud_render::MapEntry>()))
+            .sum();
+        let mirrored = mem.mirror_bytes().0;
+        eprintln!(
+            "{c}x{r}: mirrors {mirrored} B (copies {copies}, renditions {styles}, overlay {overlay}, maps {maps})"
+        );
+        assert_eq!(
+            mirrored,
+            copies + styles + overlay + maps,
+            "{c}x{r}: mirrored"
+        );
+        mem.destroy(&gpu);
+    }
+    pipes.destroy();
 }

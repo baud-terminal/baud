@@ -15,6 +15,7 @@ use baud_present_vulkan::cells::Landing;
 use baud_present_vulkan::damage::TargetIx;
 use baud_present_vulkan::frame::Gpu;
 use baud_present_vulkan::hooks::Fenced;
+use baud_present_vulkan::lend::SliceMemory;
 use baud_present_vulkan::pipeline::Built;
 use baud_present_vulkan::present::{Cpu, Flies, Frame, Inputs, Owes, Presenter, Remade, Why};
 use baud_present_vulkan::sys::{Readable, SyncFiles, put_write_fence, readable, takes_sync_files};
@@ -1299,7 +1300,8 @@ fn a_refused_wake_is_counted_and_the_frame_drawn_at_the_next_wake_on_radv() {
 /// memory**: after `gpu` draws a frame, the memory type behind each set's
 /// copy, renditions and overlay and each glyph map's entries -- the slices
 /// the glyph map's probes, a copy's row compare and the overlay read every
-/// frame -- has `HOST_CACHED`. Named break: the slices mapped in place from
+/// frame -- has `HOST_CACHED`, or the slice is a cached mirror of a mapping
+/// the CPU only writes. Named break: the slices mapped in place from
 /// device-local memory the CPU reads uncached.
 fn reads_cached_memory(gpu: &Gpu) {
     let data = jetbrains_mono();
@@ -1314,14 +1316,17 @@ fn reads_cached_memory(gpu: &Gpu) {
     let arm = p.arm();
     p.destroy(gpu);
     assert_eq!(read.len(), 3 * SETS + 2, "every set's three and two maps");
-    for (what, flags) in read {
-        let flags = flags.unwrap_or_else(|| panic!("{what}: no memory recorded"));
-        eprintln!("{arm:?}: {what} from {:#x}", flags.as_raw());
-        assert!(
-            flags.contains(vk::MemoryPropertyFlags::HOST_CACHED),
-            "{arm:?}: the {what} is read from {:#x}",
-            flags.as_raw()
-        );
+    for (what, slice) in read {
+        eprintln!("{arm:?}: {what} from {slice:?}");
+        match slice {
+            SliceMemory::Mirror => {}
+            SliceMemory::Mapped(flags) => assert!(
+                flags.contains(vk::MemoryPropertyFlags::HOST_CACHED),
+                "{arm:?}: the {what} is read from {:#x}",
+                flags.as_raw()
+            ),
+            SliceMemory::Unrecorded => panic!("{what}: no memory recorded"),
+        }
     }
 }
 
@@ -1330,6 +1335,16 @@ fn reads_cached_memory(gpu: &Gpu) {
 #[test]
 fn the_memory_the_cpu_reads_is_cached_on_lavapipe() {
     reads_cached_memory(&lavapipe());
+}
+
+/// [`reads_cached_memory`] on lavapipe taken to offer no host-cached memory,
+/// as a device whose host-visible types are all uncached: every slice stages
+/// through uncached host memory, which the CPU must not read.
+#[test]
+fn the_memory_the_cpu_reads_is_cached_on_an_uncached_host() {
+    let gpu = lavapipe();
+    gpu.force_uncached_host();
+    reads_cached_memory(&gpu);
 }
 
 /// [`reads_cached_memory`] on the machine's AMD GPU, whose device-local
