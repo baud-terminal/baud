@@ -2326,6 +2326,8 @@ const _: baud_domain::ClipLoc = baud_domain::ClipLoc::Clipboard;
 const _: baud_domain::ClipLoc = baud_domain::ClipLoc::Primary;
 const _: fn(baud_domain::ClipLoc) -> baud_domain::Selection =
     <baud_domain::Selection as From<baud_domain::ClipLoc>>::from;
+// is_shown_as_replacement
+const _: fn(char) -> bool = baud_domain::is_shown_as_replacement;
 // KittyReadStatus
 const _: baud_domain::KittyReadStatus = baud_domain::KittyReadStatus::Eperm;
 const _: baud_domain::KittyReadStatus = baud_domain::KittyReadStatus::Enosys;
@@ -2548,6 +2550,13 @@ const WITNESSED: &[(&str, &str)] = &[
     ("WindowEffect", "E0004"),
     ("Width", "E0603"),
     ("WrapMargins", "E0451"),
+    ("ClaimedName", "E0451"),
+    ("MimeTypes", "E0451"),
+    ("OneTime", "E0451"),
+    ("Password", "E0451"),
+    ("ReadAnswer", "E0451"),
+    ("ReadReplyBody", "E0451"),
+    ("ReadRequest", "E0451"),
 ];
 
 /// One `compile_fail` block: the code it expects, its body, and where it is.

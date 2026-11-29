@@ -84,6 +84,7 @@ mod cluster_data {
     //! state against every input through the crate's rules.
     include!(concat!(env!("OUT_DIR"), "/cluster_data.rs"));
 }
+mod clipboard_read;
 mod colour_name;
 pub mod contrast;
 mod copies;
@@ -244,6 +245,7 @@ mod sequence_data {
     //! (`[[source: emoji-variation-sequences]]`).
     include!(concat!(env!("OUT_DIR"), "/sequence_data.rs"));
 }
+mod shown_controls;
 mod sixel;
 mod sixel_dump;
 mod sniff;
@@ -288,6 +290,7 @@ pub use brand::*;
 pub use cache::*;
 pub use caseless::*;
 pub use cell::*;
+pub use clipboard_read::*;
 pub use copies::*;
 pub use damage::*;
 pub use dec_graphics::*;
@@ -328,6 +331,7 @@ pub use readings::*;
 pub use regis::*;
 pub use scan::*;
 pub use search::*;
+pub use shown_controls::*;
 pub use sixel::*;
 pub use sixel_dump::*;
 pub use sniff::*;
