@@ -50,6 +50,9 @@ fn run(data: &[u8], chunk: usize, room: Option<usize>, f: impl FnOnce(&Term, See
             let bytes = match w.content {
                 ClipboardContent::Set(b) => Some(b.to_vec()),
                 ClipboardContent::Cleared => None,
+                ClipboardContent::Typed(_) => {
+                    unreachable!("an OSC 52 write carries no typed parts")
+                }
             };
             seen.push((w.targets, bytes));
         }

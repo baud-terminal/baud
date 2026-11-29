@@ -132,7 +132,8 @@ pub enum Refusal {
     /// It named only the secondary selection or the cut buffers, which the
     /// pasteboard is not.
     NotThePasteboard,
-    /// Its octets are not UTF-8, and the pasteboard holds text.
+    /// Its octets are not UTF-8, or a typed write carried no `text/plain`
+    /// part that is, and the pasteboard holds text.
     NotText,
 }
 
@@ -164,6 +165,10 @@ pub fn decide<'a>(policy: Osc52, w: &ClipboardWrite<'a>) -> Decision<'a> {
             Err(_) => Decision::Refused(Refusal::NotText),
         },
         ClipboardContent::Cleared => Decision::Clear,
+        ClipboardContent::Typed(parts) => match parts.text() {
+            Some(s) => Decision::Set(s),
+            None => Decision::Refused(Refusal::NotText),
+        },
     }
 }
 
@@ -425,6 +430,46 @@ mod tests {
                 .resolve(),
             content,
         }
+    }
+
+    /// **A typed write sets its first `text/plain` part that is UTF-8 as
+    /// text**, and a write with none is refused as not text.
+    #[test]
+    fn a_typed_write_with_text_plain_sets_text_and_others_are_not_text() {
+        use baud_domain::{MimePart, MimeParts, MimeType};
+        let plain = MimeType::parse(b"text/plain;charset=utf-8").expect("a type");
+        let png = MimeType::parse(b"image/png").expect("a type");
+        let typed = |parts| ClipboardContent::Typed(MimeParts::new(parts).expect("parts"));
+        let image = MimePart {
+            mime: png,
+            data: b"\x89PNG",
+        };
+        let text = MimePart {
+            mime: plain,
+            data: b"hello",
+        };
+        let latin = MimePart {
+            mime: plain,
+            data: b"caf\xe9",
+        };
+        let both = [image, text];
+        assert_eq!(
+            decide(Osc52::Write, &write(b"c", typed(&both))),
+            Decision::Set("hello")
+        );
+        let image_only = [image];
+        let latin_only = [latin];
+        for others in [&image_only[..], &latin_only[..], &[][..]] {
+            assert_eq!(
+                decide(Osc52::Write, &write(b"c", typed(others))),
+                Decision::Refused(Refusal::NotText),
+                "{others:?}"
+            );
+        }
+        assert_eq!(
+            decide(Osc52::Off, &write(b"c", typed(&both))),
+            Decision::Refused(Refusal::Off)
+        );
     }
 
     #[test]

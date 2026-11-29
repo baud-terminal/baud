@@ -2287,8 +2287,51 @@ fn _view_lent<'a>(
     );
     baud_domain::View::lent(s, c, r, r, baud_domain::RowRot::NONE, ix)
 }
+// KittyWriteStatus
+const _: baud_domain::KittyWriteStatus = baud_domain::KittyWriteStatus::Done;
+const _: baud_domain::KittyWriteStatus = baud_domain::KittyWriteStatus::Einval;
+const _: baud_domain::KittyWriteStatus = baud_domain::KittyWriteStatus::Efbig;
+const _: baud_domain::KittyWriteStatus = baud_domain::KittyWriteStatus::Eperm;
+const _: baud_domain::KittyWriteStatus = baud_domain::KittyWriteStatus::Ebusy;
+const _: baud_domain::KittyWriteStatus = baud_domain::KittyWriteStatus::Eio;
+const _: baud_domain::KittyWriteStatus = baud_domain::KittyWriteStatus::Enosys;
+const _: fn(baud_domain::KittyWriteStatus) -> &'static [u8] = baud_domain::KittyWriteStatus::token;
+// MimeRefusal
+const _: baud_domain::MimeRefusal = baud_domain::MimeRefusal::Malformed;
+const _: baud_domain::MimeRefusal = baud_domain::MimeRefusal::TooLong;
+const _: baud_domain::MimeRefusal = baud_domain::MimeRefusal::TooMany;
+const _: fn(baud_domain::MimeRefusal) -> baud_domain::KittyWriteStatus =
+    baud_domain::MimeRefusal::status;
+// MimeType
+const _: fn(&'static [u8]) -> Result<baud_domain::MimeType<'static>, baud_domain::MimeRefusal> =
+    baud_domain::MimeType::parse;
+const _: fn(baud_domain::MimeType<'static>) -> &'static [u8] = baud_domain::MimeType::as_bytes;
+const _: fn(baud_domain::MimeType<'static>) -> &'static [u8] = baud_domain::MimeType::essence;
+// MimePart
+const _: fn(baud_domain::MimePart<'static>) -> (baud_domain::MimeType<'static>, &'static [u8]) =
+    |p| (p.mime, p.data);
+// MimeParts
+const _: fn(
+    &'static [baud_domain::MimePart<'static>],
+) -> Result<baud_domain::MimeParts<'static>, baud_domain::MimeRefusal> =
+    baud_domain::MimeParts::new;
+const _: fn(baud_domain::MimeParts<'static>) -> &'static [baud_domain::MimePart<'static>] =
+    baud_domain::MimeParts::parts;
+const _: fn(baud_domain::MimeParts<'static>) -> Option<&'static str> = baud_domain::MimeParts::text;
+// ClipboardContent
+const _: fn(baud_domain::MimeParts<'static>) -> baud_domain::ClipboardContent<'static> =
+    baud_domain::ClipboardContent::Typed;
+// Base64Padding
+const _: baud_domain::Base64Padding = baud_domain::Base64Padding::Required;
+const _: baud_domain::Base64Padding = baud_domain::Base64Padding::Lenient;
+const _: fn(baud_domain::Base64Padding) -> baud_domain::Base64 = baud_domain::Base64::new;
+const _: baud_domain::Base64 = baud_domain::Base64::NEW;
+
 /// Each type that holds a rule, and the error code its witness expects.
 const WITNESSED: &[(&str, &str)] = &[
+    ("KittyWriteStatus", "E0277"),
+    ("MimeType", "E0451"),
+    ("MimeParts", "E0451"),
     ("ClusterWrites", "E0369"),
     ("ImagePlaced", "E0369"),
     ("ClusterSlots", "E0624"),

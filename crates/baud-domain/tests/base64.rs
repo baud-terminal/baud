@@ -357,3 +357,59 @@ proptest! {
         prop_assert_eq!(feed_cut(&input, &cuts, room), whole);
     }
 }
+
+/// **`Base64Padding::Required` refuses a final quantum without its pads, and
+/// whitespace or a line feed anywhere**: `[[source: kitty-clipboard]]`, "every
+/// encoded value must be a multiple of four bytes long", and data "containing
+/// characters outside the base64 alphabet (this includes whitespace and line
+/// breaks)" is invalid. `Base64Padding::Lenient` decodes the short quantum.
+#[test]
+fn padding_required_refuses_an_unpadded_quantum_and_whitespace() {
+    use baud_domain::{Base64, Base64Error, Base64Padding};
+    let decode = |padding: Base64Padding, input: &[u8]| -> Result<Vec<u8>, Base64Error> {
+        let mut d = Base64::new(padding);
+        let mut out = vec![0u8; input.len()];
+        d.feed(input, &mut out)?;
+        d.finish().map(|o| o.as_slice().to_vec())
+    };
+    assert_eq!(Base64::NEW, Base64::new(Base64Padding::Lenient));
+    for unpadded in [&b"aGk"[..], b"aA", b"aGVsbG8", b"aGVsbA"] {
+        assert_eq!(
+            decode(Base64Padding::Required, unpadded),
+            Err(Base64Error::Truncated),
+            "{unpadded:?}"
+        );
+        assert!(
+            decode(Base64Padding::Lenient, unpadded).is_ok(),
+            "{unpadded:?}"
+        );
+    }
+    assert_eq!(decode(Base64Padding::Lenient, b"aGk"), Ok(b"hi".to_vec()));
+    for padded in [
+        &b"aGk="[..],
+        b"aA==",
+        b"aGVsbG8=",
+        b"aGVsbA==",
+        b"aGVs",
+        b"",
+    ] {
+        assert!(
+            decode(Base64Padding::Required, padded).is_ok(),
+            "{padded:?}"
+        );
+    }
+    for spaced in [
+        &b"aGVs bG8="[..],
+        b"aGVs\nbG8=",
+        b"aGVsbG8=\n",
+        b" aGk=",
+        b"aGk=\r\n",
+        b"aGVs\tbG8=",
+    ] {
+        assert_eq!(
+            decode(Base64Padding::Required, spaced),
+            Err(Base64Error::NotBase64),
+            "{spaced:?}"
+        );
+    }
+}

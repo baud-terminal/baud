@@ -333,7 +333,8 @@ impl ClipboardBudget {
     }
 }
 
-/// What a finished `OSC 52` write leaves the selections holding.
+/// What a finished clipboard write -- `OSC 52`, or an `OSC 5522` clipboard write
+/// (`[[source: kitty-clipboard]]`) -- leaves the selections holding.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ClipboardContent<'a> {
     /// These octets: a base64 `Pd` decoded, empty for an empty `Pd`. Bytes,
@@ -342,6 +343,9 @@ pub enum ClipboardContent<'a> {
     /// Nothing: `Pd` was neither base64 nor `?`, and ctlseqs says "the
     /// selection is cleared".
     Cleared,
+    /// An `OSC 5522` clipboard write's parts, each a MIME type and its octets.
+    /// Which of them the selection can hold is the embedder's to judge.
+    Typed(MimeParts<'a>),
 }
 
 /// The last `OSC 52` write the terminal honoured: which selections it named
@@ -405,5 +409,173 @@ impl ClipboardRefusals {
     /// Every refusal, whatever its cause.
     pub fn total(&self) -> usize {
         self.unprovisioned + self.no_selection + self.body
+    }
+}
+
+/// The longest MIME type an `OSC 5522` clipboard write names, in bytes.
+const MIME_NAME_MAX: usize = 256;
+
+/// The most parts an `OSC 5522` clipboard write carries.
+const MIME_PARTS_MAX: usize = 16;
+
+/// The answer to an `OSC 5522` clipboard write, `[[source: kitty-clipboard]]`: one
+/// of seven, each sent as its [`token`](KittyWriteStatus::token). The terminal
+/// chooses it; nothing read off the wire becomes one.
+///
+/// Named break: a `FromStr` impl -- an answer echoed back by the program
+/// becomes a status the terminal never chose, and this witness compiles:
+///
+/// ```compile_fail,E0277
+/// let _: baud_domain::KittyWriteStatus = "DONE".parse().unwrap();
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KittyWriteStatus {
+    /// The write was taken.
+    Done,
+    /// The write was malformed: its base64, or a MIME type.
+    Einval,
+    /// The write ran past a bound: a part, a MIME type or the part count.
+    Efbig,
+    /// The write was refused by policy.
+    Eperm,
+    /// A write arrived while the answer to another was open.
+    Ebusy,
+    /// The embedder could not set the selection.
+    Eio,
+    /// The write named a selection the terminal does not keep.
+    Enosys,
+}
+
+impl KittyWriteStatus {
+    /// The status as the answer spells it.
+    pub const fn token(self) -> &'static [u8] {
+        match self {
+            KittyWriteStatus::Done => b"DONE",
+            KittyWriteStatus::Einval => b"EINVAL",
+            KittyWriteStatus::Efbig => b"EFBIG",
+            KittyWriteStatus::Eperm => b"EPERM",
+            KittyWriteStatus::Ebusy => b"EBUSY",
+            KittyWriteStatus::Eio => b"EIO",
+            KittyWriteStatus::Enosys => b"ENOSYS",
+        }
+    }
+}
+
+/// Why a MIME type, or a write's parts, were refused.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MimeRefusal {
+    /// Not `type/subtype`, with optional parameters after a `;`.
+    Malformed,
+    /// Longer than the bound on a MIME type.
+    TooLong,
+    /// More parts than one write carries.
+    TooMany,
+}
+
+impl MimeRefusal {
+    /// The answer the write gets: [`KittyWriteStatus::Einval`] for a
+    /// malformed type, [`KittyWriteStatus::Efbig`] past a bound.
+    pub const fn status(self) -> KittyWriteStatus {
+        match self {
+            MimeRefusal::Malformed => KittyWriteStatus::Einval,
+            MimeRefusal::TooLong | MimeRefusal::TooMany => KittyWriteStatus::Efbig,
+        }
+    }
+}
+
+/// A MIME type an `OSC 5522` clipboard write names: `type/subtype`, each a name
+/// that starts with a letter or digit and goes on in letters, digits and
+/// `! # $ & - ^ _ . +`, then any parameters after a `;` in visible ASCII, at
+/// most 256 bytes in all. Built only by [`MimeType::parse`].
+///
+/// Named break: a public field -- a type nobody checked reaches the embedder,
+/// and this witness compiles:
+///
+/// ```compile_fail,E0451
+/// let _ = baud_domain::MimeType { name: b"not a type" };
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct MimeType<'a> {
+    name: &'a [u8],
+}
+
+impl<'a> MimeType<'a> {
+    /// `name` as a MIME type, or why it is refused.
+    pub fn parse(name: &'a [u8]) -> Result<MimeType<'a>, MimeRefusal> {
+        if name.len() > MIME_NAME_MAX {
+            return Err(MimeRefusal::TooLong);
+        }
+        let end = name.iter().position(|&b| b == b';').unwrap_or(name.len());
+        let (essence, params) = name.split_at(end);
+        let Some(slash) = essence.iter().position(|&b| b == b'/') else {
+            return Err(MimeRefusal::Malformed);
+        };
+        let (ty, sub) = (&essence[..slash], &essence[slash + 1..]);
+        let named = |part: &[u8]| {
+            part.first().is_some_and(u8::is_ascii_alphanumeric)
+                && part
+                    .iter()
+                    .all(|c| c.is_ascii_alphanumeric() || b"!#$&-^_.+".contains(c))
+        };
+        if named(ty) && named(sub) && params.iter().all(u8::is_ascii_graphic) {
+            Ok(MimeType { name })
+        } else {
+            Err(MimeRefusal::Malformed)
+        }
+    }
+
+    /// The type as written, parameters included.
+    pub fn as_bytes(self) -> &'a [u8] {
+        self.name
+    }
+
+    /// `type/subtype`, without the parameters.
+    pub fn essence(self) -> &'a [u8] {
+        let end = self.name.iter().position(|&b| b == b';');
+        &self.name[..end.unwrap_or(self.name.len())]
+    }
+}
+
+/// One part of an `OSC 5522` clipboard write: a MIME type and its octets.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct MimePart<'a> {
+    pub mime: MimeType<'a>,
+    pub data: &'a [u8],
+}
+
+/// The parts of an `OSC 5522` clipboard write, at most sixteen. Built
+/// only by [`MimeParts::new`], which holds that bound.
+///
+/// Named break: a public field -- a write past the bound reaches the
+/// embedder, and this witness compiles:
+///
+/// ```compile_fail,E0451
+/// let _ = baud_domain::MimeParts { parts: &[] };
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct MimeParts<'a> {
+    parts: &'a [MimePart<'a>],
+}
+
+impl<'a> MimeParts<'a> {
+    /// `parts` as one write, or [`MimeRefusal::TooMany`].
+    pub fn new(parts: &'a [MimePart<'a>]) -> Result<MimeParts<'a>, MimeRefusal> {
+        if parts.len() > MIME_PARTS_MAX {
+            return Err(MimeRefusal::TooMany);
+        }
+        Ok(MimeParts { parts })
+    }
+
+    /// The parts, in the order the write sent them.
+    pub fn parts(self) -> &'a [MimePart<'a>] {
+        self.parts
+    }
+
+    /// The first `text/plain` part whose octets are UTF-8, as text.
+    pub fn text(self) -> Option<&'a str> {
+        self.parts
+            .iter()
+            .filter(|p| p.mime.essence().eq_ignore_ascii_case(b"text/plain"))
+            .find_map(|p| core::str::from_utf8(p.data).ok())
     }
 }

@@ -27,6 +27,8 @@
 //!   "when assumptions about the size of transported data cannot be made" --
 //!   does not hold for a string whose end is its terminator. Rejecting would
 //!   be allowed too; this is a choice, recorded where `finish` makes it.
+//!   [`Base64Padding::Required`] makes the other one, for a protocol that
+//!   requires the pads (`[[source: kitty-clipboard]]`).
 //! * **Non-zero pad bits.** Section 3.5: decoders "MAY chose to reject an
 //!   encoding if the pad bits have not been set to zero". This one does not.
 
@@ -70,6 +72,19 @@ enum Phase {
     Invalid,
 }
 
+/// Whether the final quantum must carry its pads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Base64Padding {
+    /// `xx` and `xxx` end the data as `xx==` and `xxx=` would: `OSC 52`'s
+    /// decoder, whose data ends at its terminator.
+    Lenient,
+    /// Every quantum is four characters, so a final `xx` or `xxx` is
+    /// [`Base64Error::Truncated`]: `[[source: kitty-clipboard]]`, "Padding is
+    /// required". Whitespace and line breaks are outside the alphabet under
+    /// either.
+    Required,
+}
+
 /// The decoder's state: the sextets of the quantum in progress and where the
 /// data stands. Eight bytes, `Copy`, so a caller keeps it in whatever state
 /// struct outlives its reads.
@@ -79,6 +94,8 @@ pub struct Base64 {
     acc: u32,
     held: Held,
     phase: Phase,
+    /// Whether `finish` takes a final quantum without its pads.
+    padding: Base64Padding,
 }
 
 /// How many octets a quantum released.
@@ -143,17 +160,26 @@ pub enum Base64Error {
     /// arrived before the end.
     NotBase64,
     /// The data ended on one sextet, which no octet can be made of, or on two
-    /// characters and a single pad.
+    /// characters and a single pad, or, under [`Base64Padding::Required`], on a
+    /// final quantum without its pads.
     Truncated,
 }
 
 impl Base64 {
-    /// Nothing held, nothing seen.
-    pub const NEW: Base64 = Base64 {
-        acc: 0,
-        held: Held::Zero,
-        phase: Phase::Open,
-    };
+    /// Nothing held, nothing seen, and the pads [`Base64Padding::Lenient`]:
+    /// `OSC 52`'s decoder.
+    pub const NEW: Base64 = Base64::new(Base64Padding::Lenient);
+
+    /// Nothing held, nothing seen, and the final quantum's pads as `padding`
+    /// says.
+    pub const fn new(padding: Base64Padding) -> Base64 {
+        Base64 {
+            acc: 0,
+            held: Held::Zero,
+            phase: Phase::Open,
+            padding,
+        }
+    }
 
     /// One character of the encoded data.
     ///
@@ -285,11 +311,14 @@ impl Base64 {
     /// module's comment states: an encoder must pad (section 3.2), and a
     /// decoder that knows where the data ends loses nothing by not requiring
     /// it. `x` alone is six bits and no octet, and `xx=` is half a padding;
-    /// both are rejected.
+    /// both are rejected. Under [`Base64Padding::Required`] so are `xx` and `xxx`.
     pub fn finish(self) -> Result<Octets, Base64Error> {
         match (self.phase, self.held) {
             (Phase::Invalid, _) => Err(Base64Error::NotBase64),
             (Phase::HalfPadded, _) | (Phase::Open, Held::One) => Err(Base64Error::Truncated),
+            (Phase::Open, Held::Two | Held::Three) if self.padding == Base64Padding::Required => {
+                Err(Base64Error::Truncated)
+            }
             (Phase::Ended, _) | (Phase::Open, Held::Zero) => Ok(Octets::NONE),
             (Phase::Open, Held::Two) => {
                 let mut d = self;

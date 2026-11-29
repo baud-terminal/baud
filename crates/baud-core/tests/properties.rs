@@ -1602,6 +1602,7 @@ fn clipped(t: &Term<'_>) -> Clipped {
         let bytes = match w.content {
             ClipboardContent::Set(b) => Some(b.to_vec()),
             ClipboardContent::Cleared => None,
+            ClipboardContent::Typed(_) => unreachable!("an OSC 52 write carries no typed parts"),
         };
         (w.targets, bytes)
     });
