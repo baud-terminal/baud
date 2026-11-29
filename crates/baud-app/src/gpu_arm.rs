@@ -120,7 +120,9 @@ pub enum Why {
     /// A trail no stage of the device's path draws.
     Trail,
     /// The target drawn has no buffer the compositor imported, or a
-    /// target's buffer is still asked for.
+    /// target's buffer is still asked for: counted at the arm's start until
+    /// the first frame is shown on the device, after it once one is
+    /// ([`Unimported`]).
     Unimported,
     /// The compositor did not take the buffer.
     Refused,
@@ -190,13 +192,40 @@ pub struct Cpus {
     pub building: Frames,
     pub images: Frames,
     pub trail: Frames,
-    pub unimported: Frames,
+    pub unimported: Unimported,
     pub refused: Frames,
 }
 
+/// **The unimported frames split at the first frame shown on the device**
+/// ([`Why::Unimported`]): those before it are the arm's start, those after
+/// it a remade target waiting for its buffer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unimported {
+    pub at_start: Frames,
+    pub after: Frames,
+}
+
+impl Unimported {
+    /// The count a frame goes to with `shown` frames shown on the device
+    /// before it.
+    fn of(&mut self, shown: Frames) -> &mut Frames {
+        if shown == Frames::default() {
+            &mut self.at_start
+        } else {
+            &mut self.after
+        }
+    }
+
+    /// Every unimported frame, at the start and after it.
+    fn total(self) -> Frames {
+        Frames(self.at_start.0 + self.after.0)
+    }
+}
+
 impl Cpus {
-    /// The count for `why`.
-    fn of(&mut self, why: Why) -> &mut Frames {
+    /// The count a frame drawn for `why` goes to, with `shown` frames shown
+    /// on the device before it.
+    fn of(&mut self, why: Why, shown: Frames) -> &mut Frames {
         match why {
             Why::Waiting => &mut self.waiting,
             Why::Off => &mut self.off,
@@ -205,14 +234,30 @@ impl Cpus {
             Why::Building => &mut self.building,
             Why::Images => &mut self.images,
             Why::Trail => &mut self.trail,
-            Why::Unimported => &mut self.unimported,
+            Why::Unimported => self.unimported.of(shown),
             Why::Refused => &mut self.refused,
         }
     }
 
+    /// The frames drawn for `why`, the unimported ones at the start and
+    /// after it together.
+    fn frames(self, why: Why) -> Frames {
+        match why {
+            Why::Waiting => self.waiting,
+            Why::Off => self.off,
+            Why::Slide => self.slide,
+            Why::Sizeless => self.sizeless,
+            Why::Building => self.building,
+            Why::Images => self.images,
+            Why::Trail => self.trail,
+            Why::Unimported => self.unimported.total(),
+            Why::Refused => self.refused,
+        }
+    }
+
     /// Every CPU frame, whatever its reason.
-    fn total(mut self) -> Frames {
-        Frames(Why::ALL.iter().map(|w| self.of(*w).0).sum())
+    fn total(self) -> Frames {
+        Frames(Why::ALL.iter().map(|w| self.frames(*w).0).sum())
     }
 }
 
@@ -221,7 +266,7 @@ impl Tally {
     pub fn count(&mut self, arm: Arm) {
         let n = match arm {
             Arm::Shown => &mut self.shown,
-            Arm::Cpu(why) => self.cpu.of(why),
+            Arm::Cpu(why) => self.cpu.of(why, self.shown),
             Arm::Owed => &mut self.owed,
             Arm::Same => &mut self.same,
         };
@@ -231,11 +276,12 @@ impl Tally {
 
 /// The exit line, one line in a fixed format: `gpu exit: <shown> frames
 /// shown on the device, <cpu> drawn on the CPU (<word> <count>, ...),
-/// <owed> owed`, the CPU frames' reasons in [`Why::ALL`]'s order, each count
-/// a plain decimal.
+/// <owed> owed, <same> same`, the CPU frames' reasons in [`Why::ALL`]'s
+/// order, each count a plain decimal; the unimported frames are written
+/// `unimported <at start> at start, <after> after` ([`Unimported`]).
 impl core::fmt::Display for Tally {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let mut cpu = self.cpu;
+        let cpu = self.cpu;
         write!(
             f,
             "gpu exit: {} frames shown on the device, {} drawn on the CPU (",
@@ -244,7 +290,16 @@ impl core::fmt::Display for Tally {
         )?;
         for (i, why) in Why::ALL.into_iter().enumerate() {
             let sep = if i == 0 { "" } else { ", " };
-            write!(f, "{sep}{} {}", why.word(), cpu.of(why).0)?;
+            match why {
+                Why::Unimported => write!(
+                    f,
+                    "{sep}{} {} at start, {} after",
+                    why.word(),
+                    cpu.unimported.at_start.0,
+                    cpu.unimported.after.0
+                )?,
+                _ => write!(f, "{sep}{} {}", why.word(), cpu.frames(why).0)?,
+            }
         }
         write!(f, "), {} owed, {} same", self.owed.0, self.same.0)
     }
@@ -829,8 +884,8 @@ mod tests {
         assert_eq!(
             t.to_string(),
             "gpu exit: 0 frames shown on the device, 0 drawn on the CPU (waiting 0, off 0, \
-             slide 0, sizeless 0, building 0, images 0, trail 0, unimported 0, refused 0), \
-             0 owed, 0 same"
+             slide 0, sizeless 0, building 0, images 0, trail 0, unimported 0 at start, \
+             0 after, refused 0), 0 owed, 0 same"
         );
         for arm in [
             Arm::Cpu(Why::Waiting),
@@ -856,8 +911,32 @@ mod tests {
         assert_eq!(
             t.to_string(),
             "gpu exit: 4 frames shown on the device, 12 drawn on the CPU (waiting 2, off 1, \
-             slide 1, sizeless 1, building 3, images 1, trail 1, unimported 1, refused 1), \
-             1 owed, 0 same"
+             slide 1, sizeless 1, building 3, images 1, trail 1, unimported 0 at start, \
+             1 after, refused 1), 1 owed, 0 same"
+        );
+    }
+
+    /// **The unimported frames split at the first frame shown on the
+    /// device**: those before it are the arm's start, those after it a
+    /// remade target waiting for its buffer, which a run that keeps its
+    /// size has none of.
+    #[test]
+    fn the_unimported_frames_split_at_the_first_frame_shown_on_the_device() {
+        let mut t = Tally::default();
+        for arm in [
+            Arm::Cpu(Why::Unimported),
+            Arm::Cpu(Why::Unimported),
+            Arm::Shown,
+            Arm::Cpu(Why::Unimported),
+            Arm::Shown,
+        ] {
+            t.count(arm);
+        }
+        assert_eq!(
+            t.to_string(),
+            "gpu exit: 2 frames shown on the device, 3 drawn on the CPU (waiting 0, off 0, \
+             slide 0, sizeless 0, building 0, images 0, trail 0, unimported 2 at start, 1 after, \
+             refused 0), 0 owed, 0 same"
         );
     }
 
@@ -892,8 +971,8 @@ mod tests {
         assert_eq!(
             line,
             "gpu exit: 0 frames shown on the device, 3 drawn on the CPU (waiting 0, off 3, \
-             slide 0, sizeless 0, building 0, images 0, trail 0, unimported 0, refused 0), \
-             0 owed, 0 same"
+             slide 0, sizeless 0, building 0, images 0, trail 0, unimported 0 at start, \
+             0 after, refused 0), 0 owed, 0 same"
         );
         assert!(!line.starts_with("gpu:"));
         let waiting = GpuArm::new(None);
