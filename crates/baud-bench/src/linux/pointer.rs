@@ -203,12 +203,14 @@ impl Wire {
         let mut fds = Vec::new();
         let n = wire::write(&mut buf, &mut fds, obj, Opcode(op), sig, args)
             .map_err(|e| format!("a request: {e:?}"))?;
+        let batch = sys::FdBatch::new(&fds)
+            .ok_or_else(|| String::from("a request with more fds than one send carries"))?;
         // A short send carries every fd with its first byte.
         let mut at =
-            sys::send(&self.sock, &buf[..n], &fds).map_err(|e| format!("the socket: {e}"))?;
+            sys::send(&self.sock, &buf[..n], batch).map_err(|e| format!("the socket: {e}"))?;
         while at < n {
-            at +=
-                sys::send(&self.sock, &buf[at..n], &[]).map_err(|e| format!("the socket: {e}"))?;
+            at += sys::send(&self.sock, &buf[at..n], sys::FdBatch::NONE)
+                .map_err(|e| format!("the socket: {e}"))?;
         }
         Ok(())
     }

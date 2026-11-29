@@ -149,11 +149,33 @@ unsafe extern "C" {
     fn recvmsg(fd: i32, msg: *mut MsgHdr, flags: i32) -> isize;
 }
 
+/// **The fds one send carries**: at most [`MAX_FDS`], borrowed in order.
+#[derive(Clone, Copy, Debug)]
+pub struct FdBatch<'a>(&'a [BorrowedFd<'a>]);
+
+impl<'a> FdBatch<'a> {
+    /// No fds.
+    pub const NONE: FdBatch<'static> = FdBatch(&[]);
+
+    /// `fds` as one send's, or `None` when there are more than
+    /// [`MAX_FDS`].
+    pub fn new(fds: &'a [BorrowedFd<'a>]) -> Option<FdBatch<'a>> {
+        (fds.len() <= MAX_FDS).then_some(FdBatch(fds))
+    }
+
+    /// The first [`MAX_FDS`] of `fds`, or all of them when fewer, as one
+    /// send's, and the rest after them.
+    pub fn split_first(fds: &'a [BorrowedFd<'a>]) -> (FdBatch<'a>, &'a [BorrowedFd<'a>]) {
+        let (first, rest) = fds.split_at(fds.len().min(MAX_FDS));
+        (FdBatch(first), rest)
+    }
+}
+
 /// Send `bytes` with `fds` beside them. Returns the bytes accepted; a short
 /// send carries every fd with the first byte, which is what the protocol
 /// expects, so the caller retries without the fds.
-pub fn send(sock: &UnixStream, bytes: &[u8], fds: &[BorrowedFd<'_>]) -> io::Result<usize> {
-    assert!(fds.len() <= MAX_FDS);
+pub fn send(sock: &UnixStream, bytes: &[u8], fds: FdBatch<'_>) -> io::Result<usize> {
+    let fds = fds.0;
     let mut iov = Iovec {
         base: bytes.as_ptr().cast_mut(),
         len: bytes.len(),
@@ -271,9 +293,31 @@ pub fn inherited(raw: RawFd) -> io::Result<OwnedFd> {
 
 #[cfg(test)]
 mod tests {
-    use super::inherited;
-    use std::os::fd::{AsRawFd, IntoRawFd};
+    use super::{FdBatch, MAX_FDS, inherited};
+    use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
     use std::os::unix::net::UnixStream;
+
+    /// **A batch holds no more fds than one send carries**: [`MAX_FDS`]
+    /// make one, and one more is refused; split, the first batch is
+    /// [`MAX_FDS`] and the one left over is the rest.
+    #[test]
+    fn a_batch_past_what_one_send_carries_is_refused() {
+        let owned: Vec<OwnedFd> = (0..=MAX_FDS)
+            .map(|_| std::fs::File::open("/dev/null").unwrap().into())
+            .collect();
+        let fds: Vec<BorrowedFd<'_>> = owned.iter().map(AsFd::as_fd).collect();
+        assert!(
+            FdBatch::new(&fds[..MAX_FDS]).is_some(),
+            "{MAX_FDS} fds refused"
+        );
+        assert!(
+            FdBatch::new(&fds).is_none(),
+            "{} fds made one batch",
+            MAX_FDS + 1
+        );
+        let (first, rest) = FdBatch::split_first(&fds);
+        assert_eq!((first.0.len(), rest.len()), (MAX_FDS, 1));
+    }
 
     /// What a child sees of a descriptor after its exec.
     #[derive(Debug, PartialEq, Eq)]

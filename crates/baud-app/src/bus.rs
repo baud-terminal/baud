@@ -1173,15 +1173,40 @@ fn print_failed(why: impl Into<String>) -> Heard {
 
 /// **The protocol over bytes**: what to send, and what the bytes that came
 /// mean. No I/O, so a test drives it with a peer's bytes.
+/// The most files one message carries: as many as one send takes, so a
+/// message goes with all of its files in one `sendmsg`.
+#[cfg(target_os = "linux")]
+const MESSAGE_FILES: usize = baud_wayland::sys::MAX_FDS;
+/// The most files one message carries in the macOS build, which is this
+/// module's tests' and sends none: the Linux bound, so they read alike.
+#[cfg(not(target_os = "linux"))]
+const MESSAGE_FILES: usize = 28;
+
+/// **One message's files**: at most [`MESSAGE_FILES`], so the message
+/// and all of them go in one send.
+#[derive(Debug)]
+pub(crate) struct Files(Vec<OwnedFd>);
+
+impl Files {
+    /// None.
+    pub(crate) const NONE: Files = Files(Vec::new());
+
+    /// `fds` as one message's, or `None`, refused, when there are more
+    /// than [`MESSAGE_FILES`].
+    pub(crate) fn new(fds: Vec<OwnedFd>) -> Option<Files> {
+        (fds.len() <= MESSAGE_FILES).then_some(Files(fds))
+    }
+}
+
 pub(crate) struct Session {
     link: Link,
     out: Vec<u8>,
     /// The files that go with the bytes of `out` from each offset on: one
     /// message's, sent with its first byte.
-    out_fds: Vec<(Len, Vec<OwnedFd>)>,
+    out_fds: Vec<(Len, Files)>,
     /// Calls made before the handshake ended, and their files, sent behind
     /// `Hello`.
-    queued: Vec<(Vec<u8>, Vec<OwnedFd>)>,
+    queued: Vec<(Vec<u8>, Files)>,
     inb: Vec<u8>,
     /// Every message's serial after `Hello`, drawn as it is encoded. Calls
     /// made during the handshake queue behind `Hello` already encoded, so
@@ -1261,16 +1286,16 @@ impl Session {
     fn call(&mut self, call: &Call<'_>) -> Serial {
         let serial = self.next_serial();
         let bytes = marshal(call, serial);
-        self.send(bytes, Vec::new());
+        self.send(bytes, Files::NONE);
         serial
     }
 
     /// A message's bytes and its files out, or queued behind `Hello` while
     /// the handshake goes on.
-    fn send(&mut self, bytes: Vec<u8>, fds: Vec<OwnedFd>) {
+    fn send(&mut self, bytes: Vec<u8>, fds: Files) {
         match self.link {
             Link::Fds(_) | Link::NoFds(_) => {
-                if !fds.is_empty() {
+                if !fds.0.is_empty() {
                     self.out_fds.push((Len(self.out.len()), fds));
                 }
                 self.out.extend_from_slice(&bytes);
@@ -1317,7 +1342,7 @@ impl Session {
         if self.awaiting.insert(e.serial(), w).is_err() {
             return Err(NotSent::Held);
         }
-        self.send(e.into_bytes(), Vec::new());
+        self.send(e.into_bytes(), Files::NONE);
         Ok(())
     }
 
@@ -1329,7 +1354,7 @@ impl Session {
              path='/org/freedesktop/Notifications'",
         );
         if let Ok(e) = Body::of(&(RULE,)).and_then(|b| ADD_MATCH.encode(&b, &mut self.serials)) {
-            self.send(e.into_bytes(), Vec::new());
+            self.send(e.into_bytes(), Files::NONE);
         }
         if let Ok(e) = GET_CAPABILITIES.encode(&Body::EMPTY, &mut self.serials) {
             // The fifth serial of a new session: its slot is free.
@@ -1357,7 +1382,7 @@ impl Session {
             "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',path='/org/freedesktop/DBus',arg0='org.freedesktop.Notifications'",
         );
         if let Ok(e) = Body::of(&(RULE,)).and_then(|b| ADD_MATCH.encode(&b, &mut self.serials)) {
-            self.send(e.into_bytes(), Vec::new());
+            self.send(e.into_bytes(), Files::NONE);
         }
     }
 
@@ -1480,7 +1505,7 @@ impl Session {
     pub(crate) fn close_notification(&mut self, id: NotifyId) {
         let body = Body::of(&(U32::new(id.0.0),));
         if let Ok(e) = body.and_then(|b| CLOSE_NOTIFICATION.encode(&b, &mut self.serials)) {
-            self.send(e.into_bytes(), Vec::new());
+            self.send(e.into_bytes(), Files::NONE);
         }
     }
 
@@ -1505,7 +1530,7 @@ impl Session {
         ];
         let body = Body::of(&(Str::lit(LAUNCHER_URI), Dict::new(&properties)));
         if let Ok(e) = body.and_then(|b| LAUNCHER_UPDATE.encode(&b, &mut self.serials)) {
-            self.send(e.into_bytes(), Vec::new());
+            self.send(e.into_bytes(), Files::NONE);
         }
     }
 
@@ -1552,6 +1577,7 @@ impl Session {
         body: impl FnOnce(UnixFd) -> Result<Body, EncodeError>,
         file: OwnedFd,
     ) -> Result<baud_domain::dbus::Serial, String> {
+        let files = Files::new(vec![file]).ok_or("more files than one send carries")?;
         let Link::Fds(c) = &self.link else {
             return Err("the session bus does not pass files".into());
         };
@@ -1560,7 +1586,7 @@ impl Session {
             .and_then(|b| call.encode(&b, &mut self.serials))
             .map_err(|e| e.to_string())?;
         let serial = e.serial();
-        self.send(e.into_bytes(), vec![file]);
+        self.send(e.into_bytes(), files);
         Ok(serial)
     }
 
@@ -1570,7 +1596,7 @@ impl Session {
     /// message.
     pub(crate) fn next_send(&self) -> (&[u8], &[OwnedFd]) {
         match self.out_fds.first() {
-            Some((Len(0), fds)) => (&self.out, fds),
+            Some((Len(0), fds)) => (&self.out, &fds.0),
             Some((at, _)) => (&self.out[..at.0.min(self.out.len())], &[]),
             None => (&self.out, &[]),
         }
@@ -1604,7 +1630,7 @@ impl Session {
         self.link = link;
         let agreed = matches!(link, Link::Fds(_));
         for (bytes, fds) in std::mem::take(&mut self.queued) {
-            if fds.is_empty() || agreed {
+            if fds.0.is_empty() || agreed {
                 self.send(bytes, fds);
             }
         }
@@ -1656,7 +1682,7 @@ impl Session {
         ));
         if let Ok(e) = body.and_then(|b| PROPERTIES_GET.encode(&b, &mut self.serials)) {
             self.version_asked.push(e.serial());
-            self.send(e.into_bytes(), Vec::new());
+            self.send(e.into_bytes(), Files::NONE);
         }
     }
 
@@ -1680,7 +1706,7 @@ impl Session {
             return;
         };
         if let Ok(e) = Body::of(&(rule,)).and_then(|b| call.encode(&b, &mut self.serials)) {
-            self.send(e.into_bytes(), Vec::new());
+            self.send(e.into_bytes(), Files::NONE);
         }
     }
 
@@ -1752,7 +1778,7 @@ impl Session {
                     moved: None,
                     rule,
                 });
-                self.send(e.into_bytes(), Vec::new());
+                self.send(e.into_bytes(), Files::NONE);
                 None
             }
             Err(e) => {
@@ -2274,7 +2300,10 @@ impl Bus {
                 #[cfg(target_os = "linux")]
                 false => {
                     let fds: Vec<BorrowedFd<'_>> = fds.iter().map(AsFd::as_fd).collect();
-                    baud_wayland::sys::send(&self.stream, bytes, &fds)
+                    match baud_wayland::sys::FdBatch::new(&fds) {
+                        Some(batch) => baud_wayland::sys::send(&self.stream, bytes, batch),
+                        None => Err(io::ErrorKind::InvalidInput.into()),
+                    }
                 }
                 // The macOS build of this module is its tests', with no
                 // call that carries a file.
@@ -2394,6 +2423,59 @@ pub(crate) fn notification(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An open file, a socket of its own, so it has an inode of its own.
+    fn file() -> OwnedFd {
+        UnixStream::pair().unwrap().0.into()
+    }
+
+    /// **More files than one send carries are refused where the message
+    /// is queued**: [`Files`] takes [`MESSAGE_FILES`] and refuses one
+    /// more, so no send meets them.
+    #[test]
+    fn more_files_than_one_send_carries_are_refused() {
+        assert!(
+            Files::new((0..MESSAGE_FILES).map(|_| file()).collect()).is_some(),
+            "{MESSAGE_FILES} files refused"
+        );
+        assert!(
+            Files::new((0..=MESSAGE_FILES).map(|_| file()).collect()).is_none(),
+            "{} files made one message",
+            MESSAGE_FILES + 1
+        );
+    }
+
+    /// **As many files as one send carries reach the bus in order**: a
+    /// message queued with [`MESSAGE_FILES`] files goes in one flush, and
+    /// the bus's side reads them with its byte, as they were given.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn as_many_files_as_one_send_carries_reach_the_bus_in_order() {
+        use std::os::unix::fs::MetadataExt as _;
+        let inode = |fd: &OwnedFd| {
+            let path = format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(fd));
+            std::fs::metadata(path).unwrap().ino()
+        };
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let mut bus = Bus::over(ours, Some(Uid(1000))).unwrap();
+        bus.session.received(b"OK 12\r\nAGREE_UNIX_FD\r\n");
+        bus.flush().unwrap();
+        let mut buf = vec![0u8; 8192];
+        let mut got = Vec::new();
+        baud_wayland::sys::recv(&theirs, &mut buf, &mut got).unwrap();
+        assert!(got.is_empty(), "the handshake carried files");
+        let given: Vec<OwnedFd> = (0..MESSAGE_FILES).map(|_| file()).collect();
+        let inodes: Vec<u64> = given.iter().map(inode).collect();
+        bus.session.send(b"m".to_vec(), Files::new(given).unwrap());
+        bus.flush().unwrap();
+        let n = baud_wayland::sys::recv(&theirs, &mut buf, &mut got).unwrap();
+        assert_eq!(&buf[..n], b"m");
+        assert_eq!(
+            got.iter().map(inode).collect::<Vec<_>>(),
+            inodes,
+            "the files, in the order given"
+        );
+    }
 
     fn hex(s: &str) -> Vec<u8> {
         (0..s.len())

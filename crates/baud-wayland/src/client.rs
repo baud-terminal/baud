@@ -285,16 +285,16 @@ impl Connection {
     /// so every fd reaches the server no later than the bytes of the request
     /// it goes with (`[[source: wayland-backend-socket]]`, `flush`).
     pub fn flush(&mut self) -> io::Result<()> {
+        let fds: Vec<BorrowedFd<'_>> = self.out_fds.iter().map(AsFd::as_fd).collect();
+        let mut left = &fds[..];
         let mut at = 0;
-        let mut fds_at = 0;
         while at < self.out.len() {
-            let left = &self.out_fds[fds_at..];
-            let (bytes, fds) = match left.len() > sys::MAX_FDS {
-                true => (&self.out[at..=at], &left[..sys::MAX_FDS]),
-                false => (&self.out[at..], left),
+            let (batch, rest) = sys::FdBatch::split_first(left);
+            let bytes = match rest.is_empty() {
+                true => &self.out[at..],
+                false => &self.out[at..=at],
             };
-            let fds: Vec<BorrowedFd<'_>> = fds.iter().map(|f| f.as_fd()).collect();
-            let n = sys::send(&self.sock, bytes, &fds)?;
+            let n = sys::send(&self.sock, bytes, batch)?;
             if n == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::WriteZero,
@@ -302,7 +302,7 @@ impl Connection {
                 ));
             }
             at += n;
-            fds_at += fds.len();
+            left = rest;
         }
         self.out.clear();
         self.out_fds.clear();

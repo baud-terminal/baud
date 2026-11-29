@@ -357,6 +357,7 @@ fn tempfile() -> std::fs::File {
 }
 
 fn baud_wayland_sys_send(sock: &UnixStream, bytes: &[u8], fds: &[std::os::fd::BorrowedFd<'_>]) {
+    let fds = baud_wayland::sys::FdBatch::new(fds).expect("no more fds than one send carries");
     let n = baud_wayland::sys::send(sock, bytes, fds).unwrap();
     assert_eq!(n, bytes.len());
 }

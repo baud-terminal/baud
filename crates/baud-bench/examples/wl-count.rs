@@ -272,9 +272,11 @@ fn pump(
                 .add(&added);
         }
         let borrowed: Vec<BorrowedFd<'_>> = fds.iter().map(|f| f.as_fd()).collect();
-        let mut sent = sys::send(to, &buf[..n], &borrowed)?;
+        let batch = sys::FdBatch::new(&borrowed)
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        let mut sent = sys::send(to, &buf[..n], batch)?;
         while sent < n {
-            sent += sys::send(to, &buf[sent..n], &[])?;
+            sent += sys::send(to, &buf[sent..n], sys::FdBatch::NONE)?;
         }
     }
 }
@@ -512,7 +514,9 @@ mod tests {
             sc.spawn(move || serve(theirs, &up, 1, o, tt));
             let (server, _) = compositor.accept().expect("accept");
             let file = File::open("/dev/null").expect("an fd");
-            sys::send(&client, &s, &[file.as_fd()]).expect("send");
+            let one = [file.as_fd()];
+            let batch = sys::FdBatch::new(&one).expect("one fd");
+            sys::send(&client, &s, batch).expect("send");
             let mut buf = vec![0u8; 4096];
             let mut fds = Vec::new();
             let mut got = Vec::new();
@@ -522,7 +526,7 @@ mod tests {
             }
             assert_eq!(got, s);
             assert_eq!(fds.len(), 1);
-            sys::send(&server, b"event!!!", &[]).expect("send back");
+            sys::send(&server, b"event!!!", sys::FdBatch::NONE).expect("send back");
             let mut back = [0u8; 8];
             let n = sys::recv(&client, &mut back, &mut Vec::new()).expect("recv back");
             assert_eq!(&back[..n], b"event!!!");

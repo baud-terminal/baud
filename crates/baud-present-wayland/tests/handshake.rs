@@ -140,7 +140,12 @@ impl Server {
             self.sock.write_all(&buf[..n]).unwrap();
         } else {
             assert_eq!(
-                baud_wayland::sys::send(&self.sock, &buf[..n], &fds).unwrap(),
+                baud_wayland::sys::send(
+                    &self.sock,
+                    &buf[..n],
+                    baud_wayland::sys::FdBatch::new(&fds).unwrap()
+                )
+                .unwrap(),
                 n
             );
         }
