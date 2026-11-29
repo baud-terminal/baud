@@ -49,7 +49,7 @@
 //! 6. no published crate ships a file of a sidecar entry whose status is one
 //!    of [`UNSETTLED`]: without `--release` each is printed and the check
 //!    still passes, since what is missing is a decision, not a change to
-//!    the tree; with `--release` (run before `release-plz release`, before
+//!    the tree; with `--release` (run before a release is cut, before
 //!    anything is uploaded) each one refuses the release. A file with no
 //!    entry at all is not seen here;
 //! 7. each published crate carries NOTICE, and it is what [`notice`] writes

@@ -1,10 +1,10 @@
-# git-cliff's reading of the history, for `cargo xtask changelog`.
-# release-plz writes CHANGELOG.md from `release-plz.toml`'s `[changelog]`;
-# this file groups the same Conventional Commit types and adds a last
-# parser, `.*`, whose group is UNPARSED, so a commit no type parser matches
-# shows up in git-cliff's context instead of vanishing from it. The check
-# fails on any commit in that group and on any commit git-cliff does not
-# read as conventional.
+# The changelog's template and parsers, and the release tags' pattern.
+# CHANGELOG.md is written from `[changelog]`, grouped by `commit_parsers`;
+# their last parser, `.*`, puts a commit no type parser matches in the
+# UNPARSED group, so it shows up in git-cliff's context instead of
+# vanishing from it. `cargo xtask changelog` fails on any commit in that
+# group and on any commit git-cliff does not read as conventional. The
+# `baud` package's release tag is `baud-v<version>` (`tag_pattern`).
 [changelog]
 header = "# Changelog\n"
 body = """
@@ -22,6 +22,7 @@ filter_unconventional = false
 split_commits = false
 protect_breaking_commits = true
 filter_commits = false
+tag_pattern = "^baud-v[0-9]"
 commit_parsers = [
   { message = "^chore(\\(.+\\))?: release", skip = true },
   { message = "^feat", group = "<!-- 0 -->Features" },

@@ -1,17 +1,11 @@
-//! **Every commit reaches the changelog's parsers.** release-plz writes
-//! CHANGELOG.md from the commits since the last release, grouped by
-//! `release-plz.toml`'s `commit_parsers`, and a commit none of them matches
-//! is left out of it with no error. A commit fails here if any leg would
-//! lose it:
+//! **Every commit reaches the changelog's parsers.** CHANGELOG.md is written
+//! from the commits since the last release, grouped by [`CLIFF_CONFIG`]'s
+//! `commit_parsers`, and a commit none of them matches would be left out of
+//! it with no error. A commit fails here if either leg would lose it:
 //!
 //!   1. its subject is a Conventional Commit of a listed type, `type: text`
 //!      or `type(scope): text`;
-//!   2. `release-plz.toml`'s parsers, read from the file, match it; while
-//!      the last parser is a catch-all that skips, this leg cannot fail and
-//!      only proves the file parses. The parsers are compiled with the
-//!      `regex` crate and run unanchored, which is how release-plz and
-//!      git-cliff run them;
-//!   3. git-cliff's context has it, as conventional, in no UNPARSED group.
+//!   2. git-cliff's context has it, as conventional, in no UNPARSED group.
 //!
 //! The history comes in as `git log --format='%H%x00%s'`, one commit a line.
 //!
@@ -24,7 +18,6 @@
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::fs;
 use std::io::Write;
 
 use std::process::{Command, Stdio};
@@ -36,15 +29,16 @@ use crate::repo::Repo;
 use crate::text;
 use crate::third_party::Outcome;
 
-/// git-cliff's configuration for leg 3, from the repository's root.
+/// git-cliff's configuration for leg 2, from the repository's root: the
+/// changelog's template and parsers, and the release tags' pattern.
 pub const CLIFF_CONFIG: &str = "tools/scripts/changelog/cliff.toml";
 
 /// The types the changelog lists or skips by name.
 pub const TYPES: &str = "feat|fix|perf|docs|refactor|test|build|ci|style|revert|chore";
 
 /// Commits whose subjects are not Conventional Commits and stay as written, by
-/// full id: each is left out of the changelog on purpose, so legs 1 and 3 do
-/// not read it. Any other commit with such a subject still fails.
+/// full id: each is left out of the changelog on purpose, so neither leg
+/// reads it. Any other commit with such a subject still fails.
 pub const KEPT_AS_WRITTEN: &[&str] = &[
     "32e48259ce6b033040a75189cd5ae7e717afdc65",
     "ef431c5e10e6834dbd758b9e69d0a9fd1a05dec3",
@@ -55,11 +49,9 @@ pub const KEPT_AS_WRITTEN: &[&str] = &[
 pub enum Why {
     /// Leg 1.
     NotConventional,
-    /// Leg 2.
-    NoParser,
-    /// Leg 3: git-cliff did not list it.
+    /// Leg 2: git-cliff did not list it.
     MissingFromCliff,
-    /// Leg 3: git-cliff listed it unparsed.
+    /// Leg 2: git-cliff listed it unparsed.
     UnparsedByCliff,
 }
 
@@ -67,7 +59,6 @@ impl Why {
     fn says(self) -> &'static str {
         match self {
             Why::NotConventional => "not a Conventional Commit",
-            Why::NoParser => "no release-plz parser matches",
             Why::MissingFromCliff => "missing from git-cliff",
             Why::UnparsedByCliff => "unparsed by git-cliff",
         }
@@ -116,28 +107,10 @@ impl Verdict {
     }
 }
 
-/// Holds `log` to the three legs: `release_plz` is the text of
-/// `release-plz.toml` and `cliff` git-cliff's `--context`.
-pub fn check(log: &str, release_plz: &str, cliff: &str) -> Result<Verdict, String> {
+/// Holds `log` to both legs: `cliff` is git-cliff's `--context`.
+pub fn check(log: &str, cliff: &str) -> Result<Verdict, String> {
     let subject = Regex::new(&format!(r"^(?:{TYPES})(?:\([a-z0-9][a-z0-9-]*\))?: \S"))
         .map_err(|e| e.to_string())?;
-    let table: toml::Table = release_plz
-        .parse()
-        .map_err(|e| format!("release-plz.toml: {e}"))?;
-    let parsers = table
-        .get("changelog")
-        .and_then(|c| c.get("commit_parsers"))
-        .and_then(|p| p.as_array())
-        .ok_or("release-plz.toml: no changelog.commit_parsers")?
-        .iter()
-        .map(|p| {
-            let m = p
-                .get("message")
-                .and_then(|m| m.as_str())
-                .ok_or("release-plz.toml: a parser without a message")?;
-            Regex::new(m).map_err(|e| format!("release-plz.toml: {e}"))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
     let context: Value = serde_json::from_str(cliff).map_err(|e| format!("git-cliff: {e}"))?;
     let mut listed: HashMap<&str, &Value> = HashMap::new();
     for release in context
@@ -173,9 +146,6 @@ pub fn check(log: &str, release_plz: &str, cliff: &str) -> Result<Verdict, Strin
         let kept = KEPT_AS_WRITTEN.contains(&sha);
         if !kept && !subject.is_match(subj) {
             lose(Why::NotConventional);
-        }
-        if !parsers.iter().any(|p| p.is_match(subj)) {
-            lose(Why::NoParser);
         }
         match listed.get(sha) {
             _ if kept => {}
@@ -245,9 +215,7 @@ pub fn run(
         repo,
         &["log", "--no-merges", "--format=%H%x00%s", repo.tip()],
     );
-    let plz = fs::read_to_string(root.join("release-plz.toml"))
-        .map_err(|e| format!("release-plz.toml: {e}"))?;
-    let (report, ok) = check(&log, &plz, &context)?.report();
+    let (report, ok) = check(&log, &context)?.report();
     out.write_all(report.as_bytes()).map_err(io)?;
     Ok(if ok { Outcome::Passed } else { Outcome::Failed })
 }

@@ -1039,16 +1039,17 @@ mod checks {
     /// at the build's tree, and only that**, through the opener the window
     /// is given, here one that records, so no browser opens and no window is
     /// shown: at the commit for a build that names one, clean or dirty, and
-    /// at the release tag `release-plz.toml` names for a build with no git
-    /// (`+unknown`, a crates.io install), never with an empty ref.
+    /// at the release tag `tools/scripts/changelog/cliff.toml`'s
+    /// `tag_pattern` reads for a build with no git (`+unknown`, a crates.io
+    /// install), never with an empty ref.
     /// Perturbation: the ref taken whole from the identifier fails the dirty
     /// build; the tag as `v<version>` fails the build with no git.
     fn the_acknowledgements_line_opens_third_party_md_at_the_build(mtm: MainThreadMarker) {
-        let plz = std::fs::read_to_string(workspace().join("release-plz.toml"))
-            .expect("release-plz.toml");
+        let cliff = std::fs::read_to_string(workspace().join("tools/scripts/changelog/cliff.toml"))
+            .expect("cliff.toml");
         assert!(
-            plz.contains("name = \"baud\"\ngit_tag_name = \"baud-v{{ version }}\""),
-            "the baud package's tag name"
+            cliff.contains("\ntag_pattern = \"^baud-v[0-9]\"\n"),
+            "the baud package's release tags"
         );
         let blob = "https://github.com/baud-terminal/baud/blob";
         for (build, at) in [

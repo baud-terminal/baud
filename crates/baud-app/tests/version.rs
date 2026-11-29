@@ -2,8 +2,8 @@
 //!
 //! The version is `1.0.0-unstable`, then `1.0.0-unstable.N`: SemVer orders
 //! the bare one first, and the series goes from there to `1.0.0`, never
-//! through an `-rc`, which sorts below every `-unstable`
-//! (`release-plz.toml` has the rule). The workspace version is the one source:
+//! through an `-rc`, which sorts below every `-unstable`. The workspace
+//! version is the one source:
 //! every crate inherits it, `build.rs` adds the build's identifier after a
 //! `+` for what the app says of itself -- `TERM_PROGRAM_VERSION` and
 //! XTVERSION among it (`crates/baud-app/src/pty.rs` holds those two to each other),

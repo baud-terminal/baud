@@ -111,10 +111,8 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
             io::stdin()
                 .read_to_string(&mut log)
                 .map_err(|e| format!("the log: {e}"))?;
-            let plz = fs::read_to_string("release-plz.toml")
-                .map_err(|e| format!("release-plz.toml: {e}"))?;
             let cliff = fs::read_to_string(context).map_err(|e| format!("{context}: {e}"))?;
-            let (report, ok) = changelog::check(&log, &plz, &cliff)?.report();
+            let (report, ok) = changelog::check(&log, &cliff)?.report();
             print!("{report}");
             Ok(ExitCode::from(u8::from(!ok)))
         }

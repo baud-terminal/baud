@@ -12,22 +12,6 @@ use xtask::third_party::Outcome;
 
 mod exec;
 
-const PLZ: &str = r#"
-[changelog]
-commit_parsers = [
-  { message = "^feat", group = "Added" },
-  { message = "^fix", group = "Fixed" },
-  { message = ".*", skip = true },
-]
-"#;
-
-const NO_CATCH_ALL: &str = r#"
-[changelog]
-commit_parsers = [
-  { message = "^feat", group = "Added" },
-]
-"#;
-
 fn cliff(commits: &[(&str, bool, Option<&str>)]) -> String {
     let list: Vec<String> = commits
         .iter()
@@ -46,8 +30,8 @@ fn log(lines: &[(&str, &str)]) -> String {
     lines.iter().map(|(s, m)| format!("{s}\0{m}\n")).collect()
 }
 
-fn whys(log_text: &str, plz: &str, cliff_text: &str) -> Vec<Why> {
-    check(log_text, plz, cliff_text)
+fn whys(log_text: &str, cliff_text: &str) -> Vec<Why> {
+    check(log_text, cliff_text)
         .expect("the inputs parse")
         .bad
         .iter()
@@ -59,7 +43,6 @@ fn whys(log_text: &str, plz: &str, cliff_text: &str) -> Vec<Why> {
 fn a_clean_history_passes() {
     let v = check(
         &log(&[(A, "feat(app): a thing"), (B, "chore: tidy")]),
-        PLZ,
         &cliff(&[(A, true, Some("Added")), (B, true, Some("Chores"))]),
     )
     .expect("parses");
@@ -72,42 +55,19 @@ fn a_clean_history_passes() {
 #[test]
 fn leg_one_loses_a_subject_that_is_not_a_listed_type() {
     for subject in ["Update things", "wip: half", "feat(Bad Scope): x", "feat:x"] {
-        let w = whys(&log(&[(A, subject)]), PLZ, &cliff(&[(A, true, None)]));
+        let w = whys(&log(&[(A, subject)]), &cliff(&[(A, true, None)]));
         assert_eq!(w, [Why::NotConventional], "{subject}");
     }
 }
 
 #[test]
-fn leg_two_loses_a_subject_no_parser_matches() {
-    let w = whys(
-        &log(&[(A, "chore: tidy")]),
-        NO_CATCH_ALL,
-        &cliff(&[(A, true, None)]),
-    );
-    assert_eq!(w, [Why::NoParser]);
-}
-
-/// The parsers are run unanchored, as release-plz runs them.
-#[test]
-fn a_parser_matches_anywhere_in_the_subject() {
-    let inside = "[changelog]\ncommit_parsers = [{ message = \"inside\" }]\n";
-    let w = whys(
-        &log(&[(A, "fix: feat inside")]),
-        inside,
-        &cliff(&[(A, true, None)]),
-    );
-    assert!(w.is_empty(), "{w:?}");
-}
-
-#[test]
-fn leg_three_loses_a_commit_git_cliff_missed_or_left_unparsed() {
-    let w = whys(&log(&[(B, "fix: x")]), PLZ, &cliff(&[(A, true, None)]));
+fn leg_two_loses_a_commit_git_cliff_missed_or_left_unparsed() {
+    let w = whys(&log(&[(B, "fix: x")]), &cliff(&[(A, true, None)]));
     assert_eq!(w, [Why::MissingFromCliff]);
-    let w = whys(&log(&[(A, "fix: x")]), PLZ, &cliff(&[(A, false, None)]));
+    let w = whys(&log(&[(A, "fix: x")]), &cliff(&[(A, false, None)]));
     assert_eq!(w, [Why::UnparsedByCliff]);
     let w = whys(
         &log(&[(A, "fix: x")]),
-        PLZ,
         &cliff(&[(A, true, Some("UNPARSED commits"))]),
     );
     assert_eq!(w, [Why::UnparsedByCliff]);
@@ -115,7 +75,7 @@ fn leg_three_loses_a_commit_git_cliff_missed_or_left_unparsed() {
 
 #[test]
 fn a_failure_is_reported_by_its_short_hash() {
-    let v = check(&log(&[(A, "Update")]), PLZ, &cliff(&[(A, false, None)])).expect("parses");
+    let v = check(&log(&[(A, "Update")]), &cliff(&[(A, false, None)])).expect("parses");
     let (out, ok) = v.report();
     assert!(!ok);
     assert_eq!(
@@ -128,42 +88,52 @@ fn a_failure_is_reported_by_its_short_hash() {
 
 #[test]
 fn no_commits_fails() {
-    let v = check("", PLZ, &cliff(&[])).expect("parses");
+    let v = check("", &cliff(&[])).expect("parses");
     let (out, ok) = v.report();
     assert!(!ok);
     assert_eq!(out, "check-changelog: 0 commits, 0 failures\n");
 }
 
-/// The repository's own `release-plz.toml` parses and its parsers compile.
+/// The repository's own git-cliff configuration parses, its parsers
+/// compile, and its last parser groups whatever the others miss as
+/// UNPARSED, so leg 2 sees every commit.
 #[test]
-fn the_repository_parsers_compile() {
-    let plz = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../release-plz.toml"
-    ))
-    .expect("release-plz.toml");
-    let v = check(&log(&[(A, "feat: x")]), &plz, &cliff(&[(A, true, None)])).expect("parses");
-    assert!(v.bad.is_empty(), "{:?}", v.bad);
+fn the_repository_parsers_compile_and_end_in_a_catch_all() {
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(xtask::changelog::CLIFF_CONFIG),
+    )
+    .expect("cliff.toml");
+    let table: toml::Table = text.parse().expect("cliff.toml parses");
+    let parsers = table["git"]["commit_parsers"]
+        .as_array()
+        .expect("git.commit_parsers");
+    for p in parsers {
+        regex::Regex::new(p["message"].as_str().expect("a message")).expect("compiles");
+    }
+    let last = parsers.last().expect("a parser");
+    assert_eq!(last["message"].as_str(), Some(".*"));
+    assert!(
+        last["group"]
+            .as_str()
+            .is_some_and(|g| g.contains("UNPARSED"))
+    );
 }
 
 #[test]
 fn a_commit_kept_as_written_is_left_out_by_its_full_id_only() {
     let kept = xtask::changelog::KEPT_AS_WRITTEN[0];
     let subject = "bench(frame): FRAME_FORGET prices forgetting what each read erased whole";
-    let v = check(
-        &log(&[(kept, subject)]),
-        PLZ,
-        &cliff(&[(kept, false, None)]),
-    )
-    .expect("parses");
+    let v = check(&log(&[(kept, subject)]), &cliff(&[(kept, false, None)])).expect("parses");
     let (out, ok) = v.report();
-    assert!(ok, "the listed id is left out of legs 1 and 3: {out}");
-    let missing = check(&log(&[(kept, subject)]), PLZ, &cliff(&[])).expect("parses");
+    assert!(ok, "the listed id is left out of both legs: {out}");
+    let missing = check(&log(&[(kept, subject)]), &cliff(&[])).expect("parses");
     assert!(
         missing.report().1,
         "the listed id need not be in git-cliff's context"
     );
-    let w = whys(&log(&[(A, subject)]), PLZ, &cliff(&[(A, false, None)]));
+    let w = whys(&log(&[(A, subject)]), &cliff(&[(A, false, None)]));
     assert_eq!(
         w,
         [Why::NotConventional, Why::UnparsedByCliff],
@@ -178,20 +148,15 @@ fn the_three_crate_scope_is_kept_as_written() {
     let kept = "ef431c5e10e6834dbd758b9e69d0a9fd1a05dec3";
     assert!(xtask::changelog::KEPT_AS_WRITTEN.contains(&kept));
     let subject = "test(app, present-macos, render): copied text reaches the pasteboard as UTF-8";
-    let v = check(
-        &log(&[(kept, subject)]),
-        PLZ,
-        &cliff(&[(kept, false, None)]),
-    )
-    .expect("parses");
+    let v = check(&log(&[(kept, subject)]), &cliff(&[(kept, false, None)])).expect("parses");
     let (out, ok) = v.report();
     assert!(ok, "{out}");
 }
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
-/// A scratch directory holding `repo/`, a git repository with
-/// `release-plz.toml` and git-cliff's configuration, and `bin/` for a
+/// A scratch directory holding `repo/`, a git repository with git-cliff's
+/// configuration, and `bin/` for a
 /// git-cliff that a test writes; removed on drop.
 struct Repo(PathBuf);
 
@@ -217,7 +182,6 @@ impl Repo {
         let r = Repo(d);
         fs::create_dir_all(r.repo().join("tools/scripts/changelog")).expect("the repository");
         fs::create_dir_all(r.0.join("bin")).expect("bin");
-        fs::write(r.repo().join("release-plz.toml"), PLZ).expect("release-plz.toml");
         fs::write(r.repo().join("tools/scripts/changelog/cliff.toml"), "").expect("cliff.toml");
         r.git(&r.repo(), &["init", "-q", "-b", "main"]);
         r
