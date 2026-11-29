@@ -10213,6 +10213,14 @@ impl<'f, 'a> Renderer<'f, 'a> {
         self.place_images(term, back, Snapshots::Kept);
     }
 
+    /// **The frame's images placed as [`Renderer::set_images`] places
+    /// them, with no upload snapshots built**: [`Renderer::image_placements`]
+    /// is the same and [`Renderer::image_uploads`] gains nothing. A
+    /// presenter that uploads image pixels calls [`Renderer::set_images`].
+    pub fn set_image_places(&mut self, term: &impl TermRead, back: Rows) {
+        self.place_images(term, back, Snapshots::Skipped);
+    }
+
     /// [`Renderer::set_images`], with or without the upload snapshots: the
     /// CPU path blits from the terminal's pixels and skips them, which kept a
     /// second converted copy of every visible image -- two megabytes for a

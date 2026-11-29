@@ -326,7 +326,7 @@ impl CellState {
         renderer.fit(term);
         renderer.set_highlight(inputs.highlight);
         renderer.set_composition(inputs.composition.clone());
-        renderer.set_images(term, inputs.back);
+        renderer.set_image_places(term, inputs.back);
         if !renderer.image_placements().is_empty() {
             return Ok(Built::Cpu(Cpu::Images));
         }

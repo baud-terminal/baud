@@ -368,6 +368,41 @@ fn an_image_takes_the_cpu_arm_and_a_smear_the_gpu_arm() {
     p.destroy(&gpu);
 }
 
+/// **A frame handed to the CPU arm for an image keeps no upload
+/// snapshot**: the arm uploads no image pixels, so the frame places the
+/// image and copies none of them, and its placements are the ones
+/// `set_images` makes from the same screen.
+#[test]
+fn a_frame_handed_to_the_cpu_for_an_image_keeps_no_upload_snapshot() {
+    let gpu = lavapipe();
+    let data = jetbrains_mono();
+    let faces = [Face::parse(&data).expect("the face")];
+    let mut r = renderer(&faces);
+    let mut owned = Owned::new(&WS).with_images(baud_domain::ImageBudget::of(1 << 16));
+    let mut t = Term::new(owned.storage(), &WS);
+    let mut p = warm(&gpu, &mut r, &mut t);
+    // A sixel of one red pixel-band, placed at the cursor.
+    feed(&mut t, b"\x1bPq#0;2;100;0;0#0~~~~\x1b\\");
+    assert_eq!(frame(&gpu, &mut p, &mut r, &mut t), Frame::Cpu(Cpu::Images));
+    assert!(r.image_uploads().is_empty(), "upload snapshots kept");
+    let mut kept = renderer(&faces);
+    kept.fit(&t);
+    kept.set_images(&t, NONE.back);
+    let key = |r: &Renderer<'_, '_>| {
+        r.image_placements()
+            .iter()
+            .map(|p| {
+                (
+                    p.id, p.epoch, p.frame, p.x, p.y, p.w, p.h, p.at, p.z, p.tie, p.born, p.serial,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(!key(&kept).is_empty(), "the image is placed");
+    assert_eq!(key(&r), key(&kept));
+    p.destroy(&gpu);
+}
+
 /// **A new size makes both targets anew**, each drawn whole first; the
 /// same size keeps them. Named break: a frame drawn into a target of the
 /// old size, which `present_dmabuf` refuses as `WrongSize` for ever.
