@@ -1,4 +1,4 @@
-//! An `OSC 5522` clipboard write that fits in one body
+//! An `OSC 5522` clipboard write, its data decoded as it arrives
 //! (`[[source: kitty-clipboard]]` 100-170): opened by `type=write`, its parts
 //! sent as `type=wdata`, ended by an empty `type=wdata`, and answered with
 //! one packet.
@@ -176,4 +176,205 @@ fn a_write_after_a_failed_one_is_answered() {
     );
     assert_eq!(parts, Some(vec![(b"image/png".to_vec(), PNG.to_vec())]));
     assert_eq!(refused.typed, 1);
+}
+
+/// A PNG of `n` octets past its signature and header, the rest computed.
+fn png(n: usize) -> Vec<u8> {
+    let mut v = PNG.to_vec();
+    v.extend((0..n).map(|i| u8::try_from(i * 31 % 251).expect("a byte")));
+    v
+}
+
+/// `run`'s terminal, fed `bytes` in two pieces cut at `cut`.
+fn run_cut(budget: ClipboardBudget, bytes: &[u8], cut: usize) -> Seen {
+    let ws = support::CORPUS;
+    let owned = Owned::new(&ws);
+    let mut owned = owned.with_clipboard(budget);
+    let mut t = Term::new(owned.storage(), &ws);
+    let (a, b) = bytes.split_at(cut);
+    support::feed(&mut t, a);
+    support::feed(&mut t, b);
+    let parts = shown!(t);
+    let refused = t.clipboard_refusals();
+    (t.reply().to_vec(), parts, refused)
+}
+
+#[test]
+fn a_png_larger_than_one_osc_body_is_published_whole() {
+    let img = png(2000);
+    let (reply, parts, refused) = run(
+        Some(ClipboardBudget::of_text(4096)),
+        &[open(), data(b"image/png", &b64(&img)), end()],
+    );
+    assert_eq!(parts, Some(vec![(b"image/png".to_vec(), img)]));
+    assert_eq!(reply, answer("DONE"));
+    assert_eq!(refused.typed, 0);
+}
+
+#[test]
+fn a_quantum_split_at_a_body_boundary_decodes_whole() {
+    let img = png(1200);
+    let packet = data(b"image/png", &b64(&img));
+    let semi = packet
+        .iter()
+        .skip(7)
+        .position(|&c| c == b';')
+        .expect("the `;` the data follows")
+        + 7;
+    let start = open().len() + semi + 1;
+    let bytes = [open(), packet, end()].concat();
+    for r in 1..4 {
+        let cut = start + 4 * 120 + r;
+        let (reply, parts, refused) = run_cut(ClipboardBudget::of_text(4096), &bytes, cut);
+        assert_eq!(
+            parts,
+            Some(vec![(b"image/png".to_vec(), img.clone())]),
+            "cut {r} into a quantum"
+        );
+        assert_eq!(reply, answer("DONE"), "cut {r} into a quantum");
+        assert_eq!(refused.typed, 0);
+    }
+}
+
+#[test]
+fn a_wdata_past_the_clip_area_answers_efbig() {
+    let (reply, parts, refused) = run(
+        Some(ClipboardBudget::of_text(64)),
+        &[open(), data(b"image/png", &b64(&png(20_000))), end()],
+    );
+    assert_eq!(parts, None);
+    assert_eq!(reply, answer("EFBIG"));
+    assert_eq!(refused.typed, 1);
+    assert_eq!(refused.total(), 1);
+}
+
+#[test]
+fn a_packet_cut_off_then_the_end_packet_answers_einval_and_publishes_nothing() {
+    let mut cut = b"\x1b]5522;type=wdata:mime=".to_vec();
+    cut.extend_from_slice(&b64(b"image/png"));
+    cut.push(b';');
+    cut.extend_from_slice(&b64(&[7u8; 225_000]));
+    let (at_cut, _, refused_at_cut) = run(
+        Some(ClipboardBudget::of_text(300_000)),
+        &[open(), cut.clone(), b"\x1b]52;c;aGk".to_vec()],
+    );
+    assert_eq!(
+        at_cut,
+        answer("EINVAL"),
+        "the cut answers before any end packet"
+    );
+    assert_eq!(refused_at_cut.typed, 1);
+    let (reply, parts, refused) = run(
+        Some(ClipboardBudget::of_text(300_000)),
+        &[open(), cut, b"\x1b]52;c;aGk".to_vec(), end()],
+    );
+    assert_eq!(parts, None);
+    assert_eq!(reply, answer("EINVAL"));
+    assert_eq!(refused.typed, 1);
+}
+
+/// A `wdata` packet routed past the `;` and never terminated.
+fn cut_packet() -> Vec<u8> {
+    let mut cut = b"\x1b]5522;type=wdata:mime=".to_vec();
+    cut.extend_from_slice(&b64(b"image/png"));
+    cut.push(b';');
+    cut.extend_from_slice(&b64(&[7u8; 225_000]));
+    cut
+}
+
+/// An `OSC 52` write of `hi` to the clipboard.
+fn osc52_hi() -> Vec<u8> {
+    b"\x1b]52;c;aGk=\x1b\\".to_vec()
+}
+
+/// `run`'s terminal with a 300,000-octet area, and what `Term::clipboard`
+/// shows as its `Debug` text, whatever the write's kind.
+fn run_shown(packets: &[Vec<u8>]) -> (Vec<u8>, Option<String>, ClipboardRefusals) {
+    let ws = support::CORPUS;
+    let owned = Owned::new(&ws);
+    let mut owned = owned.with_clipboard(ClipboardBudget::of_text(300_000));
+    let mut t = Term::new(owned.storage(), &ws);
+    support::feed(&mut t, &packets.concat());
+    let shown = t.clipboard().map(|w| format!("{:?}", w.content));
+    let refused = t.clipboard_refusals();
+    (t.reply().to_vec(), shown, refused)
+}
+
+#[test]
+fn a_cut_packet_does_not_swallow_the_next_osc_52_write() {
+    let (_, hi, _) = run_shown(&[osc52_hi()]);
+    assert!(hi.is_some(), "an `OSC 52` write alone is published");
+    let (reply, shown, refused) = run_shown(&[open(), cut_packet(), osc52_hi(), end()]);
+    assert_eq!(shown, hi, "the `OSC 52` write after the cut is published");
+    assert_eq!(reply, answer("EINVAL"));
+    assert_eq!(refused.typed, 1);
+    assert_eq!(refused.total(), 1);
+}
+
+#[test]
+fn a_packet_cut_by_another_osc_answers_einval_once() {
+    let title = b"\x1b]0;t\x1b\\".to_vec();
+    let (reply, shown, refused) = run_shown(&[open(), cut_packet(), title, end()]);
+    assert_eq!(shown, None);
+    assert_eq!(reply, answer("EINVAL"));
+    assert_eq!(refused.typed, 1);
+    assert_eq!(refused.total(), 1);
+}
+
+#[test]
+fn a_packet_cut_by_can_answers_einval_once() {
+    let (_, hi, _) = run_shown(&[osc52_hi()]);
+    assert!(hi.is_some(), "an `OSC 52` write alone is published");
+    for cancel in [0x18u8, 0x1a] {
+        let (reply, shown, refused) = run_shown(&[open(), cut_packet(), vec![cancel], end()]);
+        assert_eq!(shown, None, "{cancel:#04x} then the end packet");
+        assert_eq!(reply, answer("EINVAL"), "{cancel:#04x} then the end packet");
+        assert_eq!(refused.typed, 1, "{cancel:#04x} then the end packet");
+        let (reply, shown, refused) =
+            run_shown(&[open(), cut_packet(), vec![cancel], osc52_hi(), end()]);
+        assert_eq!(shown, hi, "{cancel:#04x} then an `OSC 52` write");
+        assert_eq!(
+            reply,
+            answer("EINVAL"),
+            "{cancel:#04x} then an `OSC 52` write"
+        );
+        assert_eq!(refused.typed, 1, "{cancel:#04x} then an `OSC 52` write");
+    }
+}
+
+#[test]
+fn a_packet_cut_by_another_osc_is_answered_at_the_cut() {
+    let einval = answer("EINVAL");
+    let (reply, parts, refused) = run(
+        Some(ClipboardBudget::of_text(300_000)),
+        &[open(), cut_packet(), b"\x1b]0;t\x1b\\".to_vec()],
+    );
+    assert_eq!(
+        reply
+            .windows(einval.len())
+            .filter(|w| *w == einval.as_slice())
+            .count(),
+        1,
+        "the cut is answered once, with no end packet"
+    );
+    assert!(reply.ends_with(&einval), "the answer follows the cut");
+    assert_eq!(parts, None);
+    assert_eq!(refused.typed, 1);
+}
+
+#[test]
+fn a_5522_write_after_a_cut_osc_52_publishes_only_its_own_bytes() {
+    let mut cut52 = b"\x1b]52;c;".to_vec();
+    cut52.extend_from_slice(&b64(&[5u8; 3000]));
+    cut52.push(0x18);
+    let (reply, parts, _) = run(
+        Some(ClipboardBudget::of_text(4096)),
+        &[cut52, open(), data(b"image/png", &b64(PNG)), end()],
+    );
+    assert_eq!(
+        parts,
+        Some(vec![(b"image/png".to_vec(), PNG.to_vec())]),
+        "the published part is the write's own octets"
+    );
+    assert!(reply.ends_with(&answer("DONE")));
 }

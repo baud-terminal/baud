@@ -421,9 +421,11 @@ impl ClipboardRefusals {
         }
     }
 
-    /// Every refused `OSC 52` write, whatever its cause.
+    /// Every refused clipboard write, `OSC 52`'s and `OSC 5522`'s, whatever
+    /// its cause. A dropped alias is not a refused write: the write it came
+    /// with is published, so `aliases_dropped` is not counted here.
     pub fn total(&self) -> usize {
-        self.unprovisioned + self.no_selection + self.body
+        self.unprovisioned + self.no_selection + self.body + self.typed
     }
 }
 
@@ -672,5 +674,22 @@ impl From<MimeType<'_>> for MimeTypeBuf {
         b.bytes[..n].copy_from_slice(&t.name[..n]);
         b.len = n;
         b
+    }
+}
+
+#[cfg(test)]
+mod refusal_total {
+    use super::*;
+
+    #[test]
+    fn total_counts_typed_refusals_and_not_dropped_aliases() {
+        let mut r = ClipboardRefusals::NONE;
+        r.count(ClipboardRefusal::Typed);
+        r.count(ClipboardRefusal::Typed);
+        r.count(ClipboardRefusal::AliasesDropped(4));
+        r.body = 1;
+        assert_eq!(r.typed, 2);
+        assert_eq!(r.aliases_dropped, 4);
+        assert_eq!(r.total(), 3);
     }
 }

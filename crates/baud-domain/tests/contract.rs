@@ -2343,6 +2343,18 @@ const _: fn(
 ) -> Result<(), baud_domain::KittyWriteStatus> = baud_domain::ClipParts::data;
 const _: fn(
     &mut baud_domain::ClipParts,
+    &mut [u8],
+    &[u8],
+) -> Option<Result<(), baud_domain::KittyWriteStatus>> = baud_domain::ClipParts::data_head;
+const _: fn(
+    &mut baud_domain::ClipParts,
+    &mut [u8],
+    &[u8],
+) -> Result<(), baud_domain::KittyWriteStatus> = baud_domain::ClipParts::data_feed;
+const _: fn(&mut baud_domain::ClipParts, &mut [u8]) -> Result<(), baud_domain::KittyWriteStatus> =
+    baud_domain::ClipParts::data_end;
+const _: fn(
+    &mut baud_domain::ClipParts,
     baud_domain::MimeType<'_>,
     &[u8],
 ) -> Result<(), baud_domain::KittyWriteStatus> = baud_domain::ClipParts::alias;

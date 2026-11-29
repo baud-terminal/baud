@@ -195,6 +195,14 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
     #[cold]
     #[inline(never)]
     pub(crate) fn clip_put(&mut self, b: StreamByte) {
+        if self
+            .strs
+            .typed_clip
+            .as_deref()
+            .is_some_and(|k| k.route == WdataRoute::Data)
+        {
+            return self.typed_put(b);
+        }
         if let Base64Step::Octets(o) = self.strs.clip.osc.push(b.raw_byte()) {
             self.clip_keep(o);
         }
@@ -216,6 +224,14 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
     #[cold]
     #[inline(never)]
     pub(crate) fn clip_end(&mut self) {
+        if self
+            .strs
+            .typed_clip
+            .as_deref_mut()
+            .is_some_and(|k| core::mem::replace(&mut k.route, WdataRoute::Off) == WdataRoute::Data)
+        {
+            return self.typed_end();
+        }
         // A piece of a segmented copy: the rest comes in later messages.
         if self.strs.clip.via == Via::Segment {
             return;
@@ -380,6 +396,17 @@ pub(crate) struct TypedClip {
     stage: WriteStage,
     parts: ClipParts,
     shown: Option<ClipWritten>,
+    /// Whether a `type=wdata` packet's data is routed here at its `;`; its
+    /// decoder lives in `parts`.
+    route: WdataRoute,
+}
+
+/// Where a `type=wdata` packet's data goes: nowhere, or into the packet open
+/// in a write's `parts`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum WdataRoute {
+    Off,
+    Data,
 }
 
 impl TypedClip {
@@ -390,6 +417,7 @@ impl TypedClip {
             stage: WriteStage::Idle,
             parts: ClipParts::new(),
             shown: None,
+            route: WdataRoute::Off,
         }
     }
 }
@@ -499,6 +527,87 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
             _ => None,
         };
         self.clip_write_fail(status, id);
+    }
+
+    /// **A `type=wdata` packet's `;` in an `OSC 5522` body**: while a write is
+    /// open, the data after it is decoded into the collecting half as it
+    /// arrives, the carry kept from byte to byte, so a part is bounded by the
+    /// area and not by one body. Any other packet stays a body.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn typed_route(&mut self) {
+        let half = self.strs.clip_area.len() / 2;
+        let len = self.cold.str_len.index();
+        let Some(k) = self.strs.typed_clip.as_deref_mut() else {
+            return;
+        };
+        let WriteStage::Open { id, .. } = k.stage else {
+            return;
+        };
+        match k
+            .parts
+            .data_head(&mut self.strs.clip_area[..half], &self.strs.pending[5..len])
+        {
+            None => {}
+            Some(Ok(())) => {
+                k.route = WdataRoute::Data;
+                self.cold.str_kind = crate::osc::StrKind::Clipboard;
+            }
+            Some(Err(st)) => self.clip_write_fail(st, id),
+        }
+    }
+
+    /// One byte of a routed packet's data. An error answers it and fails the
+    /// write, whose later bytes are then ignored.
+    fn typed_put(&mut self, b: StreamByte) {
+        let half = self.strs.clip_area.len() / 2;
+        let Some(k) = self.strs.typed_clip.as_deref_mut() else {
+            return;
+        };
+        let WriteStage::Open { id, .. } = k.stage else {
+            return;
+        };
+        if let Err(st) = k
+            .parts
+            .data_feed(&mut self.strs.clip_area[..half], &[b.raw_byte()])
+        {
+            self.clip_write_fail(st, id);
+        }
+    }
+
+    /// A routed packet's terminator: its padding checked and its last octets
+    /// kept. An error answers it and fails the write.
+    fn typed_end(&mut self) {
+        let half = self.strs.clip_area.len() / 2;
+        let Some(k) = self.strs.typed_clip.as_deref_mut() else {
+            return;
+        };
+        let WriteStage::Open { id, .. } = k.stage else {
+            return;
+        };
+        if let Err(st) = k.parts.data_end(&mut self.strs.clip_area[..half]) {
+            self.clip_write_fail(st, id);
+        }
+    }
+
+    /// **A routed packet cut off before its terminator**, by `CAN`, `SUB`, an
+    /// `ESC` that is not `ST`, or the start of another string: the open packet
+    /// and the write's data are discarded, the write fails, and it is answered
+    /// [`KittyWriteStatus::Einval`] once, so no part of it is ever published
+    /// and no later string's bytes are read as its data. With no packet
+    /// routed, nothing.
+    pub(crate) fn typed_cut(&mut self) {
+        let Some(k) = self.strs.typed_clip.as_deref_mut() else {
+            return;
+        };
+        if core::mem::replace(&mut k.route, WdataRoute::Off) != WdataRoute::Data {
+            return;
+        }
+        let WriteStage::Open { id, .. } = k.stage else {
+            return;
+        };
+        k.parts.reset();
+        self.clip_write_fail(KittyWriteStatus::Einval, id);
     }
 
     /// Refuse, and ignore the write's packets until the next `type=write`.

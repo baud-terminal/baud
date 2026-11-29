@@ -8,6 +8,7 @@
 //! parts that came, whichever order they came in. It holds only where each
 //! part lies, so a write's state outlives any one borrow of the area.
 
+use super::osc::{Osc, kitty_clip};
 use crate::{
     Base64, Base64Padding, Base64Step, KittyWriteStatus, MIME_MAX, MIME_PARTS_MAX, MimePart,
     MimeParts, MimeRefusal, MimeType, MimeTypeBuf, NOTICE_ID_MAX, Selection,
@@ -185,7 +186,7 @@ struct Alias {
 /// decoded, reach the embedder, and this witness compiles:
 ///
 /// ```compile_fail,E0451
-/// let _ = baud_domain::ClipParts { used: 0, parts: todo!(), n_parts: 0, aliases: todo!(), n_aliases: 0 };
+/// let _ = baud_domain::ClipParts { used: 0, ..todo!() };
 /// ```
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ClipParts {
@@ -194,6 +195,21 @@ pub struct ClipParts {
     n_parts: usize,
     aliases: [Alias; MIME_PARTS_MAX],
     n_aliases: usize,
+    stream: Stream,
+}
+
+/// The `type=wdata` packet whose data arrives in pieces: none, or one open,
+/// with the base64 decoder's carry kept between its pieces so a quantum split
+/// across two decodes whole, and where the gathered octets and parts stood
+/// when it opened, so a dropped packet leaves none of its octets in a part.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Stream {
+    Idle,
+    Open {
+        b64: Base64,
+        at: usize,
+        n_parts: usize,
+    },
 }
 
 impl ClipParts {
@@ -212,6 +228,7 @@ impl ClipParts {
                 target: none,
             }; MIME_PARTS_MAX],
             n_aliases: 0,
+            stream: Stream::Idle,
         }
     }
 
@@ -221,14 +238,51 @@ impl ClipParts {
     /// (`[[source: kitty-clipboard]]` 119-121), and a seventeenth type,
     /// octets past `area`, or an `area` shorter than the octets gathered
     /// into it so far, [`KittyWriteStatus::Efbig`]. `area` is the same
-    /// bytes on every call of one write.
+    /// bytes on every call of one write. While a packet is open
+    /// ([`Self::data_head`]), [`KittyWriteStatus::Einval`], and the open
+    /// packet is dropped.
     pub fn data(
         &mut self,
         area: &mut [u8],
         mime: MimeType<'_>,
         chunk: &[u8],
     ) -> Result<(), KittyWriteStatus> {
-        let free = area.get_mut(self.used..).ok_or(KittyWriteStatus::Efbig)?;
+        self.drop_open()?;
+        self.data_start(area, mime)?;
+        if let Err(st) = self.data_feed(area, chunk) {
+            self.stream = Stream::Idle;
+            return Err(st);
+        }
+        self.data_end(area)
+    }
+
+    /// A `type=wdata` packet whose data comes in pieces: `head` is its body
+    /// after `5522;`, up to and with the `;` the data follows. The part is
+    /// chosen as [`Self::data`] chooses it, and the packet is then open and
+    /// takes the data ([`Self::data_feed`], then [`Self::data_end`]). While a
+    /// packet is already open, [`KittyWriteStatus::Einval`], and that packet
+    /// is dropped. `None` when `head` begins no such packet.
+    pub fn data_head(
+        &mut self,
+        area: &mut [u8],
+        head: &[u8],
+    ) -> Option<Result<(), KittyWriteStatus>> {
+        match kitty_clip(head) {
+            Osc::KittyClipData { mime, chunk: [] } => Some(
+                self.drop_open()
+                    .and_then(|()| self.data_start(area, mime.as_type())),
+            ),
+            _ => None,
+        }
+    }
+
+    /// The start of one packet's data: `mime`'s part continued or opened,
+    /// and the packet open.
+    fn data_start(&mut self, area: &[u8], mime: MimeType<'_>) -> Result<(), KittyWriteStatus> {
+        let (at, n_parts) = (self.used, self.n_parts);
+        if self.used > area.len() {
+            return Err(KittyWriteStatus::Efbig);
+        }
         let open = &self.parts[..self.n_parts];
         if open.last().is_none_or(|p| p.mime.as_type() != mime) {
             if open.iter().any(|p| p.mime.as_type() == mime) {
@@ -247,9 +301,73 @@ impl ClipParts {
             };
             self.n_parts += 1;
         }
-        let end = decode_padded(chunk, free)?;
-        self.used += end;
-        self.parts[self.n_parts - 1].span.len += end;
+        self.stream = Stream::Open {
+            b64: Base64::new(Base64Padding::Required),
+            at,
+            n_parts,
+        };
+        Ok(())
+    }
+
+    /// Drops an open packet, its octets and any part it opened forgotten, and
+    /// answers [`KittyWriteStatus::Einval`]; with none open, nothing.
+    fn drop_open(&mut self) -> Result<(), KittyWriteStatus> {
+        let Stream::Open { at, n_parts, .. } = core::mem::replace(&mut self.stream, Stream::Idle)
+        else {
+            return Ok(());
+        };
+        let continued = self.n_parts == n_parts;
+        let fed = self.used - at;
+        if let Some(p) = self.parts[..n_parts].last_mut().filter(|_| continued) {
+            p.span.len -= fed;
+        }
+        self.n_parts = n_parts;
+        self.used = at;
+        Err(KittyWriteStatus::Einval)
+    }
+
+    /// One piece of the packet's data, decoded into `area` after the octets
+    /// gathered so far, the decoder's carry kept for the next piece. Octets
+    /// past `area` are [`KittyWriteStatus::Efbig`]; a character outside the
+    /// alphabet, whitespace included, is [`KittyWriteStatus::Einval`], and so
+    /// is a piece with no packet open ([`Self::data_head`]).
+    pub fn data_feed(&mut self, area: &mut [u8], piece: &[u8]) -> Result<(), KittyWriteStatus> {
+        let Stream::Open { b64, .. } = &mut self.stream else {
+            return Err(KittyWriteStatus::Einval);
+        };
+        let free = area.get_mut(self.used..).ok_or(KittyWriteStatus::Efbig)?;
+        let fed = b64
+            .feed(piece, free)
+            .map_err(|_| KittyWriteStatus::Einval)?;
+        self.used += fed.wrote;
+        if let Some(p) = self.parts[..self.n_parts].last_mut() {
+            p.span.len += fed.wrote;
+        }
+        if fed.read == piece.len() {
+            Ok(())
+        } else {
+            Err(KittyWriteStatus::Efbig)
+        }
+    }
+
+    /// The packet's end: its padding checked, since each packet's data is
+    /// padded base64 on its own (a quantum without its pads is
+    /// [`KittyWriteStatus::Einval`]), and any octets the decoder held written.
+    /// With no packet open, [`KittyWriteStatus::Einval`].
+    pub fn data_end(&mut self, area: &mut [u8]) -> Result<(), KittyWriteStatus> {
+        let Stream::Open { b64, .. } = core::mem::replace(&mut self.stream, Stream::Idle) else {
+            return Err(KittyWriteStatus::Einval);
+        };
+        let tail = b64.finish().map_err(|_| KittyWriteStatus::Einval)?;
+        let t = tail.as_slice();
+        let to = self.used + t.len();
+        area.get_mut(self.used..to)
+            .ok_or(KittyWriteStatus::Efbig)?
+            .copy_from_slice(t);
+        self.used = to;
+        if let Some(p) = self.parts[..self.n_parts].last_mut() {
+            p.span.len += t.len();
+        }
         Ok(())
     }
 
@@ -259,7 +377,10 @@ impl ClipParts {
     /// 163-171). A list that is not padded base64, or a name that is not a
     /// MIME type, is [`KittyWriteStatus::Einval`]; past the bounds,
     /// [`KittyWriteStatus::Efbig`].
+    /// While a `type=wdata` packet is open, [`KittyWriteStatus::Einval`], and
+    /// the open packet is dropped.
     pub fn alias(&mut self, target: MimeType<'_>, list: &[u8]) -> Result<(), KittyWriteStatus> {
+        self.drop_open()?;
         let mut buf = [0u8; ALIAS_LIST_MAX];
         let n = decode_padded(list, &mut buf)?;
         for name in buf[..n].split(|&b| b == b' ').filter(|s| !s.is_empty()) {
@@ -281,8 +402,13 @@ impl ClipParts {
     /// came, then each alias whose target came, offering that target's
     /// octets. An alias whose target never came is dropped and counted;
     /// more than [`MIME_PARTS_MAX`] parts in all, or an `area` shorter than
-    /// the octets gathered into it, is [`KittyWriteStatus::Efbig`].
+    /// the octets gathered into it, is [`KittyWriteStatus::Efbig`]. While a
+    /// `type=wdata` packet is open, [`KittyWriteStatus::Einval`], and nothing
+    /// is published.
     pub fn end(&self, area: &[u8]) -> Result<ClipWritten, KittyWriteStatus> {
+        if matches!(self.stream, Stream::Open { .. }) {
+            return Err(KittyWriteStatus::Einval);
+        }
         let mut w = ClipWritten::new();
         let parts = &self.parts[..self.n_parts];
         for p in parts {
@@ -615,5 +741,107 @@ mod tests {
         let first = parts.iter().next().unwrap();
         assert_eq!(first.mime.as_bytes(), b"image/png");
         assert_eq!(first.data, b"yo");
+    }
+
+    /// A `type=wdata` packet's head, up to and with the `;` its data follows.
+    const HEAD: &[u8] = b"type=wdata:mime=dGV4dC9wbGFpbg==;";
+
+    /// The type and data of the one part `w` ends with.
+    fn only_part(w: &ClipParts, area: &[u8]) -> (MimeTypeBuf, [u8; 2]) {
+        let done = w.end(area).unwrap();
+        let parts = done.parts(area).unwrap();
+        assert_eq!(parts.len(), 1);
+        let p = parts.iter().next().unwrap();
+        (buf(p.mime.as_bytes()), <[u8; 2]>::try_from(p.data).unwrap())
+    }
+
+    #[test]
+    fn a_feed_with_no_open_packet_is_einval() {
+        let mut area = [0u8; 64];
+        let mut w = ClipParts::new();
+        assert!(matches!(
+            w.data_feed(&mut area, b"eW9leW8="),
+            Err(super::KittyWriteStatus::Einval)
+        ));
+        w.data(&mut area, mime(b"text/plain"), b"aGk=").unwrap();
+        assert_eq!(only_part(&w, &area), (buf(b"text/plain"), *b"hi"));
+    }
+
+    #[test]
+    fn an_end_with_no_open_packet_is_einval() {
+        let mut area = [0u8; 64];
+        let mut w = ClipParts::new();
+        assert!(matches!(
+            w.data_end(&mut area),
+            Err(super::KittyWriteStatus::Einval)
+        ));
+        w.data(&mut area, mime(b"text/plain"), b"aGk=").unwrap();
+        assert_eq!(only_part(&w, &area), (buf(b"text/plain"), *b"hi"));
+    }
+
+    #[test]
+    fn a_head_while_a_packet_is_open_is_einval_and_drops_it() {
+        let mut area = [0u8; 64];
+        let mut w = ClipParts::new();
+        w.data(&mut area, mime(b"text/plain"), b"aGk=").unwrap();
+        assert!(matches!(w.data_head(&mut area, HEAD), Some(Ok(()))));
+        w.data_feed(&mut area, b"eW9leW8=").unwrap();
+        assert!(matches!(
+            w.data_head(&mut area, HEAD),
+            Some(Err(super::KittyWriteStatus::Einval))
+        ));
+        assert!(matches!(
+            w.data_feed(&mut area, b"eW8="),
+            Err(super::KittyWriteStatus::Einval)
+        ));
+        assert_eq!(only_part(&w, &area), (buf(b"text/plain"), *b"hi"));
+    }
+
+    #[test]
+    fn an_alias_while_a_packet_is_open_is_einval_and_drops_it() {
+        let mut area = [0u8; 64];
+        let mut w = ClipParts::new();
+        w.data(&mut area, mime(b"text/plain"), b"aGk=").unwrap();
+        assert!(matches!(w.data_head(&mut area, HEAD), Some(Ok(()))));
+        w.data_feed(&mut area, b"eW9leW8=").unwrap();
+        assert!(matches!(
+            w.alias(mime(b"text/plain"), b"YS9i"),
+            Err(super::KittyWriteStatus::Einval)
+        ));
+        assert!(matches!(
+            w.data_end(&mut area),
+            Err(super::KittyWriteStatus::Einval)
+        ));
+        assert_eq!(only_part(&w, &area), (buf(b"text/plain"), *b"hi"));
+    }
+
+    #[test]
+    fn data_while_a_packet_is_open_is_einval_and_drops_it() {
+        let mut area = [0u8; 64];
+        let mut w = ClipParts::new();
+        w.data(&mut area, mime(b"text/plain"), b"aGk=").unwrap();
+        assert!(matches!(w.data_head(&mut area, HEAD), Some(Ok(()))));
+        w.data_feed(&mut area, b"eW9leW8=").unwrap();
+        assert!(matches!(
+            w.data(&mut area, mime(b"image/png"), b"aGk="),
+            Err(super::KittyWriteStatus::Einval)
+        ));
+        assert!(matches!(
+            w.data_feed(&mut area, b"eW8="),
+            Err(super::KittyWriteStatus::Einval)
+        ));
+        assert_eq!(only_part(&w, &area), (buf(b"text/plain"), *b"hi"));
+    }
+
+    #[test]
+    fn an_end_while_a_packet_is_open_is_einval() {
+        let mut area = [0u8; 64];
+        let mut w = ClipParts::new();
+        w.data(&mut area, mime(b"text/plain"), b"aGk=").unwrap();
+        assert!(matches!(w.data_head(&mut area, HEAD), Some(Ok(()))));
+        w.data_feed(&mut area, b"eW9leW8=").unwrap();
+        assert!(matches!(w.end(&area), Err(super::KittyWriteStatus::Einval)));
+        w.data_end(&mut area).unwrap();
+        assert!(w.end(&area).is_ok());
     }
 }

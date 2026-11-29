@@ -1692,7 +1692,7 @@ impl<'a> Osc<'a> {
 /// whose metadata is malformed or past a bound comes out as the status it
 /// is answered with. A write whose id is too long once sanitised is ignored,
 /// as a read's is, rather than answered with a different id.
-fn kitty_clip(rest: &[u8]) -> Osc<'_> {
+pub(crate) fn kitty_clip(rest: &[u8]) -> Osc<'_> {
     use crate::{ClipLoc, KittyWriteStatus, ReplyId};
     let (meta, payload) = match rest.iter().position(|&b| b == b';') {
         Some(i) => (&rest[..i], Some(&rest[i + 1..])),

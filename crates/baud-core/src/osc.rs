@@ -77,6 +77,8 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
         if self.cold.str_kind == StrKind::Sixel {
             self.strs.sixel.abandon(self.images);
         }
+        // A routed clipboard packet that no cutting byte ended ends here.
+        self.typed_cut();
         self.cold.str_kind = StrKind::of(b);
         self.cold.str_enc = enc;
         self.cold.str_len = ByteLen::ZERO;
@@ -453,6 +455,16 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
             {
                 self.notice_start();
             }
+            // **`5522;` and a `type=wdata` packet's `;` route its data to the
+            // clipboard's collecting half**, decoded as it arrives, so a
+            // write's part is as unbounded as an `OSC 52` copy (`crate::clip`).
+            if b.raw_byte() == b';'
+                && n >= 5
+                && self.cold.str_kind == StrKind::Osc
+                && self.strs.pending[..5] == *b"5522;"
+            {
+                self.typed_route();
+            }
         } else {
             self.string_truncations += 1;
         }
@@ -531,10 +543,12 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
     /// **A Sixel or a kitty graphics command cut off before its end**
     /// (`Act::StrCut`): the Sixel placed from what it received
     /// ([`Paint::sixel_cut`]), the kitty command cancelled
-    /// ([`Paint::kitty_cut`]). Any other string's kind leaves nothing to do.
+    /// ([`Paint::kitty_cut`]), and a routed clipboard packet answered
+    /// ([`Paint::typed_cut`]). Any other string's kind leaves nothing to do.
     #[cold]
     #[inline(never)]
     pub(crate) fn str_cut(&mut self) {
+        self.typed_cut();
         match self.cold.str_kind {
             StrKind::Sixel => self.sixel_cut(),
             StrKind::Kitty => self.kitty_cut(),
