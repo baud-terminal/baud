@@ -11,7 +11,7 @@ readme = "README.md"
 keywords = ["terminal", "pipeline", "triple-buffer"]
 categories = ["concurrency"]
 # Not published: `publish = false`, so `cargo publish` refuses it and
-# release-plz leaves it out (`cargo xtask publish`). A crate is published
+# the publish check leaves it out (`cargo xtask publish`). A crate is published
 # when `baud` depends on it, and `baud` does not depend on this one.
 publish = false
 # What crates.io would get: the source, the licence and the notice. The

@@ -134,8 +134,6 @@ in
     # `test:changelog` reads the history through git-cliff
     # (`cargo xtask changelog`).
     pkgs.git-cliff
-    # Releases run on a developer's machine, from `release-plz.toml`.
-    pkgs.release-plz
     # A history rewrite runs from the shell as well.
     pkgs.git-filter-repo
     # The `warm` process watches the tree through watchexec
@@ -480,8 +478,8 @@ in
   # https://devenv.sh/tasks/
   #
   # These tasks ARE the check suite, and every one runs on a developer's
-  # machine: baud has no hosted CI, and publishing runs locally as well
-  # (`release-plz.toml`). `enterTest` runs the push gates, so `devenv test`
+  # machine: baud has no hosted CI, and publishing runs locally as well.
+  # `enterTest` runs the push gates, so `devenv test`
   # and the pre-push hook execute the same thing by construction. Three are
   # run by hand and not in `enterTest`: `test:feature-suites`,
   # `test:advisories` and, on an x86-64 host with AVX2, `test:x86-avx2`.
@@ -623,8 +621,8 @@ in
       exec = "bash ./tools/scripts/perf-gate.sh";
     };
 
-    # release-plz writes CHANGELOG.md through `release-plz.toml`'s commit
-    # parsers and leaves out, with no error, a commit none of them matches.
+    # CHANGELOG.md is written through git-cliff's commit parsers, which leave
+    # out, with no error, a commit none of them matches.
     # This fails on any such commit in the history, and on a non-conventional
     # subject, before it reaches master.
     "test:changelog" = {

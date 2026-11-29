@@ -2864,8 +2864,8 @@ address count, the cross control) turned its test red.
 Two behaviours changed, neither in a count. The file lists sort in byte
 order, which `sort` gave here and glibc's locale collation does not, so
 on Linux the per-file lines may come in another order than before. The
-changelog's parsers are compiled with `regex`, the engine release-plz
-and git-cliff run them with, where Python's `re` read them before.
+changelog's parsers are compiled with `regex`, the engine git-cliff
+runs them with, where Python's `re` read them before.
 
 ## The bitmap and picture fixtures written by their tests
 

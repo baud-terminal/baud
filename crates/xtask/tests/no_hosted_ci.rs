@@ -12,7 +12,9 @@ fn root() -> PathBuf {
 }
 
 /// The files a release bot reads, by name at the root.
-const RELEASE_BOT: [&str; 4] = [
+const RELEASE_BOT: [&str; 6] = [
+    "release-plz.toml",
+    ".release-plz.toml",
     "release-please-config.json",
     ".release-please-manifest.json",
     ".release-please-config.json",
