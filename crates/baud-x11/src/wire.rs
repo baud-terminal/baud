@@ -77,6 +77,34 @@ pub trait Request {
     fn encode(&self, out: &mut Outbox, major: MajorOpcode) -> Result<Encoded, TooLong>;
 }
 
+/// A reply's decoder: what a `Cookie` opens its reply through.
+pub trait Reply<'b>: Sized {
+    /// Decodes the reply from its bytes, its 32 and the length its header
+    /// gives.
+    fn parse(bytes: &'b [u8]) -> Result<Self, Malformed>;
+}
+
+/// A resource id: the 32-bit value the client allocates from its base and
+/// mask, and the wire carries.
+pub trait Xid: Sized {
+    /// The id the value `id` names.
+    fn from_wire(id: XidValue) -> Self;
+}
+
+/// An error's code: a core error's, or an extension's counted from its
+/// first error.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ErrorCode(pub u8);
+
+/// A resource id as the wire carries it: what the allocator hands out and
+/// each resource type is made from.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct XidValue(pub u32);
+
+/// A Generic Event's type within its extension.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct GenericType(pub u16);
+
 /// A list element: decoded from the front of `bytes`, with the bytes it
 /// used.
 pub trait Item<'b>: Sized {
@@ -192,6 +220,12 @@ impl Outbox {
     /// The server's limit, from the setup or from BigReqEnable.
     pub fn set_max_request(&mut self, max: MaxRequest) {
         self.max = max;
+    }
+
+    /// Drops every byte after the first `len`: a request taken back whole.
+    #[cfg(feature = "std")]
+    pub(crate) fn truncate(&mut self, len: WireLen) {
+        self.buf.truncate(len.0);
     }
 
     /// Starts a request of `len` bytes, its 4-byte header included and its

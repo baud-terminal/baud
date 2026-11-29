@@ -1049,6 +1049,11 @@ fn gen_xid(g: &mut Gen<'_>, el: &El) {
                  fit(bytes, 4, Frame::Open)?;\n        \
                  Ok(({n}(r32(bytes, 0)), 4))\n    \
              }}\n\
+         }}\n\
+         impl Xid for {n} {{\n    \
+             fn from_wire(id: XidValue) -> Self {{\n        \
+                 {n}(id.0)\n    \
+             }}\n\
          }}\n\n"
     );
     g.emit(&s);
@@ -2422,6 +2427,20 @@ fn gen_request(g: &mut Gen<'_>, el: &El, ext: bool) -> Result<(), Unsupported> {
         );
         replies = std::mem::replace(&mut g.p.out, saved);
         let view = view?;
+        // The decoder a cookie opens its reply through.
+        let ty = if view {
+            format!("{rn}<'b>")
+        } else {
+            rn.clone()
+        };
+        let _ = writeln!(
+            replies,
+            "impl<'b> Reply<'b> for {ty} {{\n    \
+                 fn parse(bytes: &'b [u8]) -> Result<Self, Malformed> {{\n        \
+                     {rn}::parse(bytes)\n    \
+                 }}\n\
+             }}\n"
+        );
         if !view {
             imp = imp.replace("REPLY", &rn);
         }

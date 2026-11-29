@@ -61,7 +61,7 @@ pub struct Floor(pub usize);
 /// Every crate with a `[features]` block, by directory, each with its floor:
 /// the fewest features its manifest may yield, so a parse that reads short
 /// fails here.
-pub const CRATES: [(&str, Floor); 14] = [
+pub const CRATES: [(&str, Floor); 15] = [
     ("baud-bench", Floor(53)),
     ("baud-core", Floor(55)),
     ("baud-domain", Floor(7)),
@@ -74,6 +74,7 @@ pub const CRATES: [(&str, Floor); 14] = [
     ("baud-app", Floor(4)),
     ("baud-wayland", Floor(0)),
     ("baud-xkb", Floor(0)),
+    ("baud-x11", Floor(1)),
     ("baud-present-wayland", Floor(1)),
     ("baud-present-vulkan", Floor(1)),
 ];

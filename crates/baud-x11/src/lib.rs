@@ -20,16 +20,17 @@
 
 extern crate alloc;
 
+pub mod client;
 pub mod wire;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "std"))]
 extern crate std;
 #[cfg(test)]
 mod truncation;
 
 pub use wire::{
-    Boolean, Encoded, FdCount, FirstEvent, Item, List, MajorOpcode, Malformed, MaxRequest,
-    MinorOpcode, Outbox, Request, TooLong, WireLen,
+    Boolean, Encoded, ErrorCode, FdCount, FirstEvent, GenericType, Item, List, MajorOpcode,
+    Malformed, MaxRequest, MinorOpcode, Outbox, Reply, Request, TooLong, WireLen, Xid, XidValue,
 };
 
 /// Declares each generated module, written to `OUT_DIR` by the build.

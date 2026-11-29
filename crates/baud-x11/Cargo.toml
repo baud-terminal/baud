@@ -19,5 +19,10 @@ publish = false
 # The tests and their fixtures stay in the repository.
 include = ["/src/", "/build.rs", "/README.md", "/LICENSE", "/NOTICE", "/LICENSES/", "/protocols/"]
 
+[features]
+# The connection's I/O half: sockets, blocking setup, non-blocking
+# receive and flush. Without it the crate is `no_std` with `alloc`.
+std = []
+
 [dev-dependencies]
 proptest = "1"
