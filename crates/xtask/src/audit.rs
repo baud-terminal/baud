@@ -467,6 +467,25 @@ pub const ADDRESSES: [(&str, Sites); 4] = [
     ("crates/baud-render", Sites(2)),
 ];
 
+/// **The Vulkan presenter waits on the CPU at these sites only**: a
+/// cleared target's fence (`Gpu::clear`), a frame met by waiting
+/// (`Gpu::wait`), a submission the crate draws outside the presenter and
+/// waits for (`Gpu::submit_and_wait`), and the device idle at teardown.
+/// Whether a frame's path reaches one cannot be grepped; the presenter's
+/// waits tests hold that. A new site fails until it is read the same way
+/// and the budget moves with it. The count is of lines.
+pub const FRAME_WAITS: &str = r"wait_for_fences|device_wait_idle";
+
+/// **The pattern is checked on a sample first**: one that stopped matching
+/// would count zero and pass.
+pub const FRAME_WAITS_SAMPLE: [&str; 2] = [
+    "d.wait_for_fences(&[fence], true, u64::MAX)",
+    "self.device.device_wait_idle()",
+];
+
+/// The directory the frame-path waits are counted over, and its budget.
+pub const FRAME_WAITS_AT: (&str, Sites) = ("crates/baud-present-vulkan/src", Sites(4));
+
 /// The target the other architecture's ISA crate is built for. Not
 /// `x86_64-unknown-none`: that target is soft-float, and rustc refuses
 /// `#[target_feature(enable = "avx2")]` there (`x86_softfloat_sse`,
@@ -569,6 +588,7 @@ impl<'a> Audit<'a> {
         self.files()?;
         self.bools()?;
         self.addresses(ADDRESS)?;
+        self.frame_waits(FRAME_WAITS)?;
         Ok(self.failed)
     }
 
@@ -805,6 +825,46 @@ impl<'a> Audit<'a> {
         Ok(())
     }
 
+    /// The Vulkan presenter's CPU waits ([`FRAME_WAITS`]), with `pattern`
+    /// checked on its sample first.
+    pub fn frame_waits(&mut self, pattern: &str) -> io::Result<()> {
+        let re = Regex::new(pattern).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        if FRAME_WAITS_SAMPLE.iter().any(|l| !re.is_match(l)) {
+            writeln!(
+                self.out,
+                "  FAIL frame waits: the pattern misses its own sample -- this gate counts nothing"
+            )?;
+            self.fail();
+        }
+        let (dir, limit) = FRAME_WAITS_AT;
+        if walk::find_rs(self.root, dir, Depth(1)).is_empty() {
+            writeln!(
+                self.out,
+                "  FAIL {dir}: no sources found -- this gate audited nothing"
+            )?;
+            self.fail();
+            return Ok(());
+        }
+        let hits = walk::grep(self.root, dir, Files::Rust, &re);
+        let n = Sites(hits.len());
+        if n > limit {
+            writeln!(
+                self.out,
+                "  FAIL {dir}: {n} lines with a CPU wait (limit {limit})"
+            )?;
+            for h in &hits {
+                writeln!(self.out, "{}:{}:{}", h.path, h.line, h.text)?;
+            }
+            self.fail();
+        } else {
+            writeln!(
+                self.out,
+                "  ok   {dir}: {n} lines with a CPU wait (limit {limit})"
+            )?;
+        }
+        Ok(())
+    }
+
     /// Each optimised crate's address operations, with `pattern` checked on
     /// its sample first.
     pub fn addresses(&mut self, pattern: &str) -> io::Result<()> {
@@ -845,4 +905,20 @@ impl<'a> Audit<'a> {
         }
         Ok(())
     }
+}
+
+/// **The Vulkan presenter's CPU waits are at their budgeted sites**: the
+/// pattern matches its sample, and the lines it matches over the crate's
+/// sources are no more than [`FRAME_WAITS_AT`]'s budget.
+#[cfg(test)]
+#[test]
+fn frame_waits_are_at_their_sites() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut out = Vec::new();
+    let mut audit = Audit::new(&root, &mut out);
+    audit.frame_waits(FRAME_WAITS).expect("the sources read");
+    let failed = audit.failed;
+    let report = String::from_utf8_lossy(&out);
+    assert!(report.contains("  ok   "), "{report}");
+    assert_eq!(failed, Failed::No, "{report}");
 }
