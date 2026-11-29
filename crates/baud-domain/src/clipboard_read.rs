@@ -42,7 +42,10 @@ impl MimeTypes {
 /// What a read asks for: the list of types the clipboard holds (the payload
 /// `.`), or the data of the types it names.
 #[derive(Clone, PartialEq, Eq, Debug)]
-#[allow(clippy::large_enum_variant)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a request carries up to sixteen MIME types inline"
+)]
 pub enum MimeList {
     List,
     Types(MimeTypes),

@@ -444,6 +444,7 @@ const _: fn(baud_domain::LineBidi, baud_domain::CharacterPath) -> baud_domain::L
     baud_domain::LineBidi::with_path;
 const _: fn(baud_domain::LineBidi) -> baud_domain::CharacterPath = baud_domain::LineBidi::path;
 const _: () = assert!(core::mem::size_of::<baud_domain::LineBidi>() == 1);
+const _: () = assert!(core::mem::size_of::<baud_domain::MimeList>() == 4240);
 // LineIdx
 const _: baud_domain::LineIdx = baud_domain::LineIdx::FIRST;
 const _: fn(u64) -> baud_domain::LineIdx = baud_domain::LineIdx::of;
@@ -542,6 +543,7 @@ const _: baud_domain::Pixel = baud_domain::Pixel::CLEAR;
 const _: baud_domain::Pixel = baud_domain::Pixel::FILL;
 const _: baud_domain::Pixel = baud_domain::Pixel::UNSAID;
 const _: () = assert!(core::mem::size_of::<baud_domain::Pixel>() == 4);
+const _: () = assert!(core::mem::size_of::<baud_domain::ReadRequest>() == 4704);
 // ProgramPaint
 const _: baud_domain::ProgramPaint = baud_domain::ProgramPaint::Unset;
 const _: fn((u8, u8, u8)) -> baud_domain::ProgramPaint = baud_domain::ProgramPaint::Colour;
