@@ -79,6 +79,50 @@ use std::marker::PhantomData;
 /// `.notdef` in its place (`Atlas::slot`).
 pub const VAR_POINTS_MAX: u32 = 200_000;
 
+/// **Why a glyph's coverage was not drawn.**
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Undrawn {
+    /// The outline could not be read.
+    Refused,
+    /// It has no mask that fits, or the canvas could not be made.
+    Unfit,
+}
+
+/// The working state one glyph's raster draws through: the variation
+/// points, the canvas's scratch and the coverage it writes.
+pub(crate) type RasterBuffers<'b> = (&'b mut Vec<VarPoint>, &'b mut Vec<f32>, &'b mut Vec<u8>);
+
+/// **One glyph's coverage drawn from its outline**, into the coverage
+/// buffer's first `fit.extent.cells()` bytes, at `scale`, `phase` and the
+/// stretch `(sx, sy)`. The atlas's raster and a raster worker's are this
+/// one function, so the two draw the same bytes.
+pub(crate) fn draw_coverage(
+    (var, scratch, coverage): RasterBuffers<'_>,
+    face: &Face<'_>,
+    id: GlyphId,
+    (scale, phase, (sx, sy)): (Scale, Phase, (f32, f32)),
+) -> Result<Fit, Undrawn> {
+    let mut b = Bounds::new();
+    if let Drawn::NeedsScratch(_) | Drawn::Refused = outline(var, face, id, &mut b) {
+        return Err(Undrawn::Refused);
+    }
+    let fit = Fit::stretched(&b, scale, phase, sx, sy).ok_or(Undrawn::Unfit)?;
+    let cells = fit.extent.cells().ok_or(Undrawn::Unfit)?;
+    if coverage.len() < cells {
+        coverage.resize(cells, 0);
+    }
+    let need = fit.extent.scratch().ok_or(Undrawn::Unfit)?;
+    if scratch.len() < need {
+        scratch.resize(need, 0.0);
+    }
+    let canvas = Canvas::new(fit.extent, scratch).ok_or(Undrawn::Unfit)?;
+    let mut r = Rasterizer::new(canvas, fit.transform);
+    outline(var, face, id, &mut r);
+    let into = coverage.get_mut(..cells).ok_or(Undrawn::Unfit)?;
+    r.finish().coverage(into).ok_or(Undrawn::Unfit)?;
+    Ok(fit)
+}
+
 /// `id`'s outline at the face's coordinates into `sink`. A glyph that
 /// needs scratch -- a face read at a variation draws only through
 /// [`Face::outline_at`], and so does a composite that places a component
@@ -1774,26 +1818,23 @@ impl Atlas {
         phase: Phase,
         (sx, sy): (f32, f32),
     ) -> Option<Slot> {
-        let mut b = Bounds::new();
-        if let Drawn::NeedsScratch(_) | Drawn::Refused = outline(&mut self.var, face, id, &mut b) {
-            self.stats.refused.bump();
-            return None;
+        let drawn = draw_coverage(
+            (&mut self.var, &mut self.scratch, &mut self.coverage),
+            face,
+            id,
+            (scale, phase, (sx, sy)),
+        );
+        match drawn {
+            Ok(fit) => {
+                self.stats.rasterised.bump();
+                self.place_coverage(&fit)
+            }
+            Err(Undrawn::Refused) => {
+                self.stats.refused.bump();
+                None
+            }
+            Err(Undrawn::Unfit) => None,
         }
-        let fit = Fit::stretched(&b, scale, phase, sx, sy)?;
-        let cells = fit.extent.cells()?;
-        if self.coverage.len() < cells {
-            self.coverage.resize(cells, 0);
-        }
-        let need = fit.extent.scratch()?;
-        if self.scratch.len() < need {
-            self.scratch.resize(need, 0.0);
-        }
-        let canvas = Canvas::new(fit.extent, &mut self.scratch)?;
-        let mut r = Rasterizer::new(canvas, fit.transform);
-        outline(&mut self.var, face, id, &mut r);
-        r.finish().coverage(&mut self.coverage[..cells])?;
-        self.stats.rasterised.bump();
-        self.place_coverage(&fit)
     }
 
     /// The coverage just drawn for `fit` placed on the mask sheet, the

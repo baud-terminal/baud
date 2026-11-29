@@ -20,28 +20,110 @@
 //! [`RasterFrame`] is the frame end, and its holder implements it over
 //! whatever carries the jobs.
 
+use crate::atlas::{Stretch, draw_coverage};
 use crate::cellmap::CellKey;
-use crate::units::{Coverage, Tally};
+use crate::stack::{FaceId, FaceList};
+use crate::units::Tally;
 use baud_domain::GlyphId;
-use baud_font::{Fit, Scale};
+use baud_font::{Face, Fit, Phase, Scale, VarPoint};
 use core::time::Duration;
 
-/// **A glyph the frame needs and has not placed**: its cell's key and the
-/// size it is drawn at.
+/// **A glyph the frame needs and has not placed**: its cell's key, and the
+/// face, glyph, size, phase and stretch the frame would draw it at, so a
+/// worker draws it without shaping.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RasterJob {
     pub key: CellKey,
+    pub face: FaceId,
+    pub glyph: GlyphId,
     pub size: Scale,
+    pub phase: Phase,
+    pub stretch: Stretch,
 }
 
 /// **A glyph's coverage as a worker drew it**: where its mask goes and the
-/// glyph, none until a job is drawn, and one coverage byte per pixel of the
-/// mask.
+/// glyph, none until a job is drawn, and the mask's coverage bytes, as the
+/// atlas holds them.
 #[derive(Clone, Debug, Default)]
 pub struct RasterOut {
     pub fit: Option<Fit>,
     pub glyph: Option<GlyphId>,
-    pub coverage: Vec<Coverage>,
+    pub coverage: Vec<u8>,
+}
+
+/// **A raster worker's own state**: the face list it draws from and its own
+/// variation points and scratch. It holds no atlas.
+pub struct RasterStage<'f, 'a> {
+    faces: &'f [Face<'a>],
+    list: FaceList,
+    var: Vec<VarPoint>,
+    scratch: Vec<f32>,
+    stale: Tally,
+}
+
+impl<'f, 'a> RasterStage<'f, 'a> {
+    /// A stage drawing from `faces`, handed as `list`.
+    pub fn new(faces: &'f [Face<'a>], list: FaceList) -> RasterStage<'f, 'a> {
+        RasterStage {
+            faces,
+            list,
+            var: Vec::new(),
+            scratch: Vec::new(),
+            stale: Tally::default(),
+        }
+    }
+
+    /// Jobs dropped because they named a face list not its own.
+    pub fn stale(&self) -> Tally {
+        self.stale
+    }
+}
+
+/// **What a raster step did with its job.**
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stepped {
+    /// Its coverage is in the output.
+    Drawn,
+    /// Its outline has no coverage to draw: refused, or no mask fits.
+    Undrawn,
+    /// It named another face list, and was dropped and counted.
+    Stale,
+}
+
+/// **One job drawn into `out`**: its face found in the stage's own list,
+/// and its coverage drawn as the atlas draws it. A job from another list is
+/// dropped and counted in [`RasterStage::stale`], never drawn with the face
+/// at its place in this one.
+pub fn raster_step(
+    stage: &mut RasterStage<'_, '_>,
+    job: &RasterJob,
+    out: &mut RasterOut,
+) -> Stepped {
+    let face = match stage.faces.get(job.face.ix.index()) {
+        Some(face) if job.face.list == stage.list => face,
+        _ => {
+            stage.stale.bump();
+            return Stepped::Stale;
+        }
+    };
+    out.glyph = Some(job.glyph);
+    let stretch = (job.stretch.xf(), job.stretch.yf());
+    let drawn = draw_coverage(
+        (&mut stage.var, &mut stage.scratch, &mut out.coverage),
+        face,
+        job.glyph,
+        (job.size, job.phase, stretch),
+    );
+    match drawn {
+        Ok(fit) => {
+            out.fit = Some(fit);
+            Stepped::Drawn
+        }
+        Err(_) => {
+            out.fit = None;
+            Stepped::Undrawn
+        }
+    }
 }
 
 /// **A worker's answer**: the job's key and the coverage it drew, lent until

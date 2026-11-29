@@ -20,6 +20,32 @@ impl FaceIx {
     }
 }
 
+/// **Which face list a stack draws from**: minted once by the holder that
+/// hands a new list, and never reused, so a face named under one list is
+/// never taken for the face at its place in another. A stack rebuilt from
+/// the same list keeps it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct FaceList(u32);
+
+impl FaceList {
+    /// The first list a holder hands.
+    pub const FIRST: FaceList = FaceList(0);
+
+    /// The list handed after this one.
+    #[must_use]
+    pub fn next(self) -> FaceList {
+        FaceList(self.0.wrapping_add(1))
+    }
+}
+
+/// **A face as every thread drawing from one face list names it**: the list
+/// and the face's place in it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct FaceId {
+    pub list: FaceList,
+    pub ix: FaceIx,
+}
+
 /// Which face a cell's text is drawn from, from its bold and italic.
 /// `SGR 2` faint is not a weight here: it is drawn as a dimmer colour.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]

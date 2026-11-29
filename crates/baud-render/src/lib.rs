@@ -199,7 +199,8 @@ pub use overlay::{
 };
 pub use picture::{PICTURE_COLOURS, Pictured, Pictures};
 pub use raster::{
-    GlyphWaits, Pushed, RasterFrame, RasterJob, RasterLink, RasterOut, Rastered, WaitBudget, Waited,
+    GlyphWaits, Pushed, RasterFrame, RasterJob, RasterLink, RasterOut, RasterStage, Rastered,
+    Stepped, WaitBudget, Waited, raster_step,
 };
 pub use rebreak::{Display, WordWrap};
 pub use redraw::{REDRAW_ROWS, Redraw, RowSet};
@@ -221,8 +222,8 @@ pub use select::{
 };
 pub use splash::{SplashLook, SplashPhase};
 pub use stack::{
-    EmojiDefault, FaceIx, FaceRole, FaceStyle, FaceTable, FontSlot, Presentation, Stack, TextFace,
-    narrower_widths,
+    EmojiDefault, FaceId, FaceIx, FaceList, FaceRole, FaceStyle, FaceTable, FontSlot, Presentation,
+    Stack, TextFace, narrower_widths,
 };
 pub use status::{Leaving, StatusMarks};
 pub use stress_data::{STRESS_SKIP_BLOCKS, STRESS_SKIP_INDEX};
