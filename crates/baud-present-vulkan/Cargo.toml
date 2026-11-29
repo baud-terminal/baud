@@ -48,4 +48,8 @@ baud-present-vulkan = { path = ".", features = ["test-hooks", "gate-count"] }
 baud-core = { workspace = true }
 baud-domain = { workspace = true }
 baud-font = { workspace = true }
-baud-render = { workspace = true }
+# **The renderer's counters, on for these tests alone**
+# (`crates/baud-render/src/counters.rs`): the caret frame's test in
+# `src/present.rs` reads what a frame built through them, and fails to compile
+# without them rather than reading zeros.
+baud-render = { workspace = true, features = ["counters"] }

@@ -1305,4 +1305,76 @@ mod tests {
             "the frame after one made ready and dropped"
         );
     }
+
+    /// The frames that warm the cell path: each set's first frame copies
+    /// the whole window into it, and one frame more draws over the last
+    /// list both sets agree with.
+    const WARM: usize = SETS + 1;
+
+    /// The caret frames counted once the path is warm.
+    const CARET_FRAMES: usize = 4;
+
+    /// **A caret frame copies and compares no cell** (the row-2 bound, on
+    /// the cell path as the Linux driver builds it): once each set holds
+    /// the screen, a frame with nothing written since its seal, as a
+    /// cursor's blink is, copies no cell into its set and compares none, at
+    /// the copy of the window, the conversion or the sized lines. The
+    /// build is the same over either memory arm: it writes the lent slices,
+    /// in place or staged. The control: the first frame copies into its
+    /// set. Named break: a set nothing wrote since its seal copied again
+    /// whole.
+    #[test]
+    fn a_caret_frame_copies_and_compares_no_cell() {
+        use baud_render::Tally;
+        use baud_render::counters::{self, Counter, Site};
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../baud-font/tests/fonts/JetBrainsMono-Regular.ttf"
+        );
+        let data = std::fs::read(path).expect("the face");
+        let faces = [baud_font::Face::parse(&data).expect("the face")];
+        let mut r = Renderer::new(
+            Stack::new(&faces).expect("a stack"),
+            PxSize::of(14.0).expect("a size"),
+            Theme::dark(),
+            Blend::Native,
+            Cols::of_index(usize::from(WS.ws_col)),
+            Rows::of_index(usize::from(WS.ws_row)),
+        )
+        .expect("a renderer");
+        let mut owned = Owned::new(&WS);
+        let mut t = Term::new(owned.storage(), &WS);
+        let text = b"hello\r\nworld";
+        t.write_at(BytePos::ZERO, text);
+        t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+        let mut heap = Heap::of(&t);
+        let mut cells = CellState::new(GlyphMap::over(&mut heap.map).into_parts().1);
+        counters::take();
+        let costs: Vec<_> = (0..WARM + CARET_FRAMES)
+            .map(|_| {
+                changed(&mut cells, &mut heap, &mut r, &mut t, Then::Commit);
+                counters::take()
+            })
+            .collect();
+        assert_ne!(
+            costs
+                .first()
+                .map(|c| c.at(Site::Screens, Counter::CellsCopied)),
+            Some(Tally::default()),
+            "the control: the first frame copies into its set"
+        );
+        for (k, cost) in costs.iter().enumerate().skip(WARM) {
+            for site in [Site::Screens, Site::Convert, Site::Sized] {
+                for c in [Counter::CellsCompared, Counter::CellsCopied] {
+                    assert_eq!(
+                        cost.at(site, c),
+                        Tally::default(),
+                        "caret frame {k}: {} at {}",
+                        c.name(),
+                        site.name()
+                    );
+                }
+            }
+        }
+    }
 }
