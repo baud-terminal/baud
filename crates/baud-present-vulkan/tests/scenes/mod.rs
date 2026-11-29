@@ -581,6 +581,7 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
             styles: &styles[..],
             moving: (Elems(frame.moving.0), Elems(frame.moving.1)),
             map_gen,
+            map_written: map.as_ref().expect("the map").written(),
         };
         let mut drawing = Drawing {
             gpu: self.gpu,

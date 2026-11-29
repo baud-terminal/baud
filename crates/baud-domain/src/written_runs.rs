@@ -236,9 +236,186 @@ impl<T> WriteOnly<T> for MarkedSlice<'_, T> {
     }
 }
 
+/// **The count of marks a [`StampedRuns`] has taken**, the last one's: a
+/// device copy given at a stamp holds every write up to it. Counted in a
+/// `u64`, which a mark each nanosecond would take 584 years to wrap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WriteStamp(u64);
+
+/// **The element runs written into memory any number of device copies are
+/// given at their own times**, each stamped with its last mark: a copy owes
+/// the runs stamped after the stamp it was given. A run joins the last one
+/// where it meets it and takes the later stamp, so the stamps only rise
+/// along the runs and a copy given between two joined writes owes the
+/// joined run whole, never less. Past [`StampedRuns::CAP`] runs, or for a run
+/// past `u32`, the runs spill: the spill takes a stamp of its own, every
+/// copy given before it owes the whole once, and runs start again after it.
+#[derive(Debug)]
+pub struct StampedRuns {
+    runs: [Range<u32>; StampedRuns::CAP],
+    stamps: [WriteStamp; StampedRuns::CAP],
+    len: usize,
+    now: WriteStamp,
+    spilled: WriteStamp,
+    spills: u64,
+}
+
+impl Default for StampedRuns {
+    fn default() -> StampedRuns {
+        StampedRuns::new()
+    }
+}
+
+impl StampedRuns {
+    /// The runs kept before they spill to the whole.
+    pub const CAP: usize = 256;
+
+    /// No write yet: a copy never given owes the whole.
+    pub fn new() -> StampedRuns {
+        StampedRuns {
+            runs: [const { 0..0 }; Self::CAP],
+            stamps: [WriteStamp(0); Self::CAP],
+            len: 0,
+            now: WriteStamp(0),
+            spilled: WriteStamp(0),
+            spills: 0,
+        }
+    }
+
+    /// **`r` written**, at the next stamp.
+    pub fn mark(&mut self, r: Range<u32>) {
+        if r.is_empty() {
+            return;
+        }
+        self.now = WriteStamp(self.now.0.saturating_add(1));
+        if let Some(last) = self.len.checked_sub(1) {
+            let run = &mut self.runs[last];
+            if r.start <= run.end && run.start <= r.end {
+                run.start = run.start.min(r.start);
+                run.end = run.end.max(r.end);
+                self.stamps[last] = self.now;
+                return;
+            }
+        }
+        match (self.runs.get_mut(self.len), self.stamps.get_mut(self.len)) {
+            (Some(run), Some(stamp)) => {
+                *run = r;
+                *stamp = self.now;
+                self.len += 1;
+            }
+            _ => self.spill(),
+        }
+    }
+
+    /// **Every element written**, at the next stamp: the runs spill.
+    pub fn mark_all(&mut self) {
+        self.now = WriteStamp(self.now.0.saturating_add(1));
+        self.spill();
+    }
+
+    fn spill(&mut self) {
+        self.spilled = self.now;
+        self.len = 0;
+        self.spills = self.spills.wrapping_add(1);
+    }
+
+    /// **What a copy given at `given` owes**: the runs stamped after it,
+    /// none for a copy given the latest stamp; the whole for a copy never
+    /// given or given before the last spill.
+    pub fn owes(&self, given: Option<WriteStamp>) -> RunsOwed<'_> {
+        match given {
+            Some(g) if g >= self.spilled => {
+                let stamps = &self.stamps[..self.len];
+                RunsOwed::Runs(&self.runs[stamps.partition_point(|&s| s <= g)..self.len])
+            }
+            _ => RunsOwed::Whole,
+        }
+    }
+
+    /// The stamp of the last write: what a copy given now holds.
+    pub fn latest(&self) -> WriteStamp {
+        self.now
+    }
+
+    /// Times the runs spilled to the whole.
+    pub fn spills(&self) -> u64 {
+        self.spills
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A copy owes exactly the runs stamped after it was given**, and a
+    /// copy given the latest stamp owes nothing.
+    #[test]
+    fn a_copy_owes_the_runs_written_after_it_was_given() {
+        let mut runs = StampedRuns::new();
+        assert_eq!(runs.owes(None), RunsOwed::Whole, "never given");
+        runs.mark(10..11);
+        let first = runs.latest();
+        runs.mark(20..21);
+        runs.mark(30..31);
+        assert_eq!(runs.owes(Some(first)), RunsOwed::Runs(&[20..21, 30..31]));
+        assert_eq!(
+            runs.owes(Some(runs.latest())),
+            RunsOwed::Runs(&[]),
+            "given the latest"
+        );
+    }
+
+    /// **A joined run takes the later stamp**: a copy given between the two
+    /// writes owes the joined run whole.
+    #[test]
+    fn a_joined_run_is_owed_whole_to_a_copy_given_between_its_writes() {
+        let mut runs = StampedRuns::new();
+        runs.mark(4..6);
+        let between = runs.latest();
+        runs.mark(6..8);
+        assert_eq!(
+            runs.owes(Some(between)),
+            RunsOwed::Runs(core::slice::from_ref(&(4..8)))
+        );
+    }
+
+    /// **The spill is a stamp of its own**: past the cap a copy given before
+    /// it owes the whole once, and one given after it owes runs again.
+    #[test]
+    fn a_copy_given_before_the_spill_owes_the_whole_once() {
+        let mut runs = StampedRuns::new();
+        runs.mark(0..1);
+        let before = runs.latest();
+        for i in 1..=StampedRuns::CAP {
+            let at = u32::try_from(2 * i).expect("a small index");
+            runs.mark(at..at + 1);
+        }
+        assert_eq!(runs.spills(), 1, "the 257th run spilled");
+        assert_eq!(runs.owes(Some(before)), RunsOwed::Whole);
+        let after = runs.latest();
+        runs.mark(1..2);
+        assert_eq!(
+            runs.owes(Some(after)),
+            RunsOwed::Runs(core::slice::from_ref(&(1..2))),
+            "runs again after it"
+        );
+    }
+
+    /// **The stamp only rises**, one a mark, and a whole mark spills.
+    #[test]
+    fn the_stamp_rises_with_each_mark() {
+        let mut runs = StampedRuns::new();
+        let start = runs.latest();
+        runs.mark(0..1);
+        let one = runs.latest();
+        runs.mark_all();
+        assert!(start < one && one < runs.latest());
+        assert_eq!(
+            runs.owes(Some(one)),
+            RunsOwed::Whole,
+            "given before the whole mark"
+        );
+    }
 
     /// **Writes join into runs, and the runs are owed only to the build
     /// they are based on**: two touching writes are one run, a gap starts

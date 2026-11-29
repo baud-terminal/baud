@@ -25,6 +25,7 @@ use crate::instance::Screen;
 use crate::picture::Pictured;
 use crate::renderer::{BlinkPhases, PairRole, Renderer, Single};
 use crate::units::Tally;
+use baud_domain::StampedRuns;
 use baud_domain::TermRead;
 use baud_domain::contrast::CurveRow;
 use baud_domain::themefile::CellPaint;
@@ -451,6 +452,9 @@ pub struct MapStats {
 pub struct GlyphMap<'m> {
     entries: &'m mut [MapEntry],
     generation: MapGeneration,
+    /// **The entries each write touched, stamped**, so a device copy given at
+    /// a stamp owes the runs written after it ([`GlyphMap::written`]).
+    written: Box<StampedRuns>,
     /// The atlas's grow count the entries were resolved against; a grown
     /// atlas has moved every slot.
     grown: Tally,
@@ -490,6 +494,7 @@ pub struct GlyphMap<'m> {
 /// same entries by [`GlyphMap::resume`].
 pub struct MapKept {
     generation: MapGeneration,
+    written: Box<StampedRuns>,
     grown: Tally,
     stats: MapStats,
     several: Vec<(Row, Col)>,
@@ -500,6 +505,13 @@ pub struct MapKept {
     kept: Option<Kept>,
     row_pairs: Vec<Candidate>,
     row_listed: Vec<(Row, Col)>,
+}
+
+impl MapKept {
+    /// The map's stamped runs, as [`GlyphMap::written`] answers them.
+    pub fn written(&self) -> &StampedRuns {
+        &self.written
+    }
 }
 
 /// **What the lists a walk left were walked over**: the screen's width and
@@ -582,6 +594,7 @@ impl<'m> GlyphMap<'m> {
         GlyphMap {
             entries,
             generation: MapGeneration::default(),
+            written: Box::new(StampedRuns::new()),
             grown: Tally::default(),
             stats: MapStats::default(),
             several: Vec::new(),
@@ -629,6 +642,7 @@ impl<'m> GlyphMap<'m> {
     pub fn into_parts(self) -> (&'m mut [MapEntry], MapKept) {
         let kept = MapKept {
             generation: self.generation,
+            written: self.written,
             grown: self.grown,
             stats: self.stats,
             several: self.several,
@@ -656,6 +670,7 @@ impl<'m> GlyphMap<'m> {
         );
         GlyphMap {
             entries,
+            written: kept.written,
             generation: kept.generation,
             grown: kept.grown,
             stats: kept.stats,
@@ -696,8 +711,23 @@ impl<'m> GlyphMap<'m> {
         &self.several
     }
 
+    /// Entry `i` written, stamped.
+    fn wrote(&mut self, i: MapSlot) {
+        match u32::try_from(i.0) {
+            Ok(at) => self.written.mark(at..at + 1),
+            Err(_) => self.written.mark_all(),
+        }
+    }
+
+    /// **The entries each write touched, stamped**: what a device copy
+    /// given at a stamp owes.
+    pub fn written(&self) -> &StampedRuns {
+        &self.written
+    }
+
     fn clear(&mut self) {
         self.entries.fill(MapEntry::EMPTY);
+        self.written.mark_all();
         self.stats.live = Tally::default();
         self.decomposed = Tally::default();
         self.reach = Reach::NONE;
@@ -759,6 +789,7 @@ impl<'m> GlyphMap<'m> {
                     self.reach = self.reach.with(&entry);
                 }
                 self.entries[i.0] = entry;
+                self.wrote(i);
                 return;
             }
             if held == CellKey::EMPTY {
@@ -777,6 +808,7 @@ impl<'m> GlyphMap<'m> {
         for _ in 0..MAP_SLOTS {
             if self.entries[i.0].key == CellKey::EMPTY {
                 self.entries[i.0] = entry;
+                self.wrote(i);
                 self.stats.live.bump();
                 return;
             }

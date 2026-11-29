@@ -507,10 +507,10 @@ pub struct Screens {
     /// **The cells each set's build wrote into its copy**, begun when
     /// the set's build begins ([`Screens::begin_written`]): what a staged
     /// upload owes the device copy that set was last given.
-    written: [WrittenRuns; SETS],
+    written: Box<[WrittenRuns; SETS]>,
     /// **The slots each set's build wrote into its resolved table**, begun
     /// with its cells.
-    styles_written: [WrittenRuns; SETS],
+    styles_written: Box<[WrittenRuns; SETS]>,
     /// Each set's copy as its last build left it, which a build's writes
     /// are checked against ([`Screens::check_written`]).
     #[cfg(debug_assertions)]
@@ -574,8 +574,8 @@ impl Screens {
             changed: Vec::new(),
             differ: None,
             lending: Lending::default(),
-            written: core::array::from_fn(|_| WrittenRuns::new()),
-            styles_written: core::array::from_fn(|_| WrittenRuns::new()),
+            written: Box::new(core::array::from_fn(|_| WrittenRuns::new())),
+            styles_written: Box::new(core::array::from_fn(|_| WrittenRuns::new())),
             #[cfg(debug_assertions)]
             seen: core::array::from_fn(|_| Vec::new()),
             #[cfg(debug_assertions)]

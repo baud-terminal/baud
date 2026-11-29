@@ -29,8 +29,8 @@ use crate::vk::Has;
 use ash::vk;
 use baud_domain::themefile::CellPaint;
 use baud_domain::{
-    Col, Cols, CursorStyle, PackedCell, Row, RowRot, Rows, RunsOwed, Stride, WrittenRuns,
-    WrittenSerial,
+    Col, Cols, CursorStyle, PackedCell, Row, RowRot, Rows, RunsOwed, StampedRuns, Stride,
+    WriteStamp, WrittenRuns, WrittenSerial,
 };
 use baud_font::Px as FontPx;
 use baud_present_wayland::dmabuf::Point;
@@ -458,9 +458,13 @@ pub struct CellMemory {
     arm: Arm,
     sets: Vec<CellSet>,
     maps: [Lent<MapEntry>; 2],
-    /// Under staging, each map's entries as its device buffer was last
-    /// given them: none before the first copy.
-    given: [Vec<Option<MapEntry>>; 2],
+    /// Under staging, the stamp of the map's writes each device buffer was
+    /// last given: none before the first copy.
+    map_given: [Option<WriteStamp>; 2],
+    /// Each map buffer's entries as it was last given, which what a frame
+    /// owes it is checked against.
+    #[cfg(debug_assertions)]
+    map_seen: [Vec<MapEntry>; 2],
     pool: vk::DescriptorPool,
     /// Set 1 of both layouts: the sheets and the curves.
     atlas: vk::DescriptorSet,
@@ -635,6 +639,9 @@ pub struct CellDraw<'a> {
     /// The glyph map's generation: a frame read through other entries
     /// draws whole.
     pub map_gen: MapGeneration,
+    /// The map's writes, stamped (`GlyphMap::written`): what a staged frame
+    /// owes a device map given at an earlier stamp.
+    pub map_written: &'a StampedRuns,
 }
 
 /// How the cursor is drawn, as the shaders switch on it.
@@ -1137,7 +1144,9 @@ impl CellMemory {
             arm,
             sets,
             maps: [map0, map1],
-            given: [vec![None; MAP_SLOTS], vec![None; MAP_SLOTS]],
+            map_given: [None; 2],
+            #[cfg(debug_assertions)]
+            map_seen: [Vec::new(), Vec::new()],
             pool,
             atlas,
             atlas_bound: None,
@@ -1543,29 +1552,21 @@ impl CellMemory {
         s.map_bound = Some(side);
     }
 
-    /// **The live map's entries owed where they differ from those its
-    /// device buffer was last given**: every one the first time, the ones
-    /// inserted since after. Nothing in place.
-    fn owe_map(&mut self, (entries, side): (&[MapEntry], MapSide)) {
+    /// **The live map's entries written since its device buffer was last
+    /// given**: every one the first time, the runs stamped after its stamp
+    /// after, none when it holds the latest. Nothing in place. Reads no
+    /// entry; in builds with debug assertions, every entry that differs
+    /// from the buffer's last copy is checked to be one it owes.
+    fn owe_map(&mut self, (entries, side): (&[MapEntry], MapSide), written: &StampedRuns) {
         if self.arm == Arm::InPlace {
             return;
         }
-        let (lent, given) = (side.of(&mut self.maps), side.of(&mut self.given));
-        let mut run: Option<usize> = None;
-        for (i, (e, g)) in entries.iter().zip(given.iter_mut()).enumerate() {
-            match (*g == Some(*e), run) {
-                (false, None) => run = Some(i),
-                (true, Some(from)) => {
-                    lent.owe(from..i);
-                    run = None;
-                }
-                _ => {}
-            }
-            *g = Some(*e);
-        }
-        if let Some(from) = run {
-            lent.owe(from..entries.len());
-        }
+        let given = side.of(&mut self.map_given);
+        let owed = written.owes(*given);
+        *given = Some(written.latest());
+        #[cfg(debug_assertions)]
+        check_map_owed(side.of(&mut self.map_seen), entries, owed);
+        owe_runs(side.of(&mut self.maps), owed, Elems(entries.len()));
     }
 }
 
@@ -2077,7 +2078,7 @@ impl Gpu {
         sheets.bring(self, atlas)?;
         mem.bind_atlas(d, sheets);
         mem.bind_map(d, input.set, input.map.1);
-        mem.owe_map(input.map);
+        mem.owe_map(input.map, input.map_written);
         mem.images_skipped.0 += prepared.images;
         let (cu, kind, metrics, frame_px) = (
             prepared.cu,
@@ -2713,4 +2714,18 @@ fn owe_runs<T: Plain>(lent: &mut Lent<T>, owed: RunsOwed<'_>, Elems(whole): Elem
             }
         }
     }
+}
+
+/// **Every entry of `now` that differs from `seen` is one `owed` names**:
+/// a map write that took no stamp is one a staged frame would not send.
+/// `now` is kept in `seen` for the next frame.
+#[cfg(debug_assertions)]
+fn check_map_owed(seen: &mut Vec<MapEntry>, now: &[MapEntry], owed: RunsOwed<'_>) {
+    if let (RunsOwed::Runs(runs), true) = (owed, seen.len() == now.len()) {
+        let named = |i: usize| u32::try_from(i).is_ok_and(|i| runs.iter().any(|r| r.contains(&i)));
+        let unowed = (0..now.len()).find(|&i| seen[i] != now[i] && !named(i));
+        assert_eq!(unowed, None, "a map entry was written with no stamp");
+    }
+    seen.clear();
+    seen.extend_from_slice(now);
 }

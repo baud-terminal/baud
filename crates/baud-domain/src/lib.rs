@@ -346,7 +346,9 @@ pub use vs16::Vs16Width;
 pub use vt::*;
 pub use width::*;
 pub use write_combined::*;
-pub use written_runs::{MarkedSlice, RunsOwed, WrittenRuns, WrittenSerial};
+pub use written_runs::{
+    MarkedSlice, RunsOwed, StampedRuns, WriteStamp, WrittenRuns, WrittenSerial,
+};
 
 #[cfg(test)]
 mod endian_gates {

@@ -668,3 +668,50 @@ fn staged_sgr_uploads_one_resolved() {
         "a new rendition uploads its one slot more than a plain character: {sent:?}"
     );
 }
+
+/// **Staged, a new glyph uploads its one map entry, and an unchanged frame
+/// none**: after the set was given the screen and a character already in
+/// the map its row, a character the map has no entry for uploads exactly
+/// one entry more; the unchanged frame after it sends its `CU` alone.
+#[test]
+fn staged_map_insert_owes_its_slot() {
+    let gpu = lavapipe();
+    let data = jetbrains_mono();
+    let faces = [Face::parse(&data).expect("the face")];
+    let mut owned = Owned::new(&WS);
+    let mut t = Term::new(owned.storage(), &WS);
+    let mut arms = Arms::new(&gpu, Arm::Staging, renderer(&faces), &t);
+    let steps: [&[u8]; 5] = [&screen(text), b"", b"e", b"Z", b""];
+    let sent: Vec<u64> = steps
+        .iter()
+        .map(|bytes| {
+            feed(&mut t, bytes);
+            arms.build(&mut t);
+            arms.with_frame(&t, |d, input| {
+                let (w, h) = d.renderer.whole_size();
+                let target = d
+                    .gpu
+                    .target(Px(w.value()), Px(h.value()))
+                    .expect("a target");
+                let before = d.mem.uploaded();
+                d.draw(input, &target);
+                let s = d.mem.uploaded().0 - before.0;
+                d.mem.forget(d.gpu, &target);
+                d.gpu.drop_target(target);
+                s
+            })
+        })
+        .collect();
+    let cu = u64::try_from(4 * CU_WORDS).expect("bytes");
+    let entry = u64::try_from(MapEntry::BYTES).expect("bytes");
+    assert_eq!(
+        sent[1], cu,
+        "the premise: an unchanged frame sends its CU alone: {sent:?}"
+    );
+    assert_eq!(
+        sent[3].checked_sub(sent[2]),
+        Some(entry),
+        "a new glyph uploads its one entry more than a known one: {sent:?}"
+    );
+    assert_eq!(sent[4], cu, "the frame after uploads no entry: {sent:?}");
+}

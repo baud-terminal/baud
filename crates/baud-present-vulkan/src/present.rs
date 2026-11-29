@@ -386,7 +386,7 @@ impl CellState {
         let (reach, map_gen) = (map.reach(), map.generation());
         let (entries, kept) = map.into_parts();
         self.map = Some(kept);
-        let Some(frame) = frame else {
+        let (Some(frame), Some(kept)) = (frame, self.map.as_ref()) else {
             return Err(Failed::Outside);
         };
         let at = frame.at.0;
@@ -421,6 +421,7 @@ impl CellState {
             styles,
             moving: (Elems(frame.moving.0), Elems(frame.moving.1)),
             map_gen,
+            map_written: kept.written(),
         };
         let mut prepared = Prepared::with(renderer, input, size, &mut self.last);
         prepared.cold = frame.cold;
