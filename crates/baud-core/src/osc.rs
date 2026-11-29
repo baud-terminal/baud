@@ -1008,7 +1008,13 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
             // the cut, and this the request not honoured.
             Osc::Cut => self.unsupported_total += 1,
             Osc::KittyClipRead { id } => self.clip_read_refused(id),
-            Osc::KittyNotifyMalformed | Osc::Unsupported => {
+            Osc::KittyNotifyMalformed
+            | Osc::KittyClipWrite { .. }
+            | Osc::KittyClipData { .. }
+            | Osc::KittyClipEnd
+            | Osc::KittyClipAlias { .. }
+            | Osc::KittyClipWriteRefused(_)
+            | Osc::Unsupported => {
                 self.strings_ignored += 1;
                 self.unsupported_total += 1;
             }
@@ -1023,8 +1029,7 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
     /// altered: that read is refused unanswered.
     fn clip_read_refused(&mut self, id: Option<&[u8]>) {
         self.clipboard_reads_refused += 1;
-        let mut buf = [0; NOTICE_ID_MAX];
-        let id = match id.map(|i| sanitised_id(i, &mut buf)) {
+        let id = match id.map(ReplyId::new) {
             None => None,
             Some(Some(i)) => Some(i),
             Some(None) => return,
@@ -1034,7 +1039,7 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
         b.put(b"5522;type=read:status=EPERM");
         if let Some(i) = id {
             b.put(b":id=");
-            b.put(i);
+            b.put(i.as_bytes());
         }
         b.finish();
     }

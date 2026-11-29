@@ -654,26 +654,6 @@ impl<'a> NoticeMeta<'a> {
     }
 }
 
-/// An id with every byte outside `[a-zA-Z0-9_\-+.]` removed, written into
-/// `out`: kitty's own sanitiser removes them (`sanitize_id`, `[[source:
-/// kitty-notifications-py]]`), one of the two the text allows. `None` when
-/// what is left does not fit, which refuses the notification rather than
-/// echo a different id. `OSC 5522` echoes its id by the same rule
-/// (`[[source: kitty-clipboard]]` 245-252).
-pub fn sanitised_id<'o>(id: &[u8], out: &'o mut [u8; NOTICE_ID_MAX]) -> Option<&'o [u8]> {
-    let mut n = 0;
-    for &b in id {
-        if b.is_ascii_alphanumeric() || b"_-+.".contains(&b) {
-            if n == NOTICE_ID_MAX {
-                return None;
-            }
-            out[n] = b;
-            n += 1;
-        }
-    }
-    Some(&out[..n])
-}
-
 // ---------------------------------------------------------------- the desk
 
 /// Where in the area a string lies: its start and its length.
@@ -1556,14 +1536,11 @@ impl NoticeDesk {
         let NoticeMeta::Keys(k) = NoticeMeta::parse(meta) else {
             return self.refuse(NoticeRefusal::Malformed);
         };
-        let mut idbuf = [0u8; NOTICE_ID_MAX];
-        let id = match k.id {
-            Some(i) => match sanitised_id(i, &mut idbuf) {
-                Some(s) => s,
-                None => return self.refuse(NoticeRefusal::TooLong),
-            },
-            None => b"",
+        let rid = match k.id.map(crate::ReplyId::new) {
+            Some(None) => return self.refuse(NoticeRefusal::TooLong),
+            r => r.flatten(),
         };
+        let id = rid.as_ref().map_or(&b""[..], crate::ReplyId::as_bytes);
         match k.payload {
             Payload::Query => {
                 let Some(s) = self.support else {
@@ -1717,8 +1694,8 @@ impl NoticeDesk {
         }
         let after_names = s + NOTICE_NAME_MAX * (2 + NOTICE_ICON_NAMES);
         if let Some(g) = k.icon_key {
-            let mut buf = [0u8; NOTICE_ID_MAX];
-            if let Some(g) = sanitised_id(g, &mut buf) {
+            if let Some(r) = crate::ReplyId::new(g) {
+                let g = r.as_bytes();
                 area[after_names..after_names + g.len()].copy_from_slice(g);
                 a.lens.icon_key = g.len();
             }
@@ -2370,14 +2347,11 @@ fn id_of<'a>(area: &'a [u8], l: Layout, a: &Assembly) -> &'a [u8] {
 /// (`parse_metadata`, `[[source: kitty-notifications-py]]`), no id matching
 /// no id.
 fn continues(area: &[u8], l: Layout, a: &Assembly, id: Option<&[u8]>) -> bool {
-    let mut buf = [0u8; NOTICE_ID_MAX];
-    let want = match id {
-        Some(i) => match sanitised_id(i, &mut buf) {
-            Some(w) => w,
-            None => return false,
-        },
-        None => b"",
+    let rid = match id.map(crate::ReplyId::new) {
+        Some(None) => return false,
+        r => r.flatten(),
     };
+    let want = rid.as_ref().map_or(&b""[..], crate::ReplyId::as_bytes);
     id_of(area, l, a) == want
 }
 
@@ -2589,14 +2563,6 @@ mod tests {
         };
         assert_eq!(k.occasion, None);
         assert_eq!(k.payload, Payload::Unknown);
-    }
-
-    #[test]
-    fn ids_are_sanitised_and_refused_when_too_long() {
-        let mut b = [0u8; NOTICE_ID_MAX];
-        assert_eq!(sanitised_id(b"a$b(c)", &mut b), Some(&b"abc"[..]));
-        let long = [b'a'; NOTICE_ID_MAX + 1];
-        assert_eq!(sanitised_id(&long, &mut b), None);
     }
 
     #[test]

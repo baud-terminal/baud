@@ -1,6 +1,6 @@
 //! The MIME types of a kitty clipboard write, `[[source: kitty-clipboard]]`.
 
-use baud_domain::{KittyWriteStatus, MimePart, MimeParts, MimeRefusal, MimeType};
+use baud_domain::{ClipParts, KittyWriteStatus, MimeRefusal, MimeType};
 
 /// **A `MimeType` is built only by `parse`, which refuses a malformed type
 /// (`EINVAL`) and an overlong one (`EFBIG`)**, and a write holds at most
@@ -46,14 +46,20 @@ fn a_mime_type_is_built_only_by_parse() {
     assert_eq!(MimeRefusal::TooLong.status(), KittyWriteStatus::Efbig);
     assert_eq!(MimeRefusal::TooMany.status(), KittyWriteStatus::Efbig);
 
-    let part = MimePart {
-        mime: MimeType::parse(b"text/plain").expect("a type"),
-        data: b"x",
-    };
-    let sixteen = [part; 16];
-    assert_eq!(MimeParts::new(&sixteen).map(|p| p.parts().len()), Ok(16));
-    let seventeen = [part; 17];
-    assert_eq!(MimeParts::new(&seventeen), Err(MimeRefusal::TooMany));
+    let mut area = [0u8; 64];
+    let mut w = ClipParts::new();
+    for i in 0..16u8 {
+        let name = [b't', b'e', b'x', b't', b'/', b'a' + i];
+        let t = MimeType::parse(&name).expect("a type");
+        assert_eq!(w.data(&mut area, t, b"eA=="), Ok(()));
+    }
+    let sixteen = w.end(&area).expect("sixteen parts");
+    assert_eq!(sixteen.parts(&area).map(|p| p.len()), Some(16));
+    let seventeenth = MimeType::parse(b"text/q").expect("a type");
+    assert_eq!(
+        w.data(&mut area, seventeenth, b"eA=="),
+        Err(KittyWriteStatus::Efbig)
+    );
 
     let tokens = [
         (KittyWriteStatus::Done, &b"DONE"[..]),

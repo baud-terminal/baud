@@ -1,6 +1,7 @@
 #[cfg(feature = "alloc")]
 mod activation_token;
 mod charset;
+mod clip_write;
 mod clipboard;
 mod crm;
 mod csi;
@@ -57,6 +58,7 @@ mod xres;
 #[cfg(feature = "alloc")]
 pub use activation_token::*;
 pub use charset::*;
+pub use clip_write::*;
 pub use clipboard::*;
 pub use crm::*;
 pub use csi::*;

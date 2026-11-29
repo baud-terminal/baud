@@ -116,6 +116,30 @@ pub enum Osc<'a> {
     /// is padded base64 (`[[source: kitty-clipboard]]` 26-39), with its `id`
     /// as sent, not yet sanitised.
     KittyClipRead { id: Option<&'a [u8]> },
+    /// `OSC 5522 ; type=write[:loc=..][:id=..]`: a clipboard write opens, to
+    /// the selection `loc` names, its answers to echo `id`
+    /// (`[[source: kitty-clipboard]]` 105-125, 157-158, 245-252).
+    KittyClipWrite {
+        loc: crate::ClipLoc,
+        id: Option<crate::ReplyId>,
+    },
+    /// `type=wdata:mime=.. ; Pt`: one chunk of a write's part, its MIME type
+    /// decoded and checked, its data as sent (110-118).
+    KittyClipData {
+        mime: crate::MimeTypeBuf,
+        chunk: &'a [u8],
+    },
+    /// `type=wdata` with no MIME type and no data: the write ends (117).
+    KittyClipEnd,
+    /// `type=walias:mime=.. ; Pt`: the target's data is offered under each
+    /// name of the space-separated list `aliases` encodes, as sent (160-171).
+    KittyClipAlias {
+        target: crate::MimeTypeBuf,
+        aliases: &'a [u8],
+    },
+    /// A write packet whose metadata or MIME type is malformed or past a
+    /// bound: the status it is answered with (128-155).
+    KittyClipWriteRefused(crate::KittyWriteStatus),
     /// Recognised as an OSC and not acted on.
     Unsupported,
 }
@@ -1660,36 +1684,93 @@ impl<'a> Osc<'a> {
     }
 }
 
-/// `OSC 5522`'s body after `5522;`, as a read when it is one: metadata of
-/// `key=value` pairs separated by `:` whose `type` is `read`, then `;` and a
-/// payload of padded base64 (`[[source: kitty-clipboard]]` 26-39). A read
-/// whose payload is not padded base64 is ignored (38-39); a write is not
-/// acted on.
+/// `OSC 5522`'s body after `5522;`: metadata of `key=value` pairs separated
+/// by `:`, then `;` and a payload where the packet carries one
+/// (`[[source: kitty-clipboard]]` 26-39, 105-171). A read whose payload is
+/// not padded base64 is ignored (38-39). A write's packets come out typed,
+/// each MIME type decoded and checked and the data as sent; a write packet
+/// whose metadata is malformed or past a bound comes out as the status it
+/// is answered with. A write whose id is too long once sanitised is ignored,
+/// as a read's is, rather than answered with a different id.
 fn kitty_clip(rest: &[u8]) -> Osc<'_> {
-    let Some(i) = rest.iter().position(|&b| b == b';') else {
-        return Osc::Unsupported;
+    use crate::{ClipLoc, KittyWriteStatus, ReplyId};
+    let (meta, payload) = match rest.iter().position(|&b| b == b';') {
+        Some(i) => (&rest[..i], Some(&rest[i + 1..])),
+        None => (rest, None),
     };
-    let (meta, payload) = (&rest[..i], &rest[i + 1..]);
-    let mut kind = None;
-    let mut id = None;
+    let (mut kind, mut id, mut mime, mut loc) = (None, None, None, None);
     for pair in meta.split(|&b| b == b':') {
-        match pair.iter().position(|&b| b == b'=') {
-            Some(e) if pair[..e] == *b"type" => kind = Some(&pair[e + 1..]),
-            Some(e) if pair[..e] == *b"id" => id = Some(&pair[e + 1..]),
+        let Some(e) = pair.iter().position(|&b| b == b'=') else {
+            continue;
+        };
+        let v = &pair[e + 1..];
+        match &pair[..e] {
+            b"type" => kind = Some(v),
+            b"id" => id = Some(v),
+            b"mime" => mime = Some(v),
+            b"loc" => loc = Some(v),
             _ => {}
         }
     }
+    let refused = Osc::KittyClipWriteRefused;
+    match kind {
+        Some(b"read") => match payload {
+            Some(p) if padded(p) => Osc::KittyClipRead { id },
+            _ => Osc::Unsupported,
+        },
+        Some(b"write") => {
+            let loc = match loc {
+                None | Some(b"clipboard") => ClipLoc::Clipboard,
+                Some(b"primary") => ClipLoc::Primary,
+                Some(_) => return refused(KittyWriteStatus::Einval),
+            };
+            match id.map(ReplyId::new) {
+                Some(None) => Osc::Unsupported,
+                id => Osc::KittyClipWrite {
+                    loc,
+                    id: id.flatten(),
+                },
+            }
+        }
+        Some(b"wdata") => match (mime, payload.unwrap_or_default()) {
+            (None, b"") => Osc::KittyClipEnd,
+            (None, _) => refused(KittyWriteStatus::Einval),
+            (Some(m), chunk) => match mime_named(m) {
+                Ok(mime) => Osc::KittyClipData { mime, chunk },
+                Err(s) => refused(s),
+            },
+        },
+        Some(b"walias") => match mime.map(mime_named) {
+            Some(Ok(target)) => Osc::KittyClipAlias {
+                target,
+                aliases: payload.unwrap_or_default(),
+            },
+            Some(Err(s)) => refused(s),
+            None => refused(KittyWriteStatus::Einval),
+        },
+        _ => Osc::Unsupported,
+    }
+}
+
+/// Whether a read's payload is padded base64, and not empty.
+fn padded(payload: &[u8]) -> bool {
     let mut d = crate::base64::Base64::NEW;
-    let padded = payload.len().is_multiple_of(4)
+    payload.len().is_multiple_of(4)
         && !payload.is_empty()
         && payload
             .iter()
             .all(|&b| d.push(b) != crate::base64::Base64Step::Invalid)
-        && d.finish().is_ok();
-    match kind {
-        Some(b"read") if padded => Osc::KittyClipRead { id },
-        _ => Osc::Unsupported,
-    }
+        && d.finish().is_ok()
+}
+
+/// A write's `mime=` value, padded base64 of a MIME type, decoded and
+/// checked.
+fn mime_named(b64: &[u8]) -> Result<crate::MimeTypeBuf, crate::KittyWriteStatus> {
+    let mut out = [0u8; crate::MIME_MAX + 3];
+    let n = super::clip_write::decode_padded(b64, &mut out)?;
+    crate::MimeType::parse(&out[..n])
+        .map(crate::MimeTypeBuf::from)
+        .map_err(crate::MimeRefusal::status)
 }
 
 /// The `id=` value out of an `OSC 8` parameter field, if there is one.

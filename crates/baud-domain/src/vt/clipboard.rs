@@ -412,11 +412,13 @@ impl ClipboardRefusals {
     }
 }
 
-/// The longest MIME type an `OSC 5522` clipboard write names, in bytes.
-const MIME_NAME_MAX: usize = 256;
+/// The longest MIME type an `OSC 5522` clipboard request names, in bytes.
+pub const MIME_MAX: usize = 256;
+
+const MIME_NAME_MAX: usize = MIME_MAX;
 
 /// The most parts an `OSC 5522` clipboard write carries.
-const MIME_PARTS_MAX: usize = 16;
+pub const MIME_PARTS_MAX: usize = 16;
 
 /// The answer to an `OSC 5522` clipboard write, `[[source: kitty-clipboard]]`: one
 /// of seven, each sent as its [`token`](KittyWriteStatus::token). The terminal
@@ -499,6 +501,8 @@ pub struct MimeType<'a> {
     name: &'a [u8],
 }
 
+impl MimeType<'static> {}
+
 impl<'a> MimeType<'a> {
     /// `name` as a MIME type, or why it is refused.
     pub fn parse(name: &'a [u8]) -> Result<MimeType<'a>, MimeRefusal> {
@@ -543,39 +547,117 @@ pub struct MimePart<'a> {
     pub data: &'a [u8],
 }
 
-/// The parts of an `OSC 5522` clipboard write, at most sixteen. Built
-/// only by [`MimeParts::new`], which holds that bound.
+/// The parts of an `OSC 5522` clipboard write, aliases after the parts they
+/// offer, each read from the area the write was gathered into. Built only by
+/// [`ClipWritten::parts`](crate::ClipWritten::parts), which checks every part
+/// lies within that area.
 ///
-/// Named break: a public field -- a write past the bound reaches the
-/// embedder, and this witness compiles:
+/// Named break: a public field -- a part read from an area nobody checked it
+/// against reaches the embedder, and this witness compiles:
 ///
 /// ```compile_fail,E0451
-/// let _ = baud_domain::MimeParts { parts: &[] };
+/// let _ = baud_domain::MimeParts { table: todo!(), area: &[] };
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MimeParts<'a> {
-    parts: &'a [MimePart<'a>],
+    table: &'a crate::ClipWritten,
+    area: &'a [u8],
 }
 
 impl<'a> MimeParts<'a> {
-    /// `parts` as one write, or [`MimeRefusal::TooMany`].
-    pub fn new(parts: &'a [MimePart<'a>]) -> Result<MimeParts<'a>, MimeRefusal> {
-        if parts.len() > MIME_PARTS_MAX {
-            return Err(MimeRefusal::TooMany);
-        }
-        Ok(MimeParts { parts })
+    /// `table`'s parts read from `area`, which every part lies within.
+    pub(crate) fn lend(table: &'a crate::ClipWritten, area: &'a [u8]) -> MimeParts<'a> {
+        MimeParts { table, area }
     }
 
-    /// The parts, in the order the write sent them.
-    pub fn parts(self) -> &'a [MimePart<'a>] {
-        self.parts
+    /// How many parts.
+    pub fn len(&self) -> usize {
+        self.table.len()
+    }
+
+    /// Whether there are none.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The parts, in the order the write sent them, aliases after.
+    pub fn iter(&self) -> MimePartsIter<'a> {
+        MimePartsIter {
+            parts: *self,
+            next: 0,
+        }
     }
 
     /// The first `text/plain` part whose octets are UTF-8, as text.
-    pub fn text(self) -> Option<&'a str> {
-        self.parts
-            .iter()
+    pub fn text(&self) -> Option<&'a str> {
+        self.iter()
             .filter(|p| p.mime.essence().eq_ignore_ascii_case(b"text/plain"))
             .find_map(|p| core::str::from_utf8(p.data).ok())
+    }
+}
+
+/// The parts of an `OSC 5522` clipboard write in order, from
+/// [`MimeParts::iter`].
+///
+/// Named break: a public field -- a position past the parts is read, and this
+/// witness compiles:
+///
+/// ```compile_fail,E0451
+/// let _ = baud_domain::MimePartsIter { parts: todo!(), next: 0 };
+/// ```
+#[derive(Clone, Debug)]
+pub struct MimePartsIter<'a> {
+    parts: MimeParts<'a>,
+    next: usize,
+}
+
+impl<'a> Iterator for MimePartsIter<'a> {
+    type Item = MimePart<'a>;
+
+    fn next(&mut self) -> Option<MimePart<'a>> {
+        let part = self.parts.table.part(self.next, self.parts.area)?;
+        self.next += 1;
+        Some(part)
+    }
+}
+
+/// A [`MimeType`] held by value, at most [`MIME_MAX`] bytes inline, for a
+/// request that outlives the body that named it. Made only from a
+/// `MimeType`, so what it holds was checked.
+///
+/// Named break: a public field -- bytes nobody checked are held as a type,
+/// and this witness compiles:
+///
+/// ```compile_fail,E0451
+/// let _ = baud_domain::MimeTypeBuf { bytes: [0; 256], len: 3 };
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct MimeTypeBuf {
+    bytes: [u8; MIME_MAX],
+    len: usize,
+}
+
+impl MimeTypeBuf {
+    /// No type: a filler in a table of parts, never offered.
+    pub(crate) const NONE: MimeTypeBuf = MimeTypeBuf {
+        bytes: [0; MIME_MAX],
+        len: 0,
+    };
+
+    /// The type it holds.
+    pub fn as_type(&self) -> MimeType<'_> {
+        MimeType {
+            name: &self.bytes[..self.len],
+        }
+    }
+}
+
+impl From<MimeType<'_>> for MimeTypeBuf {
+    fn from(t: MimeType<'_>) -> MimeTypeBuf {
+        let mut b = MimeTypeBuf::NONE;
+        let n = t.name.len().min(MIME_MAX);
+        b.bytes[..n].copy_from_slice(&t.name[..n]);
+        b.len = n;
+        b
     }
 }

@@ -2310,14 +2310,60 @@ const _: fn(baud_domain::MimeType<'static>) -> &'static [u8] = baud_domain::Mime
 // MimePart
 const _: fn(baud_domain::MimePart<'static>) -> (baud_domain::MimeType<'static>, &'static [u8]) =
     |p| (p.mime, p.data);
-// MimeParts
+// MimeTypeBuf
+const _: usize = baud_domain::MIME_MAX;
+const _: usize = baud_domain::MIME_PARTS_MAX;
+const _: fn(baud_domain::MimeType<'static>) -> baud_domain::MimeTypeBuf =
+    <baud_domain::MimeTypeBuf as From<baud_domain::MimeType<'static>>>::from;
+const _: fn(&baud_domain::MimeTypeBuf) -> baud_domain::MimeType<'_> =
+    baud_domain::MimeTypeBuf::as_type;
+// ReplyId
+const _: usize = baud_domain::REPLY_ID_MAX;
+const _: fn(&[u8]) -> Option<baud_domain::ReplyId> = baud_domain::ReplyId::new;
+const _: fn(&baud_domain::ReplyId) -> &[u8] = baud_domain::ReplyId::as_bytes;
+// ClipLoc
+const _: baud_domain::ClipLoc = baud_domain::ClipLoc::Clipboard;
+const _: baud_domain::ClipLoc = baud_domain::ClipLoc::Primary;
+const _: fn(baud_domain::ClipLoc) -> baud_domain::Selection =
+    <baud_domain::Selection as From<baud_domain::ClipLoc>>::from;
+// KittyReadStatus
+const _: baud_domain::KittyReadStatus = baud_domain::KittyReadStatus::Eperm;
+const _: baud_domain::KittyReadStatus = baud_domain::KittyReadStatus::Enosys;
+const _: baud_domain::KittyReadStatus = baud_domain::KittyReadStatus::Ebusy;
+const _: fn(baud_domain::KittyReadStatus) -> &'static [u8] = baud_domain::KittyReadStatus::token;
+// ClipParts
+const _: fn() -> baud_domain::ClipParts = baud_domain::ClipParts::new;
+const _: fn() -> baud_domain::ClipParts = <baud_domain::ClipParts as Default>::default;
 const _: fn(
-    &'static [baud_domain::MimePart<'static>],
-) -> Result<baud_domain::MimeParts<'static>, baud_domain::MimeRefusal> =
-    baud_domain::MimeParts::new;
-const _: fn(baud_domain::MimeParts<'static>) -> &'static [baud_domain::MimePart<'static>] =
-    baud_domain::MimeParts::parts;
-const _: fn(baud_domain::MimeParts<'static>) -> Option<&'static str> = baud_domain::MimeParts::text;
+    &mut baud_domain::ClipParts,
+    &mut [u8],
+    baud_domain::MimeType<'_>,
+    &[u8],
+) -> Result<(), baud_domain::KittyWriteStatus> = baud_domain::ClipParts::data;
+const _: fn(
+    &mut baud_domain::ClipParts,
+    baud_domain::MimeType<'_>,
+    &[u8],
+) -> Result<(), baud_domain::KittyWriteStatus> = baud_domain::ClipParts::alias;
+const _: fn(
+    &baud_domain::ClipParts,
+    &[u8],
+) -> Result<baud_domain::ClipWritten, baud_domain::KittyWriteStatus> = baud_domain::ClipParts::end;
+const _: fn(&mut baud_domain::ClipParts) = baud_domain::ClipParts::reset;
+// ClipWritten
+const _: for<'a> fn(&'a baud_domain::ClipWritten, &'a [u8]) -> Option<baud_domain::MimeParts<'a>> =
+    baud_domain::ClipWritten::parts;
+const _: fn(&baud_domain::ClipWritten) -> usize = baud_domain::ClipWritten::dropped;
+// MimeParts
+const _: fn(&baud_domain::MimeParts<'static>) -> usize = baud_domain::MimeParts::len;
+const _: fn(&baud_domain::MimeParts<'static>) -> bool = baud_domain::MimeParts::is_empty;
+const _: fn(&baud_domain::MimeParts<'static>) -> baud_domain::MimePartsIter<'static> =
+    baud_domain::MimeParts::iter;
+const _: fn(&baud_domain::MimeParts<'static>) -> Option<&'static str> =
+    baud_domain::MimeParts::text;
+// MimePartsIter
+const _: fn(&mut baud_domain::MimePartsIter<'static>) -> Option<baud_domain::MimePart<'static>> =
+    <baud_domain::MimePartsIter<'static> as Iterator>::next;
 // ClipboardContent
 const _: fn(baud_domain::MimeParts<'static>) -> baud_domain::ClipboardContent<'static> =
     baud_domain::ClipboardContent::Typed;
@@ -2332,6 +2378,13 @@ const WITNESSED: &[(&str, &str)] = &[
     ("KittyWriteStatus", "E0277"),
     ("MimeType", "E0451"),
     ("MimeParts", "E0451"),
+    ("MimePartsIter", "E0451"),
+    ("MimeTypeBuf", "E0451"),
+    ("ReplyId", "E0451"),
+    ("ClipLoc", "E0277"),
+    ("KittyReadStatus", "E0277"),
+    ("ClipParts", "E0451"),
+    ("ClipWritten", "E0451"),
     ("ClusterWrites", "E0369"),
     ("ImagePlaced", "E0369"),
     ("ClusterSlots", "E0624"),

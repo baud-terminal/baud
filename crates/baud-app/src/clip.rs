@@ -436,30 +436,29 @@ mod tests {
     /// text**, and a write with none is refused as not text.
     #[test]
     fn a_typed_write_with_text_plain_sets_text_and_others_are_not_text() {
-        use baud_domain::{MimePart, MimeParts, MimeType};
+        use baud_domain::{ClipParts, ClipWritten, MimeType};
+        fn gather(parts: &[(MimeType<'_>, &[u8])]) -> (ClipWritten, [u8; 16]) {
+            let mut area = [0u8; 16];
+            let mut w = ClipParts::new();
+            for &(mime, chunk) in parts {
+                w.data(&mut area, mime, chunk).expect("a part");
+            }
+            (w.end(&area).expect("a write"), area)
+        }
+        fn typed(w: &(ClipWritten, [u8; 16])) -> ClipboardContent<'_> {
+            ClipboardContent::Typed(w.0.parts(&w.1).expect("the parts lie in the area"))
+        }
         let plain = MimeType::parse(b"text/plain;charset=utf-8").expect("a type");
         let png = MimeType::parse(b"image/png").expect("a type");
-        let typed = |parts| ClipboardContent::Typed(MimeParts::new(parts).expect("parts"));
-        let image = MimePart {
-            mime: png,
-            data: b"\x89PNG",
-        };
-        let text = MimePart {
-            mime: plain,
-            data: b"hello",
-        };
-        let latin = MimePart {
-            mime: plain,
-            data: b"caf\xe9",
-        };
-        let both = [image, text];
+        let both = gather(&[(png, &b"iVBORw=="[..]), (plain, &b"aGVsbG8="[..])]);
         assert_eq!(
             decide(Osc52::Write, &write(b"c", typed(&both))),
             Decision::Set("hello")
         );
-        let image_only = [image];
-        let latin_only = [latin];
-        for others in [&image_only[..], &latin_only[..], &[][..]] {
+        let image_only = gather(&[(png, &b"iVBORw=="[..])]);
+        let latin_only = gather(&[(plain, &b"Y2Fm6Q=="[..])]);
+        let none = gather(&[]);
+        for others in [&image_only, &latin_only, &none] {
             assert_eq!(
                 decide(Osc52::Write, &write(b"c", typed(others))),
                 Decision::Refused(Refusal::NotText),
