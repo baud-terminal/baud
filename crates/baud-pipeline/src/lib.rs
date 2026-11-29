@@ -32,3 +32,4 @@ pub mod ring;
 
 pub use baud_domain::{RingFull, SlotLen};
 pub use ring::{Filling, ParseEnd, ReadEnd, ReadRing, Ready};
+pub mod pool;

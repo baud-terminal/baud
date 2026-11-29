@@ -108,6 +108,7 @@ mod picture_ranges;
 pub mod plasma;
 pub mod print;
 pub mod print_pdf;
+mod raster;
 mod rebreak;
 mod redraw;
 mod renderer;
@@ -197,6 +198,9 @@ pub use overlay::{
     MASK_SELECTED, MASK_SIZED, Measure, Overlay, OverlayStats, Scene,
 };
 pub use picture::{PICTURE_COLOURS, Pictured, Pictures};
+pub use raster::{
+    GlyphWaits, Pushed, RasterFrame, RasterJob, RasterLink, RasterOut, Rastered, WaitBudget, Waited,
+};
 pub use rebreak::{Display, WordWrap};
 pub use redraw::{REDRAW_ROWS, Redraw, RowSet};
 pub use renderer::{

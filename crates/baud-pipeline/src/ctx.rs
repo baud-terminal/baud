@@ -86,6 +86,26 @@ pub struct FrameCtx {
     thread: ThreadId,
 }
 
+/// **A raster worker's context**: held by the stage that draws glyph
+/// coverage off the frame, and taken by nothing that may block the frame.
+///
+/// ```compile_fail,E0308
+/// use baud_pipeline::ctx::{spawn, wait, RasterCtx};
+/// let (_tx, rx) = std::sync::mpsc::channel::<u8>();
+/// spawn("raster", move |raster: RasterCtx| {
+///     wait(&raster, &rx);
+/// });
+/// ```
+///
+/// ```
+/// use baud_pipeline::ctx::{spawn, RasterCtx};
+/// spawn("raster", move |_raster: RasterCtx| {});
+/// ```
+pub struct RasterCtx {
+    here: Here,
+    thread: ThreadId,
+}
+
 mod sealed {
     /// Makes a context on the thread that calls it. Private to the crate,
     /// so only [`super::spawn`] calls it.
@@ -94,7 +114,8 @@ mod sealed {
     }
 }
 
-/// **A stage's context**: [`IngestCtx`] or [`FrameCtx`], and no other.
+/// **A stage's context**: [`IngestCtx`], [`FrameCtx`] or [`RasterCtx`], and
+/// no other.
 pub trait Ctx: sealed::Made {
     /// The thread the context was made on, which is the only one it is
     /// ever on.
@@ -126,6 +147,21 @@ impl Ctx for IngestCtx {
 }
 
 impl Ctx for FrameCtx {
+    fn thread(&self) -> ThreadId {
+        self.thread
+    }
+}
+
+impl sealed::Made for RasterCtx {
+    fn made() -> Self {
+        RasterCtx {
+            here: PhantomData,
+            thread: std::thread::current().id(),
+        }
+    }
+}
+
+impl Ctx for RasterCtx {
     fn thread(&self) -> ThreadId {
         self.thread
     }

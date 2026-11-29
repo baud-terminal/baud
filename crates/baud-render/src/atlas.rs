@@ -60,6 +60,7 @@ use baud_font::{
     Bounds, Canvas, Drawn, Extent, Face, Fit, InkBox, Mirror, Palette, PaletteEntry, Phase, Png,
     Ppem, Px, Rasterizer, Reach, Scale, Sink, Strike, Stroker, VarPoint,
 };
+use std::marker::PhantomData;
 
 /// The most scratch the atlas grows to for one outline, in points: a
 /// memory budget, set at HarfBuzz's `HB_GLYF_MAX_POINTS`
@@ -636,7 +637,13 @@ impl Memo {
     }
 }
 
+/// **What keeps the atlas on the frame's thread**: a mutex guard is `Sync`
+/// and not `Send`, so the atlas, and the renderer that holds it, can be read
+/// from scoped threads but never moved to another.
+type FrameOnly = PhantomData<std::sync::MutexGuard<'static, ()>>;
+
 pub struct Atlas {
+    frame_only: FrameOnly,
     generation: Generation,
     mask: Sheet,
     pixels: Vec<u8>,
@@ -691,6 +698,7 @@ impl Default for Atlas {
 impl Atlas {
     pub fn new() -> Atlas {
         let mut a = Atlas {
+            frame_only: PhantomData,
             generation: Generation::default(),
             mask: Sheet::new(Side::FIRST),
             pixels: Vec::new(),
