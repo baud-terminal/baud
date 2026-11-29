@@ -11316,7 +11316,7 @@ wayland-backend rs/socket.rs -- the socket and SCM\_RIGHTS fd passing. Smithay c
 - **URL:** <https://raw.githubusercontent.com/Smithay/wayland-rs/master/wayland-backend/src/rs/socket.rs>
 - **sha256:** `5887ed23d3e5c6491438c9d10444421613158dac1411475633501a60da12618b` (20784 bytes)
 - **Copy:** [docs/research/sources/wayland-backend-socket.rs](research/sources/wayland-backend-socket.rs)
-- **Cited in:** `crates/baud-wayland/src/lib.rs`
+- **Cited in:** `crates/baud-wayland/src/client.rs`, `crates/baud-wayland/src/lib.rs`
 
 <a id="wayland-backend-wire"></a>
 ### wayland-backend-wire

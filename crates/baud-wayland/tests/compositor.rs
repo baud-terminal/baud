@@ -419,3 +419,57 @@ fn a_round_trip_with_a_deadline_ends_at_it_when_the_server_says_nothing() {
     assert_eq!(conn.roundtrip_until(&mut count, deadline).unwrap(), 1);
     assert_eq!(count.0, 1);
 }
+
+/// **Every fd queued before one flush reaches the server, in order**: one
+/// more than a send carries ([`sys::MAX_FDS`]) is queued with as many
+/// `wl_shm.create_pool` requests, and the flush neither fails nor panics.
+/// The server reads every byte and every fd, each fd the same file as the
+/// one queued in its place.
+#[test]
+fn more_fds_than_one_send_carries_all_reach_the_server_in_order() {
+    use std::os::unix::fs::MetadataExt as _;
+    /// A pool's size, which the server here never maps.
+    const POOL_BYTES: i32 = 4096;
+    /// One `create_pool` on the wire: its header, the new id and the size;
+    /// the fd travels beside the bytes.
+    const REQUEST_BYTES: usize = 16;
+    let count = sys::MAX_FDS + 1;
+    let (c, s) = UnixStream::pair().unwrap();
+    let mut conn = Connection::over(c);
+    let shm = conn.sender().new_id(Interface::named("wl_shm").unwrap());
+    let files: Vec<(UnixStream, UnixStream)> =
+        (0..count).map(|_| UnixStream::pair().unwrap()).collect();
+    for (file, _) in &files {
+        let mut tx = conn.sender();
+        let pool = tx.new_id(Interface::named("wl_shm_pool").unwrap());
+        tx.request(
+            shm,
+            Opcode(0),
+            &[
+                Arg::NewId(pool),
+                Arg::Fd(file.as_fd()),
+                Arg::Int(POOL_BYTES),
+            ],
+        )
+        .unwrap();
+    }
+    let flushed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| conn.flush()));
+    assert!(
+        matches!(flushed, Ok(Ok(()))),
+        "a flush of {count} queued fds panicked or failed"
+    );
+    let mut buf = vec![0u8; REQUEST_BYTES * count];
+    let mut got = Vec::new();
+    let mut read = 0;
+    while read < buf.len() {
+        let n = sys::recv(&s, &mut buf[read..], &mut got).unwrap();
+        assert_ne!(n, 0, "the connection closed after {read} bytes");
+        read += n;
+    }
+    assert_eq!(got.len(), count, "every fd arrived with the bytes");
+    let inode = |fd: OwnedFd| std::fs::File::from(fd).metadata().unwrap().ino();
+    for ((file, _), fd) in files.iter().zip(got) {
+        let want = inode(file.as_fd().try_clone_to_owned().unwrap());
+        assert_eq!(inode(fd), want, "the fds in the order they were queued");
+    }
+}

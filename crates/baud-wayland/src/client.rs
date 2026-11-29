@@ -280,15 +280,21 @@ impl Connection {
         &self.objects
     }
 
-    /// Send everything queued, fds beside the first bytes.
+    /// Send everything queued. A send carries at most [`sys::MAX_FDS`] fds;
+    /// while more than that are left, a send carries one byte beside them,
+    /// so every fd reaches the server no later than the bytes of the request
+    /// it goes with (`[[source: wayland-backend-socket]]`, `flush`).
     pub fn flush(&mut self) -> io::Result<()> {
         let mut at = 0;
+        let mut fds_at = 0;
         while at < self.out.len() {
-            let fds: Vec<BorrowedFd<'_>> = match at {
-                0 => self.out_fds.iter().map(|f| f.as_fd()).collect(),
-                _ => Vec::new(),
+            let left = &self.out_fds[fds_at..];
+            let (bytes, fds) = match left.len() > sys::MAX_FDS {
+                true => (&self.out[at..=at], &left[..sys::MAX_FDS]),
+                false => (&self.out[at..], left),
             };
-            let n = sys::send(&self.sock, &self.out[at..], &fds)?;
+            let fds: Vec<BorrowedFd<'_>> = fds.iter().map(|f| f.as_fd()).collect();
+            let n = sys::send(&self.sock, bytes, &fds)?;
             if n == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::WriteZero,
@@ -296,6 +302,7 @@ impl Connection {
                 ));
             }
             at += n;
+            fds_at += fds.len();
         }
         self.out.clear();
         self.out_fds.clear();
