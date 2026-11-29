@@ -103,6 +103,8 @@
 # `PERF_GATE_PLANT=<entry>,<counter>,<misses>[;...]` adds that many to the
 # measured figure before it is checked and says "planted";
 # `tools/scripts/perf-gate-controls.sh` sets it to show the spread rule.
+# `PERF_GATE_JOBS` (16 when unset) is the most runs in flight at once: each
+# run waits for a free slot. The counts do not depend on it.
 # `PERF_GATE_CPUS`, when set, pins every run to those CPUs (`taskset -c`).
 # Work files go under `$TMPDIR`. `PERF_GATE_DROP=<plant>,<line>,<counter>`
 # removes that counter from the counts of every ingest run at that plant
@@ -272,6 +274,23 @@ for p in "${plants[@]}"; do
   esac
 done
 drop=${PERF_GATE_DROP:-}
+jobs_max=${PERF_GATE_JOBS:-16}
+case "$jobs_max" in
+'' | *[!0-9]* | 0)
+  echo "perf-gate: FAIL: PERF_GATE_JOBS=$jobs_max is not a count of runs"
+  exit 2
+  ;;
+esac
+# slot: waits until fewer than `$jobs_max` runs are in flight, then counts
+# the one about to start. Every background job of the gate is a run.
+inflight=0
+slot() {
+  if [ "$inflight" -ge "$jobs_max" ]; then
+    wait -n || true
+    inflight=$((inflight - 1))
+  fi
+  inflight=$((inflight + 1))
+}
 plant_figure=${PERF_GATE_PLANT:-}
 
 if [ "$update" -eq 0 ] && ! printf '%s\n' "$baselines" | awk -F'\t' -v i="$isa" '{ n = split($1, a, "."); if (a[n] == i) f = 1 } END { exit !f }'; then
@@ -463,6 +482,7 @@ absent() {
 control_fn=perf_gate::no_such_fn
 declare -A controlled=([ingest2]=1)
 controls=(ingest2)
+slot
 run "$work/control" "$control_fn" ingest2 64 - less 1 &
 entries=()
 for p in $paths; do
@@ -494,17 +514,24 @@ for p in $paths; do
     if [ -z "${controlled[$bench]:-}" ]; then
       controlled[$bench]=1
       controls+=("$bench")
+      slot
       run "$work/control.$bench" "$control_fn" "$bench" 64 - "${argv[@]}" &
     fi
     if [ "$(gate_get "$p" kind)" = ingest ]; then
       for plant in "${plants[@]}"; do
+        slot
         run "$work/$e/p$plant-64" "$fn" "$bench" 64 "$plant" "${argv[@]}" &
+        slot
         run "$work/$e/p$plant-128" "$fn" "$bench" 128 "$plant" "${argv[@]}" &
       done
+      slot
       run "$work/$e/aa64" "$fn" "$bench" 64 "${plants[0]}" "${argv[@]}" &
     else
+      slot
       run "$work/$e/a64" "$fn" "$bench" 64 - "${argv[@]}" &
+      slot
       run "$work/$e/b64" "$fn" "$bench" 64 - "${argv[@]}" &
+      slot
       run "$work/$e/a128" "$fn" "$bench" 128 - "${argv[@]}" &
     fi
   done

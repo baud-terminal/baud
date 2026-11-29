@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # **The counter gate's controls**: `bash tools/scripts/perf-gate-controls.sh
-# [aa] [rise] [layout] [missing] [crash] [spread] [old <rev>]`, all but `old` when none is
+# [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [old <rev>]`, all but `old` when none is
 # named. Each shows one thing the gate (`tools/scripts/perf-gate.sh`) must do,
 # against a baseline it sets itself:
 #
@@ -23,6 +23,10 @@
 #     planted figure (`PERF_GATE_PLANT`): two more misses with `Ir`
 #     unchanged pass, the same two with `Ir` one higher fail, and three
 #     more fail.
+#   * `jobs`: ingest.cat's runs, its nine plants at both line sizes, its
+#     A/A and the control, through a stand-in for valgrind that sleeps a
+#     second, loads nothing, and counts how many run at once: under
+#     `PERF_GATE_JOBS=4`, never more than four, and more than one.
 #   * `old <rev>`: the gate as it is at <rev>, baseline set and then run on
 #     the `layout` bench, to show what that gate reads of a layout move.
 #
@@ -47,23 +51,23 @@ controls=()
 old=""
 while [ $# -gt 0 ]; do
   case "$1" in
-  aa | rise | layout | missing | crash | spread) controls+=("$1") ;;
+  aa | rise | layout | missing | crash | spread | jobs) controls+=("$1") ;;
   old)
     [ $# -ge 2 ] || {
-      echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [old <rev>]' >&2
+      echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [old <rev>]' >&2
       exit 2
     }
     old=$2
     shift
     ;;
   *)
-    echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [old <rev>]' >&2
+    echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [old <rev>]' >&2
     exit 2
     ;;
   esac
   shift
 done
-[ "${#controls[@]}" -gt 0 ] || [ -n "$old" ] || controls=(aa rise layout missing crash spread)
+[ "${#controls[@]}" -gt 0 ] || [ -n "$old" ] || controls=(aa rise layout missing crash spread jobs)
 want() {
   local c
   for c in "${controls[@]}"; do [ "$c" = "$1" ] && return 0; done
@@ -236,6 +240,41 @@ if want spread; then
     verdict spread ok "base exit $s, spread pinned;$read_"
   else
     verdict spread no "base exit $s, $n spread lines;$read_"
+  fi
+fi
+
+if want jobs; then
+  d=$scratch/jobs
+  mkdir -p "$d"
+  echo 0 >"$d/now"
+  echo 0 >"$d/max"
+  echo 0 >"$d/total"
+  flk=$(command -v flock)
+  # The gate's run line clears the environment, so every path is written in.
+  cat >"$d/valgrind" <<WRAP
+#!/bin/sh
+(
+  $flk 9
+  read n <"$d/now"; read m <"$d/max"; read t <"$d/total"
+  n=\$((n + 1)); echo \$n >"$d/now"; echo \$((t + 1)) >"$d/total"
+  [ "\$m" -ge "\$n" ] || echo \$n >"$d/max"
+) 9>"$d/lock"
+sleep 1
+s=\$?
+( $flk 9; read n <"$d/now"; echo \$((n - 1)) >"$d/now" ) 9>"$d/lock"
+exit \$s
+WRAP
+  chmod +x "$d/valgrind"
+  # ingest.cat alone starts at most 13 runs at once, so the cap is set
+  # below that: a gate that ignores it goes over.
+  cap=4
+  s=$(PATH="$d:$PATH" PERF_GATE_JOBS=$cap gate "$src" "$scratch/jobs.log" --only ingest.cat)
+  read -r max <"$d/max"
+  read -r total <"$d/total"
+  if [ "$total" -gt "$cap" ] && [ "$max" -gt 1 ] && [ "$max" -le "$cap" ]; then
+    verdict jobs ok "exit $s; $total runs, at most $max at once (cap $cap)"
+  else
+    verdict jobs no "exit $s; $total runs, at most $max at once (cap $cap)"
   fi
 fi
 
