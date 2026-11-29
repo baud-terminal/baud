@@ -14,6 +14,7 @@
 
 use crate::keysym::Keysym;
 use crate::parse::{self, GroupDef, KeyDef, KeyRef, MatchOp, ModExpr, Source};
+use crate::parts::{LevelCount, Repeat, TypeIndex};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -31,53 +32,69 @@ pub const LOCK: ModMask = 1 << 1;
 pub const CONTROL: ModMask = 1 << 2;
 pub const REAL: ModMask = 0xff;
 
-const REAL_NAMES: [&str; 8] = [
+pub(crate) const REAL_NAMES: [&str; 8] = [
     "Shift", "Lock", "Control", "Mod1", "Mod2", "Mod3", "Mod4", "Mod5",
 ];
 
 #[derive(Clone, Debug)]
 pub struct Type {
-    pub name: String,
+    pub(crate) name: String,
     /// The modifiers the type considers, in real bits.
-    pub mask: ModMask,
+    pub(crate) mask: ModMask,
     /// `(modifiers, level)`: the level when the masked state equals the mask.
-    pub map: Vec<(ModMask, usize)>,
+    pub(crate) map: Vec<(ModMask, usize)>,
     /// `(modifiers, preserved)`: what a matching entry does not consume.
-    pub preserve: Vec<(ModMask, ModMask)>,
-    pub levels: usize,
+    pub(crate) preserve: Vec<(ModMask, ModMask)>,
+    pub(crate) levels: usize,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Group {
-    pub type_index: usize,
+    pub(crate) type_index: usize,
     /// The keysyms per level.
-    pub levels: Vec<Vec<Keysym>>,
+    pub(crate) levels: Vec<Vec<Keysym>>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Key {
-    pub name: String,
-    pub groups: Vec<Group>,
-    pub repeats: bool,
+    pub(crate) name: String,
+    pub(crate) groups: Vec<Group>,
+    pub(crate) repeats: bool,
     /// The real modifiers bound to the key by `modifier_map`.
-    pub modmap: ModMask,
+    pub(crate) modmap: ModMask,
     /// The virtual modifiers bound to the key, as virtual bits.
-    pub vmodmap: ModMask,
+    pub(crate) vmodmap: ModMask,
 }
 
+/// A compiled keymap. [`Keymap::from_text`] and [`Keymap::from_parts`]
+/// are the only ways to make one, so every keymap has passed their
+/// checks; its fields are read through the accessors.
+///
+/// ```compile_fail
+/// let km = baud_xkb::Keymap {
+///     min_keycode: 8,
+///     max_keycode: 8,
+///     keys: Vec::new(),
+///     types: Vec::new(),
+///     mod_names: Vec::new(),
+///     vmod_real: Vec::new(),
+///     num_groups: 1,
+///     group_names: Vec::new(),
+/// };
+/// ```
 #[derive(Debug)]
 pub struct Keymap {
-    pub min_keycode: u32,
-    pub max_keycode: u32,
+    pub(crate) min_keycode: u32,
+    pub(crate) max_keycode: u32,
     /// Indexed by `keycode - min_keycode`.
-    pub keys: Vec<Option<Key>>,
-    pub types: Vec<Type>,
+    pub(crate) keys: Vec<Option<Key>>,
+    pub(crate) types: Vec<Type>,
     /// The eight real names, then the virtual ones in declaration order.
-    pub mod_names: Vec<String>,
+    pub(crate) mod_names: Vec<String>,
     /// Each virtual modifier's real encoding.
-    pub vmod_real: Vec<ModMask>,
-    pub num_groups: usize,
-    pub group_names: Vec<String>,
+    pub(crate) vmod_real: Vec<ModMask>,
+    pub(crate) num_groups: usize,
+    pub(crate) group_names: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -136,6 +153,104 @@ impl Keymap {
 
     pub fn mod_index(&self, name: &str) -> Option<usize> {
         self.mod_names.iter().position(|n| n == name)
+    }
+
+    /// The lowest keycode the keymap covers.
+    pub fn min_keycode(&self) -> Keycode {
+        Keycode(self.min_keycode)
+    }
+
+    /// The highest keycode the keymap covers.
+    pub fn max_keycode(&self) -> Keycode {
+        Keycode(self.max_keycode)
+    }
+
+    /// The keys, indexed by keycode less [`Keymap::min_keycode`].
+    pub fn keys(&self) -> &[Option<Key>] {
+        &self.keys
+    }
+
+    pub fn types(&self) -> &[Type] {
+        &self.types
+    }
+
+    /// The eight real names, then the virtual ones in declaration order.
+    pub fn mod_names(&self) -> &[String] {
+        &self.mod_names
+    }
+
+    /// Each virtual modifier's real encoding, in declaration order.
+    pub fn vmod_real(&self) -> &[ModMask] {
+        &self.vmod_real
+    }
+
+    pub fn group_names(&self) -> &[String] {
+        &self.group_names
+    }
+}
+
+impl Type {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The modifiers the type considers, in real bits.
+    pub fn mask(&self) -> ModMask {
+        self.mask
+    }
+
+    /// `(modifiers, level)`: the level when the masked state equals the mask.
+    pub fn map(&self) -> &[(ModMask, usize)] {
+        &self.map
+    }
+
+    /// `(modifiers, preserved)`: what a matching entry does not consume.
+    pub fn preserve(&self) -> &[(ModMask, ModMask)] {
+        &self.preserve
+    }
+
+    pub fn levels(&self) -> LevelCount {
+        LevelCount(self.levels)
+    }
+}
+
+impl Group {
+    /// The index of the group's type in [`Keymap::types`].
+    pub fn type_index(&self) -> TypeIndex {
+        TypeIndex(self.type_index)
+    }
+
+    /// The keysyms per level.
+    pub fn levels(&self) -> &[Vec<Keysym>] {
+        &self.levels
+    }
+}
+
+impl Key {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    /// Whether the key repeats while held.
+    pub fn repeat(&self) -> Repeat {
+        match self.repeats {
+            true => Repeat::On,
+            false => Repeat::Off,
+        }
+    }
+
+    /// The real modifiers bound to the key by `modifier_map`.
+    pub fn modmap(&self) -> ModMask {
+        self.modmap
+    }
+
+    /// The virtual modifiers bound to the key, as virtual bits.
+    pub fn vmodmap(&self) -> ModMask {
+        self.vmodmap
     }
 }
 

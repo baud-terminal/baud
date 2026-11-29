@@ -23,8 +23,13 @@ pub mod compose;
 pub mod keysym;
 pub mod lex;
 pub mod parse;
+pub mod parts;
 pub mod state;
 
 pub use compile::{Keycode, Keymap, ModMask};
 pub use keysym::Keysym;
+pub use parts::{
+    GroupParts, KeyParts, KeymapError, KeymapParts, Level, LevelCount, Repeat, TypeEntry,
+    TypeIndex, TypeParts, VmodParts,
+};
 pub use state::{Lookup, Mods, State};

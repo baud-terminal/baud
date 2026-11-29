@@ -42,7 +42,7 @@ fn pc101_is_the_us_keymaps_first_level() {
                 panic!("keycode {code:?}: the table says {want:?}, the keymap nothing")
             }
             (None, Some(got)) => {
-                let name = km.key(code).map(|k| k.name.as_str()).unwrap_or("?");
+                let name = km.key(code).map(|k| k.name()).unwrap_or("?");
                 assert!(
                     ["LSGT", "I187", "I188"].contains(&name) || l.sym.is_keypad(),
                     "{name} types {got:?} and is not in the table"

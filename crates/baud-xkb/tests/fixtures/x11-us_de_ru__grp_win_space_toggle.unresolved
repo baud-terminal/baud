@@ -1,0 +1,9 @@
+# Cells of keymap-us_de_ru__grp_win_space_toggle.xkb holding a keysym the capture's xkbcomp could not
+# name (x11-us_de_ru__grp_win_space_toggle.upload), which the server holds as NoSymbol:
+# keycode group level keysym; and `type keycode group name` for a key whose
+# type the server chose differently for that reason.
+20 1 4 SSHARP
+39 1 3 SSHARP
+52 1 3 rightsingleanglequotemark
+53 1 3 leftsingleanglequotemark
+type 39 1 FOUR_LEVEL_SEMIALPHABETIC

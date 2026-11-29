@@ -14,3 +14,8 @@ categories = ["os::linux-apis", "parser-implementations"]
 # the notices its third-party files need (`cargo xtask publish`).
 # The tests and their fixtures stay in the repository.
 include = ["/src/", "/build.rs", "/README.md", "/LICENSE", "/NOTICE", "/LICENSES/", "/xkbcommon-keysyms.h"]
+
+[dev-dependencies]
+# The X11 oracle decodes captured replies, and the capture example talks
+# to a server; nothing outside the tests and the example uses it.
+baud-x11 = { path = "../baud-x11", features = ["std"] }

@@ -1,0 +1,4 @@
+# Cells of keymap-us_intl.xkb holding a keysym the capture's xkbcomp could not
+# name (x11-us_intl.upload), which the server holds as NoSymbol:
+# keycode group level keysym; and `type keycode group name` for a key whose
+# type the server chose differently for that reason.

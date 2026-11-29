@@ -284,6 +284,9 @@ dependencies = [
 [[package]]
 name = "baud-xkb"
 version = "1.0.0-unstable"
+dependencies = [
+ "baud-x11",
+]
 
 [[package]]
 name = "bit-set"

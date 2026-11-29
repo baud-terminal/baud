@@ -333,9 +333,9 @@ pub fn shortcut(km: &Keymap, state: &State<'_>, keycode: Keycode) -> Option<Shor
     let eff = state.mods().effective();
     let lookup = state.lookup(keycode)?;
     let first = |layout: usize| -> &[Keysym] {
-        key.groups
+        key.groups()
             .get(layout)
-            .and_then(|g| g.levels.first())
+            .and_then(|g| g.levels().first())
             .map_or(&[], Vec::as_slice)
     };
     if let Some(s) = first(lookup.layout)
@@ -463,9 +463,9 @@ fn code_of(sym: Keysym) -> Option<KeyCode> {
 /// when a Hebrew keyboard language is selected" (`[[source:
 /// vt510-dechebm]]`). Read once a keymap, when the compositor sends it.
 pub fn hebrew_layout(keymap: &Keymap) -> HebrewLayout {
-    let hebrew = keymap.keys.iter().flatten().any(|k| {
-        k.groups.iter().any(|g| {
-            g.levels
+    let hebrew = keymap.keys().iter().flatten().any(|k| {
+        k.groups().iter().any(|g| {
+            g.levels()
                 .first()
                 .and_then(|l| l.first())
                 .and_then(|s| s.to_char())

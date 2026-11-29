@@ -93,7 +93,7 @@ fn check(name: &str) {
     let mut st = State::new(&km);
     for (kc, kname, repeats) in &keys {
         assert_eq!(
-            km.key(Keycode(*kc)).map(|k| k.name.as_str()),
+            km.key(Keycode(*kc)).map(|k| k.name()),
             Some(kname.as_str()),
             "{name}: key {kc}"
         );
@@ -134,7 +134,7 @@ fn check(name: &str) {
                     "{}: {} key {kc} {}: want sym {sym:x} text {} layout {layout} level {level}; got sym {:x} text {} layout {} level {}",
                     name,
                     sc.label,
-                    km.key(Keycode(*kc)).map(|k| k.name.as_str()).unwrap_or("?"),
+                    km.key(Keycode(*kc)).map(|k| k.name()).unwrap_or("?"),
                     String::from_utf8_lossy(utf8).escape_debug(),
                     got_sym.0,
                     String::from_utf8_lossy(&got_text).escape_debug(),
@@ -178,7 +178,7 @@ fn three_layouts_with_a_group_toggle_agree_with_the_library() {
 fn the_virtual_modifiers_encode_as_the_modmap_says() {
     let km = Keymap::from_text(&fixture("keymap-us.xkb")).unwrap();
     assert_eq!(
-        km.mod_names[8..].join(" "),
+        km.mod_names()[8..].join(" "),
         "NumLock Alt LevelThree Super LevelFive Meta Hyper ScrollLock"
     );
     let real = |n: &str| km.effective(1 << km.mod_index(n).unwrap());

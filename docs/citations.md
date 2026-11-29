@@ -6264,6 +6264,7 @@ libXau AuFileName.c -- XauFileName: $XAUTHORITY, else $HOME/.Xauthority. The Ope
 - **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuFileName.c>
 - **sha256:** `5a2fc215333a9de7f49ccf3dad1973c346d619d306536e73bb919682d21426c2` (2362 bytes)
 - **Copy:** [docs/research/sources/libxau-aufilename.c](research/sources/libxau-aufilename.c)
+- **Cited in:** `crates/baud-x11/src/client/auth.rs`
 
 <a id="libxau-augetbest"></a>
 ### libxau-augetbest
@@ -6273,6 +6274,7 @@ libXau AuGetBest.c -- XauGetBestAuthByAddr: the first entry matching family, add
 - **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuGetBest.c>
 - **sha256:** `beac65362c4ebe21088c5d39c007ad029ed1df6f89e9cb01b6f428f29529b4ad` (3582 bytes)
 - **Copy:** [docs/research/sources/libxau-augetbest.c](research/sources/libxau-augetbest.c)
+- **Cited in:** `crates/baud-x11/src/client/auth.rs`
 
 <a id="libxau-auread"></a>
 ### libxau-auread
@@ -6282,6 +6284,7 @@ libXau AuRead.c -- XauReadAuth: one Xauthority entry, family then four big-endia
 - **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/AuRead.c>
 - **sha256:** `1580e2151618a57bd488fc678fc078f5c6aaca35f82c2d78e5f99a8f35c14d51` (3184 bytes)
 - **Copy:** [docs/research/sources/libxau-auread.c](research/sources/libxau-auread.c)
+- **Cited in:** `crates/baud-x11/src/client/auth.rs`, `crates/baud-x11/tests/client.rs`
 
 <a id="libxau-xauth-h"></a>
 ### libxau-xauth-h
@@ -6291,6 +6294,7 @@ libXau include/X11/Xauth.h -- the Xauth record and the FamilyLocal, FamilyWild a
 - **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/d89458417ac61f99a74c9fcc12b7aedb093aa963/include/X11/Xauth.h>
 - **sha256:** `d0bc0612c0d2eb38bf7519190ebb60ea0d538c86589a6fbc06e0d761ec22f9c4` (4973 bytes)
 - **Copy:** [docs/research/sources/libxau-xauth.h](research/sources/libxau-xauth.h)
+- **Cited in:** `crates/baud-x11/src/client/auth.rs`
 
 <a id="libxcb-xcb-conn"></a>
 ### libxcb-xcb-conn
@@ -6327,6 +6331,7 @@ libxcb src/xcb\_util.c -- xcb\_parse\_display and the unix, abstract and TCP con
 - **URL:** <https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/aa7f3256060451ad65a38feeccf792f44181a4e0/src/xcb_util.c>
 - **sha256:** `9b6500bfd5323fb1ab1561df1cf1b87f3b2dff034d8eda962f25ac6fed9370ad` (14283 bytes)
 - **Copy:** [docs/research/sources/libxcb-xcb-util.c](research/sources/libxcb-xcb-util.c)
+- **Cited in:** `crates/baud-x11/src/client/display.rs`
 
 <a id="libxft-xftcolor-6b333a3"></a>
 ### libxft-xftcolor-6b333a3
@@ -12562,7 +12567,7 @@ BIG-REQUESTS Extension, version 2.0 -- the extended request length. X.Org Founda
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/bigreqsproto/bigreq.xml>
 - **sha256:** `ebfab1f82da0348c76a79a2c083122445e7ebfb2d0d17ca9a88114d74f310a74` (12598 bytes)
 - **Copy:** [docs/research/sources/xorg-bigreqsproto.xml](research/sources/xorg-bigreqsproto.xml)
-- **Cited in:** `crates/baud-x11/tests/core.rs`
+- **Cited in:** `crates/baud-x11/tests/core.rs`, `crates/baud-x11/tests/support/fake_server.rs`
 
 <a id="xorg-dri3proto"></a>
 ### xorg-dri3proto
@@ -12727,7 +12732,7 @@ X Window System Protocol, X Version 11 -- Appendix B, Protocol Encoding: byte or
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/encoding.xml>
 - **sha256:** `889733d7e288dbf634c4ee41b99b94b5de20628650e0ee5cb9eb4d8f6c58a644` (133533 bytes)
 - **Copy:** [docs/research/sources/xorg-xproto-encoding.xml](research/sources/xorg-xproto-encoding.xml)
-- **Cited in:** `crates/baud-x11/tests/core.rs`
+- **Cited in:** `crates/baud-x11/src/client/inbox.rs`, `crates/baud-x11/src/client/io.rs`, `crates/baud-x11/src/client/setup.rs`, `crates/baud-x11/tests/client.rs`, `crates/baud-x11/tests/core.rs`, `crates/baud-x11/tests/support/fake_server.rs`
 
 <a id="xorg-xproto-sect1-9"></a>
 ### xorg-xproto-sect1-9
@@ -12737,6 +12742,7 @@ X Window System Protocol, X Version 11 -- sections 1 to 9: connection setup, req
 - **URL:** <https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b/specs/xproto/sect1-9.xml>
 - **sha256:** `a07e22a3f1cbade74eea59e49d038d7a72ef2f042aa1d00db9f1a5dc956af375` (467107 bytes)
 - **Copy:** [docs/research/sources/xorg-xproto-sect1-9.xml](research/sources/xorg-xproto-sect1-9.xml)
+- **Cited in:** `crates/baud-x11/src/client/io.rs`, `crates/baud-x11/src/client/xid.rs`
 
 <a id="xorg-xproto-x11protocol"></a>
 ### xorg-xproto-x11protocol
