@@ -1,0 +1,5 @@
+# seat: baud-productivity-flow
+account = "auto"  # the team tool picks the account with the most room
+model = "claude-opus-5-5"
+effort = "xhigh"
+instances = 1
