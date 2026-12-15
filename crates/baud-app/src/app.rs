@@ -1169,7 +1169,8 @@ impl Boot {
         );
         halves.selection = cfg.selection;
         halves.cursor = cfg.cursor;
-        for s in said {
+        said.log_read_as();
+        for s in said.notices {
             crate::warn!("{s}");
         }
         let transparency = display_settings(reduce_transparency, || false).transparency;
@@ -18601,11 +18602,13 @@ impl Driver {
     /// program set keep winning: the core is told the new defaults with its
     /// overrides kept. Returns what the theme files could not act on.
     fn reload_palette(&mut self, c: &crate::config::Config) -> Vec<String> {
-        let (mut halves, mut said) = crate::palette::load_halves(
+        let (mut halves, said) = crate::palette::load_halves(
             c.palette_light.as_deref(),
             c.palette_dark.as_deref(),
             &crate::palette::Dirs::from_env(c.source.as_deref()),
         );
+        said.log_read_as();
+        let mut said = said.notices;
         halves.selection = c.selection;
         halves.cursor = c.cursor;
         self.theme_choice = c.theme;
