@@ -789,10 +789,8 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
     );
     halves.selection = cfg.selection;
     halves.cursor = cfg.cursor;
-    for s in said.logged {
-        crate::info!("{s}");
-    }
-    for s in said.shown {
+    said.log_read_as();
+    for s in said.notices {
         crate::warn!("{s}");
     }
     // A glass raised so its text reads is said once, on the notice's row
@@ -3444,11 +3442,8 @@ impl Driver {
             c.palette_dark.as_deref(),
             &crate::palette::Dirs::from_env(c.source.as_deref()),
         );
-        // What each file was read as goes to the log alone, never the notice.
-        for s in &said.logged {
-            crate::info!("{s}");
-        }
-        let mut said = said.shown;
+        said.log_read_as();
+        let mut said = said.notices;
         halves.selection = c.selection;
         halves.cursor = c.cursor;
         said.extend(crate::palette::glass_raised(&c.glass, c.floor, &halves));

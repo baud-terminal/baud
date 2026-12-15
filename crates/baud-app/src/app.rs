@@ -1169,10 +1169,8 @@ impl Boot {
         );
         halves.selection = cfg.selection;
         halves.cursor = cfg.cursor;
-        for s in said.logged {
-            crate::info!("{s}");
-        }
-        for s in said.shown {
+        said.log_read_as();
+        for s in said.notices {
             crate::warn!("{s}");
         }
         let transparency = display_settings(reduce_transparency, || false).transparency;
@@ -18609,11 +18607,8 @@ impl Driver {
             c.palette_dark.as_deref(),
             &crate::palette::Dirs::from_env(c.source.as_deref()),
         );
-        // What each file was read as goes to the log alone, never the notice.
-        for s in &said.logged {
-            crate::info!("{s}");
-        }
-        let mut said = said.shown;
+        said.log_read_as();
+        let mut said = said.notices;
         halves.selection = c.selection;
         halves.cursor = c.cursor;
         self.theme_choice = c.theme;
