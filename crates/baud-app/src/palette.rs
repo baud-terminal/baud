@@ -7,11 +7,11 @@
 //!
 //! **The content chooses the reader**:
 //! [`themefile::detect::classify`] gives one verdict and only that verdict's
-//! reader runs. Every load says what the file was read as and the line that
-//! decided; a file named for another format is read by its content and the
-//! name reported. A bare name is tried as given, then with `.yaml`, then
-//! `.yml`; a scheme whose polarity is the other half's is used as named and
-//! reported.
+//! reader runs. Every load logs what the file was read as and the line that
+//! chose it, and the notice never shows it; a file named for another format
+//! is read by its content and the name reported. A bare name is tried as
+//! given, then with `.yaml`, then `.yml`; a scheme whose polarity is the
+//! other half's is used as named and reported.
 
 use std::path::{Path, PathBuf};
 
@@ -93,9 +93,20 @@ impl Dirs {
     }
 }
 
+/// What loading the halves had to say, by where it is said.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct Said {
+    /// A file not used, or what a used file could not act on: the log's
+    /// warnings, and the notice a reload shows.
+    pub shown: Vec<String>,
+    /// What each file that loaded was read as, and the line that chose it:
+    /// the log alone, at `info`.
+    pub logged: Vec<String>,
+}
+
 /// Both halves the config names, and what loading them had to say.
-pub fn load_halves(light: Option<&str>, dark: Option<&str>, dirs: &Dirs) -> (Halves, Vec<String>) {
-    let mut said = Vec::new();
+pub fn load_halves(light: Option<&str>, dark: Option<&str>, dirs: &Dirs) -> (Halves, Said) {
+    let mut said = Said::default();
     let halves = Halves {
         dark: dark.and_then(|s| load(s, Half::Dark, dirs, &mut said)),
         light: light.and_then(|s| load(s, Half::Light, dirs, &mut said)),
@@ -329,17 +340,18 @@ fn refusal(v: Verdict<'_>) -> String {
 }
 
 /// One half's scheme, or `None` with a complaint; notices about a scheme
-/// that loaded go on `said` too.
-fn load(spec: &str, half: Half, dirs: &Dirs, said: &mut Vec<String>) -> Option<Scheme> {
+/// that loaded are shown too, and what it was read as is logged.
+fn load(spec: &str, half: Half, dirs: &Dirs, said: &mut Said) -> Option<Scheme> {
     let own = format!("using baud's own {} palette", half.key());
     let spec = spec.trim();
     if spec.is_empty() {
-        said.push(format!("config: [palette] {} is empty; {own}", half.key()));
+        said.shown
+            .push(format!("config: [palette] {} is empty; {own}", half.key()));
         return None;
     }
     let tried = candidates(spec, dirs);
     if tried.is_empty() {
-        said.push(format!(
+        said.shown.push(format!(
             "config: [palette] {} {spec:?}: no HOME or XDG_CONFIG_HOME to look in; {own}",
             half.key()
         ));
@@ -356,7 +368,7 @@ fn load(spec: &str, half: Half, dirs: &Dirs, said: &mut Vec<String>) -> Option<S
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
-                said.push(format!(
+                said.shown.push(format!(
                     "config: [palette] {} {} cannot be read ({e}); {own}",
                     half.key(),
                     p.display()
@@ -367,7 +379,7 @@ fn load(spec: &str, half: Half, dirs: &Dirs, said: &mut Vec<String>) -> Option<S
     }
     let Some((path, bytes)) = found else {
         let list: Vec<_> = tried.iter().map(|p| p.display().to_string()).collect();
-        said.push(format!(
+        said.shown.push(format!(
             "config: [palette] {} {spec:?}: no theme file at {}; {own}",
             half.key(),
             list.join(", ")
@@ -377,8 +389,8 @@ fn load(spec: &str, half: Half, dirs: &Dirs, said: &mut Vec<String>) -> Option<S
     let at = format!("config: [palette] {} {}", half.key(), path.display());
     let verdict = detect::classify(&bytes);
     let body = detect::body(&bytes);
-    // Only the verdict's reader runs; what it ignored is said after what
-    // the file was read as.
+    // Only the verdict's reader runs; what it ignored is shown once the
+    // file has read.
     let mut ignored = Vec::new();
     // The included file a refusal is in, for X resources.
     let mut failed_in = None;
@@ -443,7 +455,7 @@ fn load(spec: &str, half: Half, dirs: &Dirs, said: &mut Vec<String>) -> Option<S
         }
         Verdict::Empty => (Ok(Scheme::empty(Format::Empty)), None),
         other => {
-            said.push(format!("{at}: {}; {own}", refusal(other)));
+            said.shown.push(format!("{at}: {}; {own}", refusal(other)));
             return None;
         }
     };
@@ -463,7 +475,7 @@ fn load(spec: &str, half: Half, dirs: &Dirs, said: &mut Vec<String>) -> Option<S
             let inside = failed_in
                 .map(|f| format!(" in {}", f.display()))
                 .unwrap_or_default();
-            said.push(format!(
+            said.shown.push(format!(
                 "{at}: line {}{inside}: {} (read as {name}{why}); {own}",
                 e.line.0,
                 reason(e.kind)
@@ -471,17 +483,18 @@ fn load(spec: &str, half: Half, dirs: &Dirs, said: &mut Vec<String>) -> Option<S
             return None;
         }
     };
-    said.push(format!("{at}: read as {}{why}", format_name(scheme.format)));
-    said.append(&mut ignored);
+    said.logged
+        .push(format!("{at}: read as {}{why}", format_name(scheme.format)));
+    said.shown.append(&mut ignored);
     if let (Verdict::Is(k, _), Some((ext, kinds))) = (verdict, implied(path)) {
         if !kinds.contains(&k) {
-            said.push(format!(
+            said.shown.push(format!(
                 "{at}: named {ext}, but the content is {}",
                 kind_name(k)
             ));
         }
     }
-    notice(&at, half, &scheme, said);
+    notice(&at, half, &scheme, &mut said.shown);
     Some(scheme)
 }
 
@@ -948,7 +961,7 @@ mod tests {
         let t = h.join(".config/baud/themes/day.conf");
         std::fs::copy(fixtures().join("day.yaml"), &t).unwrap();
         let (halves, said) = load_halves(None, Some("day.conf"), &dirs(&h));
-        let said = said.join("\n");
+        let said = said.shown.join("\n");
         assert_eq!(
             halves.dark.map(|s| s.format),
             Some(Format::Base16),
@@ -970,7 +983,7 @@ mod tests {
         assert_eq!(light.format, Format::Base16);
         let dark = halves.dark.expect("night loads, partial");
         assert_eq!(dark.format, Format::Ghostty);
-        let joined = said.join("\n");
+        let joined = said.shown.join("\n");
         assert!(
             joined.contains("line 13: font-family is not a colour"),
             "{joined}"
@@ -980,15 +993,17 @@ mod tests {
             "{joined}"
         );
         assert!(joined.contains("entries 16-255 are not used"), "{joined}");
+        assert_eq!(said.shown.len(), 3, "day shows nothing: {joined}");
+        let logged = said.logged.join("\n");
         assert!(
-            joined.contains("night: read as a ghostty theme (line 2: palette)"),
-            "{joined}"
+            logged.contains("night: read as a ghostty theme (line 2: palette)"),
+            "{logged}"
         );
         assert!(
-            joined.contains("day.yaml: read as a base16 scheme (line 1: system)"),
-            "{joined}"
+            logged.contains("day.yaml: read as a base16 scheme (line 1: system)"),
+            "{logged}"
         );
-        assert_eq!(said.len(), 5, "day says only what it was read as: {joined}");
+        assert_eq!(said.logged.len(), 2, "one read-as line each: {logged}");
         let _ = std::fs::remove_dir_all(h);
     }
 
@@ -1000,7 +1015,7 @@ mod tests {
             halves.light.is_some() && halves.dark.is_some(),
             "both used as named"
         );
-        let joined = said.join("\n");
+        let joined = said.shown.join("\n");
         assert!(
             joined.contains("sepia.yml: declares variant dark but its page and text read light"),
             "{joined}"
@@ -1011,7 +1026,8 @@ mod tests {
             ),
             "{joined}"
         );
-        assert_eq!(said.len(), 4, "two read-as lines and two notices: {joined}");
+        assert_eq!(said.shown.len(), 2, "two notices: {joined}");
+        assert_eq!(said.logged.len(), 2, "two read-as lines: {said:?}");
         let _ = std::fs::remove_dir_all(h);
     }
 
@@ -1020,7 +1036,7 @@ mod tests {
         let h = home("fail");
         let (halves, said) = load_halves(Some("broken"), Some("nowhere"), &dirs(&h));
         assert!(halves.light.is_none() && halves.dark.is_none());
-        let joined = said.join("\n");
+        let joined = said.shown.join("\n");
         assert!(
             joined.contains(
                 "broken.yaml: line 20: base0F is missing (read as a base16 or base24 scheme, line 1: system); using baud's own light palette"
@@ -1033,8 +1049,58 @@ mod tests {
         );
         let (_, said) = load_halves(Some("  "), None, &dirs(&h));
         assert_eq!(
-            said,
+            said.shown,
             ["config: [palette] light is empty; using baud's own light palette"]
+        );
+        let _ = std::fs::remove_dir_all(h);
+    }
+
+    /// **A theme file that loads leaves the notice empty**, and what it was
+    /// read as goes to the log alone: two whole `Kind::Kitty` files with no
+    /// extension, as `[palette] dark` and `light` name them, show nothing.
+    /// The same file named `.yaml` still shows the name its content
+    /// disagrees with.
+    #[test]
+    fn a_theme_that_loads_shows_nothing_and_a_misnamed_one_still_does() {
+        let h = home_with("shown", &[]);
+        let themes = h.join(".config/baud/themes");
+        let ansi = "color0 #1d1f21\ncolor1 #cc6666\ncolor2 #b5bd68\ncolor3 #f0c674\n\
+                    color4 #81a2be\ncolor5 #b294bb\ncolor6 #8abeb7\ncolor7 #c5c8c6\n\
+                    color8 #666666\ncolor9 #d54e53\ncolor10 #b9ca4a\ncolor11 #e7c547\n\
+                    color12 #7aa6da\ncolor13 #c397d8\ncolor14 #70c0b1\ncolor15 #eaeaea\n";
+        let dark = format!("background #101820\nforeground #dae2eb\n{ansi}");
+        let light = format!("background #fafafa\nforeground #202020\n{ansi}");
+        std::fs::write(themes.join("whole-dark"), &dark).unwrap();
+        std::fs::write(themes.join("whole-light"), &light).unwrap();
+        let (halves, said) = load_halves(Some("whole-light"), Some("whole-dark"), &dirs(&h));
+        assert!(halves.dark.is_some() && halves.light.is_some(), "{said:?}");
+        assert_eq!(
+            said.shown,
+            Vec::<String>::new(),
+            "a theme that loads shows nothing"
+        );
+        assert_eq!(
+            said.logged,
+            [
+                format!(
+                    "config: [palette] dark {}: read as a kitty theme (line 1: background)",
+                    themes.join("whole-dark").display()
+                ),
+                format!(
+                    "config: [palette] light {}: read as a kitty theme (line 1: background)",
+                    themes.join("whole-light").display()
+                ),
+            ]
+        );
+        std::fs::write(themes.join("whole-dark.yaml"), &dark).unwrap();
+        let (halves, said) = load_halves(None, Some("whole-dark.yaml"), &dirs(&h));
+        assert!(halves.dark.is_some(), "{said:?}");
+        assert_eq!(
+            said.shown,
+            [format!(
+                "config: [palette] dark {}: named .yaml, but the content is a kitty theme",
+                themes.join("whole-dark.yaml").display()
+            )]
         );
         let _ = std::fs::remove_dir_all(h);
     }
@@ -1053,7 +1119,8 @@ mod tests {
         };
         let (_, said) = load_halves(Some("day"), None, &d);
         assert!(
-            said.join("")
+            said.shown
+                .join("")
                 .contains("xdg/baud/themes/day.yaml: declares variant dark"),
             "{said:?}"
         );
@@ -1069,7 +1136,7 @@ mod tests {
         let (halves, said) = load_halves(Some("~/.config/baud/themes/dir.yaml"), None, &dirs(&h));
         assert!(halves.light.is_none());
         assert!(
-            said.join("").contains("dir.yaml cannot be read"),
+            said.shown.join("").contains("dir.yaml cannot be read"),
             "{said:?}"
         );
         let none = Dirs {
@@ -1079,7 +1146,7 @@ mod tests {
         };
         let (_, said) = load_halves(None, Some("night"), &none);
         assert_eq!(
-            said,
+            said.shown,
             [
                 "config: [palette] dark \"night\": no HOME or XDG_CONFIG_HOME to look in; using baud's own dark palette"
             ]
@@ -1098,12 +1165,23 @@ mod tests {
         h
     }
 
+    /// Everything loading said, logged and shown, one note a line.
+    fn every(said: &Said) -> String {
+        let all: Vec<&str> = said
+            .logged
+            .iter()
+            .chain(&said.shown)
+            .map(String::as_str)
+            .collect();
+        all.join("\n")
+    }
+
     /// One fixture loaded as the dark half: the scheme and what was said.
     fn dark_of(tag: &str, file: &str) -> (Option<Scheme>, String) {
         let h = home_with(tag, &[file]);
         let (halves, said) = load_halves(None, Some(file), &dirs(&h));
         let _ = std::fs::remove_dir_all(h);
-        (halves.dark, said.join("\n"))
+        (halves.dark, every(&said))
     }
 
     fn rgb(hex: &str) -> baud_domain::Color {
@@ -1322,7 +1400,7 @@ mod tests {
         std::fs::write(h.join(".config/baud/themes/latin1"), bytes).unwrap();
         let (halves, said) = load_halves(None, Some("latin1"), &dirs(&h));
         let _ = std::fs::remove_dir_all(h);
-        let said = said.join("\n");
+        let said = said.logged.join("\n");
         let base = themefile::ghostty(bytes, |_, _| {}).unwrap();
         assert_eq!(halves.dark, Some(base), "{said}");
         assert!(said.contains("read as a ghostty theme"), "{said}");
@@ -1335,7 +1413,7 @@ mod tests {
         let t = h.join(".config/baud/themes/pale");
         std::fs::write(&t, "background = #ffffff\n").unwrap();
         let (_, said) = load_halves(None, Some("pale"), &dirs(&h));
-        let joined = said.join("\n");
+        let joined = said.shown.join("\n");
         assert!(
             joined.contains(
                 "its page, with baud's own text, reads light, and it is named as the dark half"
@@ -1770,7 +1848,7 @@ mod tests {
         let h = home_with("xres-include", &["xres-main", "xres-colours"]);
         let (halves, said) = load_halves(None, Some("xres-main"), &dirs(&h));
         let _ = std::fs::remove_dir_all(h);
-        let said = said.join("\n");
+        let said = every(&said);
         let s = halves.dark.unwrap_or_else(|| panic!("{said}"));
         assert_eq!(s.page, Some(rgb("#161719")), "{said}");
         assert_eq!(s.text, Some(rgb("#c5c8c7")), "{said}");
@@ -1789,7 +1867,7 @@ mod tests {
             std::fs::write(h.join(".config/baud/themes/blank"), text).unwrap();
             let (halves, said) = load_halves(None, Some("blank"), &dirs(&h));
             let _ = std::fs::remove_dir_all(h);
-            let said = said.join("\n");
+            let said = every(&said);
             assert_eq!(
                 halves.dark,
                 Some(Scheme::empty(Format::Empty)),
