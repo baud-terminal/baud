@@ -274,7 +274,7 @@ impl Stage {
             baud_domain::Rows::of_index(usize::from(f.grid.ws_row)),
         )
         .expect("cell metrics");
-        crate::host::set_up_renderer(&mut renderer, &cfg, &crate::live::Notice::of(&[]));
+        crate::host::set_up_renderer(&mut renderer, &cfg, &crate::live::Notice::default());
         renderer.set_cursor_look(crate::caret::look(Focus::Gained, cfg.unfocused_cursor));
         Stage {
             cfg,

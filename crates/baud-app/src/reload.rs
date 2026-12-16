@@ -1495,7 +1495,7 @@ mod flow {
         }));
         assert_eq!(good.config.font_size, 16.0);
         assert_eq!(
-            Notice::of(&good.said),
+            Notice::of(&crate::live::Logged::warn(good.said)),
             Notice::NONE,
             "a good save clears the row"
         );
@@ -1515,7 +1515,7 @@ mod flow {
         }));
         assert_eq!(r.config.font_size, Config::defaults().font_size);
         assert_eq!(r.config.padding, 3.0, "the rest applied");
-        let notice = Notice::of(&r.said);
+        let notice = Notice::of(&crate::live::Logged::warn(r.said.clone()));
         assert!(
             notice
                 .text()

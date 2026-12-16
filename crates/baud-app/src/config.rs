@@ -1469,9 +1469,7 @@ impl Config {
     /// launches.
     pub(crate) fn launch_at(paths: &[std::path::PathBuf]) -> Launched {
         let (mut c, said) = Config::read_saying(paths);
-        for s in &said {
-            crate::warn!("{s}");
-        }
+        let said = crate::live::Logged::warn(said);
         let watched = c.watched();
         let read = c.clone();
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -3493,7 +3491,8 @@ pub struct Launched {
     /// The config as read, before its family names are resolved: what a
     /// reload compares its own reading with.
     pub read: Config,
-    pub said: Vec<String>,
+    /// What reading it said, already in the log, for the launch's notice.
+    pub said: crate::live::Logged,
     pub watched: Watched,
 }
 

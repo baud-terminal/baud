@@ -1174,11 +1174,11 @@ impl Boot {
             crate::warn!("{s}");
         }
         let transparency = display_settings(reduce_transparency, || false).transparency;
-        for s in glass_said(transparency, &cfg.glass, cfg.floor, &halves) {
-            crate::info!("{s}");
-            crate::host::startup_said(&s);
-            notice_said.push(s);
+        let glass = glass_said(transparency, &cfg.glass, cfg.floor, &halves);
+        for s in &glass {
+            crate::host::startup_said(s);
         }
+        notice_said.warn_more(glass);
         let notice = crate::live::Notice::of(&notice_said);
         startup_mark("themes");
         // The appearance the config pins, or dark's until the window can be
@@ -18334,12 +18334,10 @@ impl Driver {
         };
         let crate::config::Reading {
             config,
-            mut said,
+            said,
             watched,
         } = *reading;
-        for s in &said {
-            crate::warn!("{s}");
-        }
+        let mut said = crate::live::Logged::warn(said);
         let faces = r.watch.faces_moved();
         let parts = crate::live::between(&r.read, &config, faces);
         // **The files the new config names watched before they are read**,
@@ -18355,7 +18353,7 @@ impl Driver {
             // after it, woken here: the display link may be paused.
             again = r.watch.deadline();
         }
-        said.extend(self.apply_config(&config, &parts));
+        said.warn_more(self.apply_config(&config, &parts));
         crate::info!(
             "config: read again from {}",
             config

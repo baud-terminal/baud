@@ -793,13 +793,13 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
     for s in said.notices {
         crate::warn!("{s}");
     }
-    // A glass raised so its text reads is said once, on the notice's row
-    // and the startup line.
-    for s in crate::palette::glass_raised(&cfg.glass, cfg.floor, &halves) {
-        crate::info!("{s}");
-        crate::host::startup_said(&s);
-        notice_said.push(s);
+    // A glass raised so its text reads is said once: on the notice's row,
+    // in the log at `warn` and on the startup line.
+    let glass = crate::palette::glass_raised(&cfg.glass, cfg.floor, &halves);
+    for s in &glass {
+        crate::host::startup_said(s);
     }
+    notice_said.warn_more(glass);
     let notice = crate::live::Notice::of(&notice_said);
     // The theme `half_theme` builds is the one macOS builds for the same
     // half, dim included: `[glass]`'s material has no counterpart here,
@@ -3220,12 +3220,10 @@ impl Driver {
         };
         let crate::config::Reading {
             config,
-            mut said,
+            said,
             watched,
         } = *reading;
-        for s in &said {
-            crate::warn!("{s}");
-        }
+        let mut said = crate::live::Logged::warn(said);
         let faces = r.watch.faces_moved();
         let parts = crate::live::between(&r.read, &config, faces);
         // The files the new config names watched before they are read, as
@@ -3236,7 +3234,7 @@ impl Driver {
                 now,
             );
         }
-        said.extend(self.apply_config(&config, &parts));
+        said.warn_more(self.apply_config(&config, &parts));
         if let Some(line) = crate::live::later(&parts) {
             crate::info!("{line}");
         }

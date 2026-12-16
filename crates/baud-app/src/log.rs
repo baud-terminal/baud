@@ -80,7 +80,28 @@ macro_rules! err {
 
 #[macro_export]
 macro_rules! warn {
-    ($($arg:tt)*) => { if $crate::log::enabled($crate::log::Level::Warn) { eprintln!($($arg)*); } };
+    ($($arg:tt)*) => { if $crate::log::enabled($crate::log::Level::Warn) { $crate::log::warned(format_args!($($arg)*)); } };
+}
+
+/// **A line written at `warn`**, as `warn!` writes it once the threshold
+/// lets it through. A test's thread keeps each one, read back by
+/// [`take_warned`].
+pub fn warned(line: std::fmt::Arguments<'_>) {
+    eprintln!("{line}");
+    #[cfg(test)]
+    WARNED.with(|w| w.borrow_mut().push(line.to_string()));
+}
+
+#[cfg(test)]
+thread_local! {
+    static WARNED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// **The lines this test's thread wrote at `warn`** since the last take,
+/// in order; taken, so the next take starts empty.
+#[cfg(test)]
+pub fn take_warned() -> Vec<String> {
+    WARNED.with(|w| w.take())
 }
 
 #[macro_export]

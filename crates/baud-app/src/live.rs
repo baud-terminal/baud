@@ -448,6 +448,29 @@ pub fn term_options(
     crate::host::set_font_changes(term, c.font_changes);
 }
 
+/// **Lines written to the log at `warn`, kept for the notice that counts
+/// them**: each line is written as it is taken, so a notice's "(and N
+/// more in the log)" names lines the log holds, in the order they arose.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Logged(Vec<String>);
+
+impl Logged {
+    /// `lines`, each written at `warn` as it is taken.
+    pub fn warn(lines: impl IntoIterator<Item = String>) -> Logged {
+        let mut logged = Logged::default();
+        logged.warn_more(lines);
+        logged
+    }
+
+    /// `lines` after the ones held, each written at `warn` as it is taken.
+    pub fn warn_more(&mut self, lines: impl IntoIterator<Item = String>) {
+        for line in lines {
+            crate::warn!("{line}");
+            self.0.push(line);
+        }
+    }
+}
+
 /// **The one row the window shows about the config**: a file it could
 /// not use, or what a file it used could not act on. Cleared by the next
 /// reading that has nothing to say.
@@ -459,9 +482,10 @@ impl Notice {
     #[cfg(test)]
     pub const NONE: Notice = Notice(None);
 
-    /// The first sentence of `said`, and how many more the log holds; none
-    /// for an empty list.
-    pub fn of(said: &[String]) -> Notice {
+    /// The first line `said` holds, and how many more the log holds; none
+    /// when it holds none.
+    pub fn of(said: &Logged) -> Notice {
+        let said = &said.0;
         Notice(said.first().map(|first| match said.len() {
             1 => first.clone(),
             n => format!("{first} (and {} more in the log)", n - 1),
@@ -701,12 +725,32 @@ mod tests {
 
     #[test]
     fn a_notice_says_the_first_sentence_and_counts_the_rest() {
-        assert_eq!(Notice::of(&[]), Notice::NONE);
+        assert_eq!(Notice::of(&Logged::default()), Notice::NONE);
         assert_eq!(Notice::NONE.rows(), baud_domain::Rows::ZERO);
-        let one = Notice::of(&["config: no key \"x\"; it is ignored".into()]);
+        let one = Notice::of(&Logged::warn(
+            ["config: no key \"x\"; it is ignored".into()],
+        ));
         assert_eq!(one.text(), Some("config: no key \"x\"; it is ignored"));
         assert_eq!(one.rows(), baud_domain::Rows::of_index(1));
-        let three = Notice::of(&["a".into(), "b".into(), "c".into()]);
+        let three = Notice::of(&Logged::warn(["a".into(), "b".into(), "c".into()]));
         assert_eq!(three.text(), Some("a (and 2 more in the log)"));
+    }
+
+    /// **Each line a notice counts is in the log**, at `warn`, once, in
+    /// the order it was taken: a reading's lines, then what applying them
+    /// said, as a reload takes them.
+    #[test]
+    fn each_line_a_notice_counts_is_logged_at_warn_once_in_order() {
+        let _ = crate::log::take_warned();
+        let read: Vec<String> = vec!["config: a".into()];
+        let applied: Vec<String> = vec!["config: [palette] b".into(), "config: c".into()];
+        let mut said = Logged::warn(read);
+        said.warn_more(applied);
+        let notice = Notice::of(&said);
+        assert_eq!(notice.text(), Some("config: a (and 2 more in the log)"));
+        assert_eq!(
+            crate::log::take_warned(),
+            ["config: a", "config: [palette] b", "config: c"]
+        );
     }
 }
