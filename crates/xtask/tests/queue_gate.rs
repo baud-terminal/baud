@@ -3,7 +3,8 @@
 //! check that fails, so each task's run ends in that line when it fails;
 //! and `test:clean-tree`, run after every other task, fails when the run
 //! changed the tree, so a gate that reformats what it checks cannot pass an
-//! unformatted commit.
+//! unformatted commit. The Ir gate is one of those tasks, and what else the
+//! machine runs does not fail it.
 
 use std::fs;
 use std::path::Path;
@@ -152,6 +153,30 @@ fn the_gate_clippy_checks_the_macos_build_on_a_linux_host() {
         "{check}"
     );
     assert!(check.contains("@completed\" ];"), "{check}");
+}
+
+/// **The gate runs the Ir gate**: `test:perf-gate` is one of the gate's
+/// tasks, so every commit the queue lands passes `tools/scripts/perf-gate.sh`
+/// in the merge tree. It runs once the cargo chain has ended
+/// (`test:publish@completed`), so its benches' builds and callgrind runs do
+/// not share the machine with that chain's builds. A Mac has no valgrind and
+/// no baselines for its ISA, so there it says it is not run.
+/// Perturbation: leave it out of `enterTest`, or drop its edge -- this
+/// names it.
+#[test]
+fn the_gate_runs_the_ir_gate_once_the_cargo_chain_has_ended() {
+    let nix = devenv();
+    assert!(
+        enter_test(&nix).iter().any(|t| t == "test:perf-gate"),
+        "the gate runs no Ir gate"
+    );
+    let gate = task(&nix, "test:perf-gate");
+    assert!(gate.contains("bash ./tools/scripts/perf-gate.sh"), "{gate}");
+    assert!(
+        gate.contains("after = [ \"test:publish@completed\" ];"),
+        "{gate}"
+    );
+    assert!(gate.contains("if isDarwin then"), "{gate}");
 }
 
 /// **The Ir gate runs each bench in a pid namespace of its own**, the

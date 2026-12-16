@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # **The deterministic counter gate**: `bash tools/scripts/perf-gate.sh`, or
-# `devenv tasks run test:perf-gate`.
+# `devenv tasks run --mode single test:perf-gate`, which leaves out the
+# gate's tasks it runs after in `devenv test`.
 #
 # Every gated entry in `tools/perf-budgets.toml` is a hot path (the function a
 # `--toggle-collect` names), an input to the bench that reaches it, and an

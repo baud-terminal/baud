@@ -667,12 +667,17 @@ in
     # simulated cache-miss counts in `ingest2`'s timed loop, one rep of each
     # recording `tools/perf-budgets.toml` names, against the baselines there,
     # with an A/A per input and a wrong-name control (`tools/scripts/perf-gate.sh`
-    # says what fails and what warns). The baselines are x86_64's, and on
-    # any other ISA it refuses. Run by hand (`devenv tasks run
-    # test:perf-gate`) and not in `enterTest`, as the feature suites are. No
-    # `after` edge: run alone, its failure is hard.
+    # says what fails and what warns). The baselines are x86_64 Linux's: on
+    # a Mac, which has no valgrind, it says it is not run, and on any other
+    # ISA it refuses. In `enterTest`, so the merge queue's judge runs it on
+    # every commit it lands. It runs once the cargo chain has ended
+    # (`test:publish@completed`), so its own builds and callgrind runs do
+    # not share the machine with that chain's; whatever else runs, its
+    # counts are the same. By hand, alone: `devenv tasks run --mode single
+    # test:perf-gate`.
     "test:perf-gate" = {
-      exec = "bash ./tools/scripts/perf-gate.sh";
+      exec = failed "perf-gate" (if isDarwin then "echo 'perf-gate: not run on macOS: its baselines are x86_64 Linux only'" else "bash ./tools/scripts/perf-gate.sh");
+      after = [ "test:publish@completed" ];
     };
 
     # CHANGELOG.md is written through git-cliff's commit parsers, which leave
@@ -738,6 +743,7 @@ in
         "test:features@completed"
         "test:paths@completed"
         "test:publish@completed"
+        "test:perf-gate@completed"
       ];
     };
 
@@ -793,5 +799,5 @@ in
   # gate alone (`devenv tasks run test:features`, or the by-hand
   # `test:feature-suites`, schedules the chain before it), and that gate's
   # failure exits 0.
-  enterTest = lib.mkForce "devenv tasks run test:gpu-pause test:fmt test:sources test:no-python test:changelog test:clippy test:check test:unit test:bare test:linux test:macos test:audit test:features test:paths test:publish test:clean-tree";
+  enterTest = lib.mkForce "devenv tasks run test:gpu-pause test:fmt test:sources test:no-python test:changelog test:clippy test:check test:unit test:bare test:linux test:macos test:audit test:features test:paths test:publish test:perf-gate test:clean-tree";
 }
