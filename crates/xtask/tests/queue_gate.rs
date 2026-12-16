@@ -118,6 +118,42 @@ fn the_gate_runs_on_lavapipe_alone_while_gpu_load_is_paused() {
     );
 }
 
+/// **The gate clippy-checks the macOS build on a Linux host**: `nix/rust.nix`
+/// fetches the `aarch64-apple-darwin` standard library, and `test:macos`
+/// runs the workspace's clippy for it, every target, warnings as errors, so
+/// a change that leaves macOS code unused or unbuilt is red in the merge
+/// queue that judges it on Linux. On a Mac `test:clippy` is that check
+/// already. It runs after a red or skipped task before it (`@completed`),
+/// as the gates after `test:unit` do. Perturbation: drop the target from
+/// `nix/rust.nix`, or the task from `enterTest` -- this names it.
+#[test]
+fn the_gate_clippy_checks_the_macos_build_on_a_linux_host() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let rust = fs::read_to_string(root.join("nix/rust.nix")).expect("nix/rust.nix");
+    assert!(
+        rust.contains("\"aarch64-apple-darwin\""),
+        "the dev shell fetches no macOS standard library: {rust}"
+    );
+    let nix = devenv();
+    assert!(
+        nix.contains("macTarget = \"aarch64-apple-darwin\";"),
+        "devenv.nix names the macOS target"
+    );
+    assert!(
+        enter_test(&nix).iter().any(|t| t == "test:macos"),
+        "the gate runs no macOS check"
+    );
+    let check = task(&nix, "test:macos");
+    assert!(
+        check.contains("if isDarwin then \"true\" else")
+            && check.contains(
+                "cargo clippy --quiet ${scope} --all-targets --target ${macTarget} -- -D warnings"
+            ),
+        "{check}"
+    );
+    assert!(check.contains("@completed\" ];"), "{check}");
+}
+
 /// **The judge is built from the pinned source alone**: `nix/judge.nix`
 /// builds `queue-judge` from the protocol checks' package where the
 /// untracked `devenv.local.nix` gives its source, and names no path of one

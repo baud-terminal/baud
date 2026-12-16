@@ -88,6 +88,11 @@ let
   # `nix/rust.nix` fetches lets clippy type-check it here. A module nothing
   # builds does not go red, it goes absent.
   linuxTarget = "aarch64-unknown-linux-gnu";
+  # The macOS gate, the Linux gate's mirror. baud's macOS code is
+  # `cfg(target_os = "macos")`, so a build on a Linux host never compiles
+  # it; the macOS standard library `nix/rust.nix` fetches lets clippy
+  # type-check it there. Nothing links for it.
+  macTarget = "aarch64-apple-darwin";
   # The disassembler `test:x86-avx2` reads the AVX2 arm with. GNU objdump,
   # whose AT&T output is what `tools/scripts/x86-avx2.sh` matches; only Linux
   # builds it, since the script refuses every other host first.
@@ -517,7 +522,7 @@ in
   # succeeded, and `@completed` runs it once that one has finished or been
   # skipped, whatever its exit code. fmt, clippy, check and unit are chained
   # by plain edges, so a formatting error skips clippy, check and unit, and
-  # a compile error skips unit, with no test build. The five gates after
+  # a compile error skips unit, with no test build. The six gates after
   # unit are chained by `@completed` (note V, V21 B), so they run after a
   # red or a skipped unit and one push reports every independent failure;
   # paths needs no build and runs right after fmt, beside sources and
@@ -595,6 +600,14 @@ in
       after = [ "test:bare@completed" ];
     };
 
+    # The macOS code, type-checked under clippy on a Linux host, every crate
+    # and target, so a change made and gated on Linux cannot leave it unused
+    # or unbuilt. On a Mac it is the host's, and `test:clippy` checks it.
+    "test:macos" = {
+      exec = failed "macos" (if isDarwin then "true" else "cargo clippy --quiet ${scope} --all-targets --target ${macTarget} -- -D warnings");
+      after = [ "test:linux@completed" ];
+    };
+
     # The source-provenance gate. A design claim that cites a paper nobody
     # fetched is worse than one with no citation, because it looks checked.
     "test:sources" = {
@@ -616,7 +629,7 @@ in
     # reason for each live in `crates/xtask/src/audit.rs`.
     "test:audit" = {
       exec = failed "audit" "sh ./tools/audit_all.sh";
-      after = [ "test:linux@completed" ];
+      after = [ "test:macos@completed" ];
     };
     # Every feature arm must build on its own. `--all-features` builds them all
     # at once, which masks per-arm rot and, on e2dc386, did not compile under
@@ -719,6 +732,7 @@ in
         "test:unit@completed"
         "test:bare@completed"
         "test:linux@completed"
+        "test:macos@completed"
         "test:audit@completed"
         "test:features@completed"
         "test:paths@completed"
@@ -774,9 +788,9 @@ in
   # task scheduled in the run comes after it, and every such edge is
   # `@completed`. Named, each gate is a root and its failure is hard, so a
   # red unit run fails `devenv test` after the later gates have run. Drop
-  # unit, bare, linux, audit or features from this list, or run one later
+  # unit, bare, linux, macos, audit or features from this list, or run one later
   # gate alone (`devenv tasks run test:features`, or the by-hand
   # `test:feature-suites`, schedules the chain before it), and that gate's
   # failure exits 0.
-  enterTest = lib.mkForce "devenv tasks run test:gpu-pause test:fmt test:sources test:no-python test:changelog test:clippy test:check test:unit test:bare test:linux test:audit test:features test:paths test:publish test:clean-tree";
+  enterTest = lib.mkForce "devenv tasks run test:gpu-pause test:fmt test:sources test:no-python test:changelog test:clippy test:check test:unit test:bare test:linux test:macos test:audit test:features test:paths test:publish test:clean-tree";
 }

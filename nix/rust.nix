@@ -39,10 +39,13 @@ _:
     # The two Linux targets are for `cargo check` of the Wayland wiring in
     # baud-app on this Mac: type-checked here, run on a Linux box. Nothing
     # links for them here, and nothing needs to.
+    # The macOS one is the mirror, for clippy of the macOS code on a Linux
+    # host (`tasks."test:macos"`); on a Mac it is the host's own.
     targets = [
       "x86_64-unknown-none"
       "aarch64-unknown-linux-gnu"
       "x86_64-unknown-linux-gnu"
+      "aarch64-apple-darwin"
     ];
   };
 }
