@@ -43,8 +43,8 @@ use crate::timing::{ClockId, Presentation, Stamp, Unseen};
 use baud_domain::dbus::ParentWindow;
 use baud_domain::{
     AskServerSide, DecorationMode, EventMillis, Focus, HebrewLayout, KeyEvent, KeyEventKind,
-    LocatorDevice, ManagerVersion, Modifiers, Negotiation, ROW_LANES, Toplevel, XdgToken,
-    premultiply, premultiply_row,
+    LocatorDevice, ManagerVersion, Modifiers, Negotiation, Pixel, Premultiplied, ROW_LANES,
+    Toplevel, XdgToken, premultiply_row,
 };
 use baud_domain::{Export, HandleRefused};
 use baud_wayland::{
@@ -57,6 +57,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::os::fd::BorrowedFd;
 use std::time::{Duration, Instant};
+use zerocopy::{FromBytes, IntoBytes};
 
 /// What the window reports to the app.
 #[derive(Debug, PartialEq)]
@@ -1903,8 +1904,15 @@ impl Window {
         let at = |p: Px| usize::try_from(p.0).unwrap_or(0);
         for strip in copy.runs() {
             for y in at(strip.top)..at(strip.bottom) {
-                let src = &frame[y * stride..y * stride + wu];
+                let src = <[Pixel]>::ref_from_bytes(frame[y * stride..y * stride + wu].as_bytes());
                 let dst = &mut pixels[y * dst_stride..y * dst_stride + wu];
+                let (Ok(src), Ok(dst)) =
+                    (src, <[Premultiplied]>::mut_from_bytes(dst.as_mut_bytes()))
+                else {
+                    // A row that is not whole words is refused, and owed.
+                    self.owed = rows;
+                    return Presented::No;
+                };
                 premultiply_row(src, dst);
                 #[cfg(feature = "copy-counts")]
                 self.copy_counts.add(
@@ -3547,11 +3555,13 @@ impl Handler for Window {
 fn premultiply_in_place(row: &mut [u32]) {
     let (steps, rest) = row.as_chunks_mut::<ROW_LANES>();
     for step in steps {
-        let straight = *step;
-        premultiply_row(&straight, step);
+        let straight: [Pixel; ROW_LANES] = zerocopy::transmute!(*step);
+        let mut shown = [Premultiplied::CLEAR; ROW_LANES];
+        premultiply_row(&straight, &mut shown);
+        *step = zerocopy::transmute!(shown);
     }
     for w in rest {
-        *w = premultiply(*w);
+        *w = zerocopy::transmute!(Pixel::premultiply(zerocopy::transmute!(*w)));
     }
 }
 
@@ -3589,7 +3599,10 @@ mod tests {
             }
         }
         let mut row = vec![0u32; src.len()];
-        premultiply_row(&src, &mut row);
+        premultiply_row(
+            <[Pixel]>::ref_from_bytes(src.as_bytes()).unwrap(),
+            <[Premultiplied]>::mut_from_bytes(row.as_mut_bytes()).unwrap(),
+        );
         let mut wrong = 0u32;
         for (i, (&s, &got)) in src.iter().zip(&row).enumerate() {
             let shift = [16u32, 8, 0][i % 3];

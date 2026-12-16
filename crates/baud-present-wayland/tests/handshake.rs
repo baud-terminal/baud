@@ -1042,7 +1042,14 @@ fn a_scroll_drawn_in_place_copies_nothing_into_shared_memory() {
     let (attached, damage, mut cb) = frame_requests(&mut server);
     assert_eq!(attached, Some(buffers[0]));
     assert_eq!(damage, [[0, 0, 3840, 2160]]);
-    let held = |n: u32| vec![baud_domain::premultiply(px(n)); wu * hu];
+    let held = |n: u32| {
+        vec![
+            core::convert::identity::<u32>(zerocopy::transmute!(baud_domain::Pixel::premultiply(
+                zerocopy::transmute!(px(n))
+            )));
+            wu * hu
+        ]
+    };
     assert!(buffer_words(&file, 0, wu, hu) == held(1), "premultiplied");
     // Released at once: the same buffer, which missed no draw.
     for (n, release, buffer, i) in [

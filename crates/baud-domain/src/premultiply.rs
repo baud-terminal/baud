@@ -121,7 +121,7 @@ pub fn premultiply_chan(c: Chan, a: Chan) -> Chan {
 /// itself. Spelled in shifts on the word, not in bytes: per glass pixel
 /// per frame it is the truncating form's instructions plus the rounding.
 #[inline]
-pub fn premultiply(word: u32) -> u32 {
+fn premultiply(word: u32) -> u32 {
     let a = word >> 24;
     if a == 0xFF {
         return word;
@@ -130,15 +130,23 @@ pub fn premultiply(word: u32) -> u32 {
     (a << 24) | ch(16) | ch(8) | ch(0)
 }
 
-/// **`src` premultiplied into `dst`**, word for word [`premultiply`]'s, over
-/// the shorter of the two: the conversion a presenter makes of each row it
-/// copies. [`ROW_LANES`] words a step, red with blue in one lane's two
-/// halves and green alone, each product rounded as `(t + (t >> 8)) >> 8`
-/// of `t = C a + 128`, which is the nearest byte for every `(C, a)`
+/// **`src` premultiplied into `dst`**, word for word [`Pixel::premultiply`]'s,
+/// over the shorter of the two: the conversion a presenter makes of each
+/// row it copies. [`ROW_LANES`] words a step, red with blue in one lane's
+/// two halves and green alone, each product rounded as `(t + (t >> 8)) >>
+/// 8` of `t = C a + 128`, which is the nearest byte for every `(C, a)`
 /// (`a_row_is_each_word_premultiplied`); the rest one word at a time. In
 /// sixteen-bit halves of 32-bit lanes it needs no feature past the
 /// target's baseline.
-pub fn premultiply_row(src: &[u32], dst: &mut [u32]) {
+///
+/// A straight row only, never one already premultiplied:
+///
+/// ```compile_fail,E0308
+/// let src = [baud_domain::Premultiplied::CLEAR; 8];
+/// let mut dst = [baud_domain::Premultiplied::CLEAR; 8];
+/// baud_domain::premultiply_row(&src, &mut dst);
+/// ```
+pub fn premultiply_row(src: &[Pixel], dst: &mut [Premultiplied]) {
     type V = Simd<u32, ROW_LANES>;
     let n = src.len().min(dst.len());
     let (src, dst) = (&src[..n], &mut dst[..n]);
@@ -147,14 +155,14 @@ pub fn premultiply_row(src: &[u32], dst: &mut [u32]) {
     let (dv, dt) = dst.as_chunks_mut::<ROW_LANES>();
     let (sv, st) = src.as_chunks::<ROW_LANES>();
     for (d, s) in dv.iter_mut().zip(sv) {
-        let w = V::from_array(*s);
+        let w = V::from_array(s.map(Pixel::bits));
         let a = w >> 24;
         let rb = round((w & lo) * a + half);
         let g = round(((w >> 8) & V::splat(0xFF)) * a + half);
-        *d = (a << 24 | rb | g << 8).to_array();
+        *d = (a << 24 | rb | g << 8).to_array().map(Premultiplied);
     }
-    for (d, &w) in dt.iter_mut().zip(st) {
-        *d = premultiply(w);
+    for (d, &p) in dt.iter_mut().zip(st) {
+        *d = p.premultiply();
     }
 }
 
@@ -210,10 +218,10 @@ mod tests {
     }
 
     /// **A row is each word premultiplied**: [`premultiply_row`] gives
-    /// [`premultiply`]'s word for every `(C, a)` pair in each of R, G and
-    /// B, and for every length up to three vectors from every start, so the
-    /// vector body and the tail both meet them; over the shorter slice when
-    /// the two differ, the rest of `dst` untouched.
+    /// [`Pixel::premultiply`]'s word for every `(C, a)` pair in each of R,
+    /// G and B, and for every length up to three vectors from every start,
+    /// so the vector body and the tail both meet them; over the shorter
+    /// slice when the two differ, the rest of `dst` untouched.
     #[test]
     fn a_row_is_each_word_premultiplied() {
         let mut words = Vec::new();
@@ -221,25 +229,26 @@ mod tests {
             for c in 0..=255u32 {
                 for shift in [16u32, 8, 0] {
                     let rest = 0x5a_c3_96 & !(0xff << shift);
-                    words.push((a << 24) | rest | (c << shift));
+                    words.push(Pixel::from_bits((a << 24) | rest | (c << shift)));
                 }
             }
         }
-        let want: Vec<u32> = words.iter().map(|&w| premultiply(w)).collect();
-        let mut got = vec![0u32; words.len()];
+        let want: Vec<Premultiplied> = words.iter().map(|&w| w.premultiply()).collect();
+        let mut got = vec![Premultiplied::CLEAR; words.len()];
         premultiply_row(&words, &mut got);
         let wrong = got.iter().zip(&want).filter(|(g, w)| g != w).count();
         assert_eq!(wrong, 0, "words off premultiply, of {}", words.len());
+        let seven = Premultiplied(7);
         for start in 0..ROW_LANES {
             for len in 0..=3 * ROW_LANES {
                 let at = start * 977;
-                let mut dst = vec![0u32; len];
+                let mut dst = vec![Premultiplied::CLEAR; len];
                 premultiply_row(&words[at..at + len], &mut dst);
                 assert_eq!(dst, want[at..at + len], "from {start}, {len} words");
-                let mut long = vec![7u32; len + ROW_LANES + 1];
+                let mut long = vec![seven; len + ROW_LANES + 1];
                 premultiply_row(&words[at..at + len], &mut long);
                 assert_eq!(long[..len], want[at..at + len], "dst longer, {len}");
-                assert!(long[len..].iter().all(|&w| w == 7), "past src, {len}");
+                assert!(long[len..].iter().all(|&w| w == seven), "past src, {len}");
             }
         }
     }

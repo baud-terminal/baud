@@ -1339,7 +1339,7 @@ impl Blend {
     ///
     /// **`Native` rounds where the GPU rounds.** The target holds straight
     /// pixels and the presenter premultiplies them, `(C a + 127) / 255`
-    /// (`baud_domain::premultiply`, the function both presenters call); the
+    /// (`baud_domain::Pixel::premultiply`, the function both presenters call); the
     /// GPU stores 8-bit premultiplied pixels and blends `One,
     /// OneMinusSourceAlpha` over them. So `co` is formed from the backdrop as
     /// the presenter would premultiply it, rounded to a byte as the GPU's

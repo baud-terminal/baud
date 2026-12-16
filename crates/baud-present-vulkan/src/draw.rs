@@ -624,7 +624,7 @@ impl Gpu {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
                 color_attachment: 0,
                 clear_value: vk::ClearValue {
-                    color: f.chrome.clear.clear(),
+                    color: crate::frame::clear(f.chrome.clear),
                 },
             }]
         });

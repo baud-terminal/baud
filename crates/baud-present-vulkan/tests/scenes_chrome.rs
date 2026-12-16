@@ -2092,7 +2092,9 @@ fn splash(gpu: &Gpu, arm: Arm) {
                     );
                     assert_eq!(
                         a[cy * fw + cx],
-                        baud_domain::premultiply(amber.0),
+                        core::convert::identity::<u32>(zerocopy::transmute!(
+                            baud_domain::Pixel::premultiply(zerocopy::transmute!(amber.0))
+                        )),
                         "{what}: the block is the half's amber"
                     );
                 }

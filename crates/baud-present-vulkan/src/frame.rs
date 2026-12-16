@@ -14,19 +14,15 @@ use baud_present_wayland::Px;
 use baud_present_wayland::dmabuf::{Bytes, Format, Plane, Point};
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 
-/// A premultiplied `0xAARRGGBB` word.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Premultiplied(pub u32);
+pub use baud_domain::Premultiplied;
 
-impl Premultiplied {
-    /// The clear value: each channel's byte as a UNORM float, in the
-    /// image's `B8G8R8A8` order of channels named R, G, B, A.
-    pub(crate) fn clear(self) -> vk::ClearColorValue {
-        let [b, g, r, a] = self.0.to_le_bytes();
-        let f = |c: u8| f32::from(c) / 255.0;
-        vk::ClearColorValue {
-            float32: [f(r), f(g), f(b), f(a)],
-        }
+/// The clear value of `p`: each channel's byte as a UNORM float, in the
+/// image's `B8G8R8A8` order of channels named R, G, B, A.
+pub(crate) fn clear(p: Premultiplied) -> vk::ClearColorValue {
+    let (r, g, b, a) = p.parts();
+    let f = |c: baud_domain::Chan| f32::from(c.get()) / 255.0;
+    vk::ClearColorValue {
+        float32: [f(r), f(g), f(b), f(a)],
     }
 }
 
@@ -644,7 +640,7 @@ impl Gpu {
                 cb,
                 t.image,
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                &colour.clear(),
+                &clear(colour),
                 &[range],
             );
             d.cmd_pipeline_barrier(

@@ -1182,11 +1182,13 @@ impl Shared {
 }
 
 /// A straight-alpha pixel as Core Animation wants it: each colour channel
-/// scaled by the alpha, rounded -- `baud_domain::premultiply`, the function
+/// scaled by the alpha, rounded -- `baud_domain::Pixel::premultiply`, the function
 /// the Wayland presenter calls too. Public so the pixel oracle presents the
 /// CPU arm's frame through this function and not a copy of it.
 pub fn premultiply(p: Argb) -> Argb {
-    Argb(baud_domain::premultiply(p.0))
+    Argb(core::convert::identity::<u32>(zerocopy::transmute!(
+        baud_domain::Pixel::premultiply(zerocopy::transmute!(p.0))
+    )))
 }
 
 /// A pixel count as a slice index: the one place the conversion is spelled.

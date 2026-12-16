@@ -11,7 +11,7 @@ mod common;
 mod scenes;
 
 use baud_core::{Owned, Term};
-use baud_domain::{Chan, WinSize, premultiply};
+use baud_domain::{Chan, WinSize};
 use baud_font::Face;
 use baud_present_vulkan::draw::{Pass, Records, Scene, Texel, Texels};
 use baud_present_vulkan::frame::{Gpu, Premultiplied};
@@ -76,7 +76,7 @@ fn swept(gpu: &Gpu) -> Vec<u32> {
         .flat_map(|i| straight(i).to_le_bytes())
         .collect();
     let t = gpu.target(Px(LEVELS), Px(LEVELS)).expect("a target");
-    gpu.clear(&t, Premultiplied(0), None).expect("cleared");
+    gpu.clear(&t, Premultiplied::CLEAR, None).expect("cleared");
     let n = LEVELS as f32;
     let scene = Scene {
         u: [n, n, 1.0, 1.0, n, n, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0],
@@ -109,7 +109,9 @@ fn every_channel_at_every_alpha(gpu: &Gpu) {
     );
     let want = |i: usize| {
         let i = u32::try_from(i).expect("a pair");
-        premultiply(straight(i))
+        core::convert::identity::<u32>(zerocopy::transmute!(baud_domain::Pixel::premultiply(
+            zerocopy::transmute!(straight(i))
+        )))
     };
     let (n, first) = misses(&got, want);
     assert_eq!(
@@ -136,7 +138,9 @@ fn the_page(gpu: &Gpu) {
     let mut arms = Arms::new(gpu, gpu.arm(1), r, &t);
     feed(&mut t, b"\x1bc\x1b[?25l");
     let frames = arms.draw(&mut t);
-    let want = premultiply(PAGE);
+    let want = core::convert::identity::<u32>(zerocopy::transmute!(
+        baud_domain::Pixel::premultiply(zerocopy::transmute!(PAGE))
+    ));
     assert_eq!(want, 0x9200_0073, "the premise: the CPU's blue is 115");
     for (path, got) in [("cell", &frames.cell), ("instance", &frames.instance)] {
         assert!(!got.is_empty(), "the premise: the {path} frame is drawn");

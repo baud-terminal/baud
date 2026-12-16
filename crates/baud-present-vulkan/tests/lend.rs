@@ -583,7 +583,13 @@ fn draw_fails_whole(gpu: &Gpu, frame: Frame) {
         Frame::Whole | Frame::Framed => gpu.draw(pipes, &t, &scene, Pass::Whole),
         Frame::Effect => gpu.draw_effect(pipes, &t, &scene, Fx::Fire, Blend::Normal, &effect_u),
     };
-    let page = Premultiplied(0xff10_2030);
+    let page = Premultiplied::from_parts(
+        baud_domain::Chan::from_u8(u32::to_be_bytes(0xff10_2030)[1]),
+        baud_domain::Chan::from_u8(u32::to_be_bytes(0xff10_2030)[2]),
+        baud_domain::Chan::from_u8(u32::to_be_bytes(0xff10_2030)[3]),
+        baud_domain::Chan::from_u8(u32::to_be_bytes(0xff10_2030)[0]),
+    )
+    .expect("a premultiplied word");
     gpu.clear(&t, page, None).expect("the target cleared");
     draw(&mut pipes).expect("the frame before");
     let want = gpu.read(&t).expect("the frame before, read back");

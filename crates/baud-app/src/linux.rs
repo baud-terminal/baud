@@ -6012,7 +6012,9 @@ mod tests {
                 let rows = usize::try_from(s.top.0).expect("a row")
                     ..usize::try_from(s.bottom.0).expect("a row");
                 for p in &mut buffers[i][rows.start * pitch..rows.end * pitch] {
-                    *p = baud_domain::premultiply(*p);
+                    *p = core::convert::identity::<u32>(zerocopy::transmute!(
+                        baud_domain::Pixel::premultiply(zerocopy::transmute!(*p))
+                    ));
                 }
             }
             let mut fresh = vec![POISON; words];
@@ -6027,7 +6029,9 @@ mod tests {
             )
             .expect("the frame fits");
             for p in &mut fresh {
-                *p = baud_domain::premultiply(*p);
+                *p = core::convert::identity::<u32>(zerocopy::transmute!(
+                    baud_domain::Pixel::premultiply(zerocopy::transmute!(*p))
+                ));
             }
             assert!(
                 buffers[i] == fresh,
@@ -6081,9 +6085,25 @@ mod tests {
         }
         let back: Vec<u32> = words.iter().map(|&w| straight(w).0).collect();
         let mut row = vec![0u32; back.len()];
-        baud_domain::premultiply_row(&back, &mut row);
+        baud_domain::premultiply_row(
+            <[baud_domain::Pixel] as zerocopy::FromBytes>::ref_from_bytes(
+                zerocopy::IntoBytes::as_bytes(back.as_slice()),
+            )
+            .unwrap(),
+            <[baud_domain::Premultiplied] as zerocopy::FromBytes>::mut_from_bytes(
+                zerocopy::IntoBytes::as_mut_bytes(row.as_mut_slice()),
+            )
+            .unwrap(),
+        );
         for ((w, b), r) in words.iter().zip(&back).zip(&row) {
-            assert_eq!(baud_domain::premultiply(*b), w.0, "{:#010x}", w.0);
+            assert_eq!(
+                core::convert::identity::<u32>(zerocopy::transmute!(
+                    baud_domain::Pixel::premultiply(zerocopy::transmute!(*b))
+                )),
+                w.0,
+                "{:#010x}",
+                w.0
+            );
             assert_eq!(*r, w.0, "by rows, {:#010x}", w.0);
         }
     }

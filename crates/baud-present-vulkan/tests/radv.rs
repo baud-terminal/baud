@@ -70,9 +70,21 @@ fn radv_clears_one_frame_into_a_linear_dmabuf() {
     let (gpu, _) = radv(Some(Modifier::LINEAR));
     let (w, h) = (Px(64), Px(32));
     let t = gpu.target(w, h).expect("an exported image");
-    let colour = baud_domain::premultiply(0x8040_80c0);
-    gpu.clear(&t, Premultiplied(colour), None)
-        .expect("a cleared frame");
+    let colour = core::convert::identity::<u32>(zerocopy::transmute!(
+        baud_domain::Pixel::premultiply(zerocopy::transmute!(0x8040_80c0_u32))
+    ));
+    gpu.clear(
+        &t,
+        Premultiplied::from_parts(
+            baud_domain::Chan::from_u8(u32::to_be_bytes(colour)[1]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(colour)[2]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(colour)[3]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(colour)[0]),
+        )
+        .expect("a premultiplied word"),
+        None,
+    )
+    .expect("a cleared frame");
     let words = gpu.read(&t).expect("read back by the GPU");
     assert_eq!(words.len(), 64 * 32);
     let wrong = words.iter().filter(|&&p| p != colour).count();
@@ -100,8 +112,18 @@ fn radv_signals_a_frame_on_a_syncobj_timeline() {
         "the control: a plain file is not"
     );
     assert_eq!(gpu.reached(&tl), Ok(Point(0)));
-    gpu.clear(&t, Premultiplied(0x8020_4060), Some((&tl, Point(1))))
-        .expect("a cleared frame");
+    gpu.clear(
+        &t,
+        Premultiplied::from_parts(
+            baud_domain::Chan::from_u8(u32::to_be_bytes(0x8020_4060)[1]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(0x8020_4060)[2]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(0x8020_4060)[3]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(0x8020_4060)[0]),
+        )
+        .expect("a premultiplied word"),
+        Some((&tl, Point(1))),
+    )
+    .expect("a cleared frame");
     assert_eq!(
         gpu.reached(&tl),
         Ok(Point(1)),

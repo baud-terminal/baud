@@ -17,6 +17,7 @@ include = ["/src/", "/shaders/", "/README.md", "/LICENSE", "/NOTICE", "/LICENSES
 
 # Linux only: the crate is empty elsewhere.
 [target.'cfg(target_os = "linux")'.dependencies]
+zerocopy = { workspace = true }
 # The window the frames are shown in, and the dmabuf feedback the device is
 # chosen by.
 baud-present-wayland = { workspace = true }

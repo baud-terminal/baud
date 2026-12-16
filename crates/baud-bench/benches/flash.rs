@@ -640,7 +640,9 @@ fn main() {
             .map(|&p| {
                 let p = match drawer {
                     Drawer::Cells => p,
-                    Drawer::Cpu => baud_domain::premultiply(p),
+                    Drawer::Cpu => core::convert::identity::<u32>(zerocopy::transmute!(
+                        baud_domain::Pixel::premultiply(zerocopy::transmute!(p))
+                    )),
                 };
                 let [a, r, g, b] = p.to_be_bytes();
                 let f = |c: u8| {
@@ -917,7 +919,9 @@ fn main() {
             // premultiplied on the GPU and straight on the CPU path.
             let straight = (ground.word() & 0x00FF_FFFF) | (u32::from(alpha.get()) << 24);
             let ground_px = match drawer {
-                Drawer::Cells => baud_domain::premultiply(straight),
+                Drawer::Cells => core::convert::identity::<u32>(zerocopy::transmute!(
+                    baud_domain::Pixel::premultiply(zerocopy::transmute!(straight))
+                )),
                 Drawer::Cpu => straight,
             };
             let rect = world.cursor_rect();

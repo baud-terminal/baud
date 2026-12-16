@@ -801,7 +801,9 @@ fn over_texel(bg: u32, t: u32) -> u32 {
 /// A word as the presenter stores it, premultiplied: what two pixels
 /// that differ only in a straight byte the alpha hides agree on.
 fn premul(p: u32) -> u32 {
-    baud_domain::premultiply(p)
+    core::convert::identity::<u32>(zerocopy::transmute!(baud_domain::Pixel::premultiply(
+        zerocopy::transmute!(p)
+    )))
 }
 
 /// Four bare cells at the anchor written by `text` under `theme`, under

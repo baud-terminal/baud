@@ -264,7 +264,10 @@ fn shot(command: &str, s: &Shown, wu: usize, hu: usize) -> (usize, String) {
             for &b in got {
                 hash = (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
             }
-            let [_, r, g, b] = baud_domain::premultiply(s.frame[y * pitch + x]).to_be_bytes();
+            let [_, r, g, b] = core::convert::identity::<u32>(zerocopy::transmute!(
+                baud_domain::Pixel::premultiply(zerocopy::transmute!(s.frame[y * pitch + x]))
+            ))
+            .to_be_bytes();
             differ += usize::from(got != [r, g, b]);
         }
     }

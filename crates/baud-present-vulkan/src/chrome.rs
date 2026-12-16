@@ -192,7 +192,7 @@ impl Chrome {
             },
         );
         Chrome {
-            clear: Premultiplied(baud_domain::premultiply(renderer.clear_color().0)),
+            clear: baud_domain::Pixel::premultiply(zerocopy::transmute!(renderer.clear_color().0)),
             boxed,
             frame_height,
             lights_height,

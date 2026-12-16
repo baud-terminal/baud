@@ -220,6 +220,7 @@ dependencies = [
  "objc2-io-surface",
  "objc2-metal",
  "objc2-quartz-core",
+ "zerocopy",
 ]
 
 [[package]]
@@ -233,6 +234,7 @@ dependencies = [
  "baud-present-vulkan",
  "baud-present-wayland",
  "baud-render",
+ "zerocopy",
 ]
 
 [[package]]
@@ -246,6 +248,7 @@ dependencies = [
  "baud-render",
  "baud-wayland",
  "baud-xkb",
+ "zerocopy",
 ]
 
 [[package]]
@@ -258,6 +261,7 @@ dependencies = [
  "baud-render",
  "baud-tablegen",
  "proptest",
+ "zerocopy",
 ]
 
 [[package]]

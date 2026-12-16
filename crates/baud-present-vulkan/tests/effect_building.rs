@@ -75,8 +75,18 @@ fn fire_u() -> [u8; 144] {
 /// it.
 fn frame(gpu: &Gpu) -> (Target, Vec<u8>) {
     let t = gpu.target(Px(W), Px(H)).expect("a target");
-    gpu.clear(&t, Premultiplied(BLACK), None)
-        .expect("a black target");
+    gpu.clear(
+        &t,
+        Premultiplied::from_parts(
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[1]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[2]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[3]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[0]),
+        )
+        .expect("a premultiplied word"),
+        None,
+    )
+    .expect("a black target");
     // Kind 4 is a band (`Kind::Band`).
     let records = record((8, 4), (8, 8), (0, 0), (0xFFF4_A32C, 4)).to_vec();
     (t, records)

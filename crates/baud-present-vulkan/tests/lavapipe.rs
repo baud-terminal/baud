@@ -40,9 +40,21 @@ fn lavapipe_clears_one_frame_into_a_dmabuf() {
     let gpu = Gpu::new(vulkan, physical, choice).expect("a device");
     let (w, h) = (Px(64), Px(32));
     let t = gpu.target(w, h).expect("an exported image");
-    let colour = baud_domain::premultiply(0x8040_80c0);
-    gpu.clear(&t, Premultiplied(colour), None)
-        .expect("a cleared frame");
+    let colour = core::convert::identity::<u32>(zerocopy::transmute!(
+        baud_domain::Pixel::premultiply(zerocopy::transmute!(0x8040_80c0_u32))
+    ));
+    gpu.clear(
+        &t,
+        Premultiplied::from_parts(
+            baud_domain::Chan::from_u8(u32::to_be_bytes(colour)[1]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(colour)[2]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(colour)[3]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(colour)[0]),
+        )
+        .expect("a premultiplied word"),
+        None,
+    )
+    .expect("a cleared frame");
     // The frame as the window imports it: its size, the format chosen, and
     // the plane the driver laid out.
     let planes = [t.plane()];

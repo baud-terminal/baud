@@ -28,6 +28,7 @@ baud-render = { workspace = true }
 # named one machine's checkout before that. The requirement must spell the
 # pre-release out: a `"1.0"` requirement does not match `1.0.0-beta.5`.
 [target.'cfg(target_os = "macos")'.dependencies]
+zerocopy = { workspace = true }
 # `newLibraryWithData` takes a `dispatch_data_t`, and
 # `DispatchData::from_static_bytes` wraps `include_bytes!` without a copy.
 dispatch2 = "0.3"

@@ -728,7 +728,7 @@ fn present(c: u32, a: u32) -> u32 {
 /// presented, is `co = Cs as + cb (1 - as)` and `ao = as + ab (1 - as)`
 /// formed over the frame under it presented, each rounded to a byte as a
 /// GPU's 8-bit premultiplied store rounds it. The CPU-only gate, and it
-/// presents each pixel through `baud_domain::premultiply`, the function
+/// presents each pixel through `baud_domain::Pixel::premultiply`, the function
 /// the macOS and the Wayland presenter each call, so it holds the CPU arm
 /// as either system shows it and runs on Linux; the macOS pixel oracle
 /// holds the same frame to the GPU arms. A blend that mixed
@@ -795,9 +795,11 @@ fn a_partial_image_over_the_glass_is_source_over() {
                 |s: Chan, b: u32| (u32::from(s.get()) * a + present(b, ab) * (255 - a) + 127) / 255;
             let want = [ao, ch(sr, rb), ch(sg, gb), ch(sb, bb)];
             // The word as both presenters put it in their surface.
-            let got = baud_domain::premultiply(c.pixels[i])
-                .to_be_bytes()
-                .map(u32::from);
+            let got = core::convert::identity::<u32>(zerocopy::transmute!(
+                baud_domain::Pixel::premultiply(zerocopy::transmute!(c.pixels[i]))
+            ))
+            .to_be_bytes()
+            .map(u32::from);
             if got != want {
                 wrong += 1;
             }

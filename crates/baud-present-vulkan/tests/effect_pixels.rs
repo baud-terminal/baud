@@ -184,8 +184,18 @@ fn gpu_frame(
     u: &[u8; 144],
 ) -> Vec<u32> {
     let t = gpu.target(Px(W), Px(H)).expect("a target");
-    gpu.clear(&t, Premultiplied(page), None)
-        .expect("a cleared target");
+    gpu.clear(
+        &t,
+        Premultiplied::from_parts(
+            baud_domain::Chan::from_u8(u32::to_be_bytes(page)[1]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(page)[2]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(page)[3]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(page)[0]),
+        )
+        .expect("a premultiplied word"),
+        None,
+    )
+    .expect("a cleared target");
     let one = [0u8; 4];
     let curves: Vec<u8> = (0..=255u8).collect();
     let tex = |texel, bytes| Texels {
@@ -264,9 +274,19 @@ fn allowed(cover: u8, rounding: Rounding) -> u32 {
 }
 
 fn judge(got: &[u32], want: &[u32], cover: &[u8], bar: Bar) -> Verdict {
-    judge_over(got, want, Premultiplied(BLACK), bar.driver, &|i| {
-        Some(allowed(cover[i], bar.rounding))
-    })
+    judge_over(
+        got,
+        want,
+        Premultiplied::from_parts(
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[1]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[2]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[3]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[0]),
+        )
+        .expect("a premultiplied word"),
+        bar.driver,
+        &|i| Some(allowed(cover[i], bar.rounding)),
+    )
 }
 
 /// [`judge`] over `page`: pixel `i` allowed `allow(i)` steps, or not judged
@@ -293,7 +313,10 @@ fn judge_over(
         let step = u32::try_from(step).unwrap_or(u32::MAX);
         worst = worst.max(step);
         over += usize::from(step > allowed);
-        lit[i] = want[i] != page.0;
+        lit[i] = want[i] != {
+            let (r, g, b, a) = page.parts();
+            u32::from_be_bytes([a.get(), r.get(), g.get(), b.get()])
+        };
     }
     // `mean_signed` is blue, green, red, alpha.
     let [b, g, r, a] = mean_signed(got, want, &lit);
@@ -423,7 +446,9 @@ fn every_effect(gpu: &Gpu) {
 /// by `multiply`, each premultiplied as the target stores it.
 fn mix_pages() -> [(&'static str, u32, Blend, Mix); 4] {
     let page = |t: Theme, alpha: Chan| {
-        baud_domain::premultiply((u32::from(alpha.get()) << 24) | (t.bg.0 & 0x00ff_ffff))
+        core::convert::identity::<u32>(zerocopy::transmute!(baud_domain::Pixel::premultiply(
+            zerocopy::transmute!((u32::from(alpha.get()) << 24) | (t.bg.0 & 0x00ff_ffff))
+        )))
     };
     [
         (
@@ -496,9 +521,19 @@ fn every_mix(gpu: &Gpu) {
                 "{name} at {age}: the reference draws it ({lit} pixels)"
             );
             let got = gpu_frame(gpu, &mut pipes, (Fx::Plasma, blend, page), &records, n, &u);
-            let j = judge_over(&got, &want, Premultiplied(page), gpu.driver(), &|i| {
-                Some(mix_allowed(cover[i], rounding, mix))
-            });
+            let j = judge_over(
+                &got,
+                &want,
+                Premultiplied::from_parts(
+                    baud_domain::Chan::from_u8(u32::to_be_bytes(page)[1]),
+                    baud_domain::Chan::from_u8(u32::to_be_bytes(page)[2]),
+                    baud_domain::Chan::from_u8(u32::to_be_bytes(page)[3]),
+                    baud_domain::Chan::from_u8(u32::to_be_bytes(page)[0]),
+                )
+                .expect("a premultiplied word"),
+                gpu.driver(),
+                &|i| Some(mix_allowed(cover[i], rounding, mix)),
+            );
             eprintln!(
                 "{rounding:?} {name} {mix:?} at {age:.3}: {lit} lit, worst {}, {} over, bias r {:+.3} g {:+.3} b {:+.3} a {:+.3}",
                 j.worst.0, j.over.0, j.bias[0], j.bias[1], j.bias[2], j.bias[3]
@@ -512,9 +547,19 @@ fn every_mix(gpu: &Gpu) {
             };
             for wrong in [other, Blend::Normal] {
                 let bad = gpu_frame(gpu, &mut pipes, (Fx::Plasma, wrong, page), &records, n, &u);
-                let j = judge_over(&bad, &want, Premultiplied(page), gpu.driver(), &|i| {
-                    Some(mix_allowed(cover[i], rounding, mix))
-                });
+                let j = judge_over(
+                    &bad,
+                    &want,
+                    Premultiplied::from_parts(
+                        baud_domain::Chan::from_u8(u32::to_be_bytes(page)[1]),
+                        baud_domain::Chan::from_u8(u32::to_be_bytes(page)[2]),
+                        baud_domain::Chan::from_u8(u32::to_be_bytes(page)[3]),
+                        baud_domain::Chan::from_u8(u32::to_be_bytes(page)[0]),
+                    )
+                    .expect("a premultiplied word"),
+                    gpu.driver(),
+                    &|i| Some(mix_allowed(cover[i], rounding, mix)),
+                );
                 assert!(
                     !j.passes(),
                     "{name} at {age}: drawn by {wrong:?}, it passes"
@@ -542,7 +587,19 @@ fn two_pass(mut gpu: Gpu) {
             let (records, n, u, want, cover) = mix_scene(&v, page, mix);
             let got = gpu_frame(&gpu, &mut pipes, (Fx::Plasma, blend, page), &records, n, &u);
             let judged = |i: usize| (cover[i] <= 1).then(|| mix_allowed(cover[i], rounding, mix));
-            let j = judge_over(&got, &want, Premultiplied(page), gpu.driver(), &judged);
+            let j = judge_over(
+                &got,
+                &want,
+                Premultiplied::from_parts(
+                    baud_domain::Chan::from_u8(u32::to_be_bytes(page)[1]),
+                    baud_domain::Chan::from_u8(u32::to_be_bytes(page)[2]),
+                    baud_domain::Chan::from_u8(u32::to_be_bytes(page)[3]),
+                    baud_domain::Chan::from_u8(u32::to_be_bytes(page)[0]),
+                )
+                .expect("a premultiplied word"),
+                gpu.driver(),
+                &judged,
+            );
             eprintln!(
                 "{rounding:?} two-pass {name} at {age:.3}: worst {}, {} over, bias r {:+.3} g {:+.3} b {:+.3} a {:+.3}",
                 j.worst.0, j.over.0, j.bias[0], j.bias[1], j.bias[2], j.bias[3]

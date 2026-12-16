@@ -716,7 +716,13 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
         let mut target = CpuTarget::new(&mut px, w, w, h).expect("a target");
         let seal = t.seal_writes();
         r.render_at(t, seal, self.back, &mut target, Damage::Full);
-        px.into_iter().map(baud_domain::premultiply).collect()
+        px.into_iter()
+            .map(|w: u32| -> u32 {
+                core::convert::identity::<u32>(zerocopy::transmute!(
+                    baud_domain::Pixel::premultiply(zerocopy::transmute!(w))
+                ))
+            })
+            .collect()
     }
 
     /// **The three frames of `t`**: the cell path's first, then the

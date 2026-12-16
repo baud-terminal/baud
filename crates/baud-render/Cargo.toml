@@ -31,6 +31,7 @@ baud-font = { workspace = true }
 baud-tablegen = { workspace = true }
 
 [dev-dependencies]
+zerocopy = { workspace = true }
 # `tests/build_tables.rs` runs the build module on perturbed copies of the
 # pinned files, so each check it makes is seen to fire.
 baud-tablegen = { workspace = true }

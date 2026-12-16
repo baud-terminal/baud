@@ -24,7 +24,9 @@ pub fn rgba(img: &LightsImage) -> Vec<u8> {
     img.pixels
         .iter()
         .flat_map(|p| {
-            let w = baud_domain::premultiply(p.0);
+            let w = core::convert::identity::<u32>(zerocopy::transmute!(
+                baud_domain::Pixel::premultiply(zerocopy::transmute!(p.0))
+            ));
             let [a, r, g, b] = w.to_be_bytes();
             [r, g, b, a]
         })

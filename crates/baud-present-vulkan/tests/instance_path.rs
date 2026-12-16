@@ -191,7 +191,7 @@ fn over_and_check(gpu: &Gpu, rounding: Rounding) {
     let mut pipes = Pipelines::new(gpu).expect("the pipelines");
     let (w, h, cell) = (32u32, 16u32, 8u32);
     let t = gpu.target(Px(w), Px(h)).expect("a target");
-    gpu.clear(&t, Premultiplied(0), None)
+    gpu.clear(&t, Premultiplied::CLEAR, None)
         .expect("a cleared target");
     let ink = 0x8030_c0f0;
     let records = record((8, 8), (8, 8), (0, 0), (ink, 2));
@@ -245,7 +245,9 @@ fn over_and_check(gpu: &Gpu, rounding: Rounding) {
     gpu.draw(&mut pipes, &t, &scene, Pass::Over)
         .expect("a pass over the target");
     let got = gpu.read(&t).expect("the frame read back");
-    let painted = baud_domain::premultiply(ink);
+    let painted = core::convert::identity::<u32>(zerocopy::transmute!(
+        baud_domain::Pixel::premultiply(zerocopy::transmute!(ink))
+    ));
     let tie = |s: u32| Tie::of(((ink >> s) & 0xff) * (ink >> 24));
     let at_ties = Ties([tie(0), tie(8), tie(16), Tie::Away]);
     let (mut want, mut blended, mut ties) = (Vec::new(), Vec::new(), Vec::new());

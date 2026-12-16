@@ -113,8 +113,18 @@ fn frame(
         count: Records(u32::try_from(slots.len()).expect("a count")),
         framing: None,
     };
-    gpu.clear(&t, Premultiplied(BLACK), None)
-        .expect("a black target");
+    gpu.clear(
+        &t,
+        Premultiplied::from_parts(
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[1]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[2]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[3]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[0]),
+        )
+        .expect("a premultiplied word"),
+        None,
+    )
+    .expect("a black target");
     gpu.draw(pipes, &t, &scene, Pass::Whole)
         .expect("a drawn frame");
     let got = gpu.read(&t).expect("the frame read back");

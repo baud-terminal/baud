@@ -98,6 +98,7 @@ rust-version = "1.101"
 # ran the NEON scan it was built to leave out. Published, each library
 # keeps the scan as its own default.
 [workspace.dependencies]
+zerocopy = { version = "0.8", default-features = false }
 baud-domain = { path = "crates/baud-domain", version = "1.0.0-unstable" }
 baud-tablegen = { path = "crates/baud-tablegen", version = "1.0.0-unstable" }
 baud-isa = { path = "crates/baud-isa", version = "1.0.0-unstable" }

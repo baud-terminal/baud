@@ -92,7 +92,7 @@ fn measure(gpu: &Gpu) -> Measured {
     let bg: Vec<u8> = (0..LEVELS).flat_map(|p| grey(p).to_le_bytes()).collect();
     for ink in 0..LEVELS {
         let t = gpu.target(Px(W), Px(LEVELS)).expect("a target");
-        gpu.clear(&t, Premultiplied(0), None).expect("cleared");
+        gpu.clear(&t, Premultiplied::CLEAR, None).expect("cleared");
         // A record a row, its columns every coverage.
         let recs: Vec<u8> = (0..LEVELS)
             .flat_map(|y| {

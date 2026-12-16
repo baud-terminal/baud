@@ -583,7 +583,14 @@ fn effect_reference(
     mix: Mix,
 ) -> Vec<u32> {
     let width = px(width);
-    let mut out: Vec<u32> = bare.iter().map(|&p| baud_domain::premultiply(p)).collect();
+    let mut out: Vec<u32> = bare
+        .iter()
+        .map(|&p| {
+            core::convert::identity::<u32>(zerocopy::transmute!(baud_domain::Pixel::premultiply(
+                zerocopy::transmute!(p)
+            )))
+        })
+        .collect();
     let height = out.len() / width;
     for r in records {
         let (x0, y0) = (i32::from(r.x.0), i32::from(r.y.0));
@@ -676,7 +683,11 @@ fn the_cpu_path_draws_every_effect_by_its_light() {
                     let want = effect_reference(&f, r.trail(), &bare, w, r.trail_mix());
                     let got: Vec<u32> = burning
                         .iter()
-                        .map(|&p| baud_domain::premultiply(p))
+                        .map(|&p| {
+                            core::convert::identity::<u32>(zerocopy::transmute!(
+                                baud_domain::Pixel::premultiply(zerocopy::transmute!(p))
+                            ))
+                        })
                         .collect();
                     assert!(
                         got == want,
@@ -835,7 +846,14 @@ fn a_fading_trail_is_drawn_part_way_on_the_cpu_path() {
                 "{what}: only {moved} of {changed} pixels faded"
             );
             if let TrailLook::Vfx(v) = faded {
-                let got: Vec<u32> = part.iter().map(|&p| baud_domain::premultiply(p)).collect();
+                let got: Vec<u32> = part
+                    .iter()
+                    .map(|&p| {
+                        core::convert::identity::<u32>(zerocopy::transmute!(
+                            baud_domain::Pixel::premultiply(zerocopy::transmute!(p))
+                        ))
+                    })
+                    .collect();
                 let want = effect_reference(&v, r.trail(), &bare, w, r.trail_mix());
                 assert!(
                     got == want,

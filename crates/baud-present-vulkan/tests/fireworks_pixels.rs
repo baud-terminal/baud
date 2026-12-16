@@ -85,8 +85,18 @@ fn gpu_frame(
     u: &[u8; 32],
 ) -> Vec<u32> {
     let t = gpu.target(Px(W), Px(H)).expect("a target");
-    gpu.clear(&t, Premultiplied(BLACK), None)
-        .expect("a black target");
+    gpu.clear(
+        &t,
+        Premultiplied::from_parts(
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[1]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[2]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[3]),
+            baud_domain::Chan::from_u8(u32::to_be_bytes(BLACK)[0]),
+        )
+        .expect("a premultiplied word"),
+        None,
+    )
+    .expect("a black target");
     let one = [0u8; 4];
     let curves: Vec<u8> = (0..=255u8).collect();
     let tex = |texel, bytes| Texels {

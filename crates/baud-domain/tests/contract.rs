@@ -1071,7 +1071,9 @@ const _: for<'a, 'b, 'c, 'd> fn(
     &'d mut [baud_domain::BidiDirection],
 ) = baud_domain::order_strings;
 // premultiply
-const _: fn(u32) -> u32 = baud_domain::premultiply;
+const _: fn(baud_domain::Pixel) -> baud_domain::Premultiplied = baud_domain::Pixel::premultiply;
+const _: for<'a, 'b> fn(&'a [baud_domain::Pixel], &'b mut [baud_domain::Premultiplied]) =
+    baud_domain::premultiply_row;
 // themefile::CellPaint
 const _: fn(u8) -> baud_domain::themefile::CellPaint<u8> =
     baud_domain::themefile::CellPaint::Colour;
@@ -2548,6 +2550,7 @@ const WITNESSED: &[(&str, &str)] = &[
     ("OverlayChanges", "E0423"),
     ("PendingGen", "E0423"),
     ("Premultiplied", "E0423"),
+    ("Premultiplied", "E0308"),
     ("ReadLen", "E0369"),
     ("ReadSniff", "E0080"),
     ("RemapOverlap", "E0599"),
