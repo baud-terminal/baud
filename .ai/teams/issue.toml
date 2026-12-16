@@ -8,8 +8,8 @@ limit = "4"
 wip = "6"
 # links: the main checkout's records, linked into each tree, so a tree's events land in the main log.
 links = ".ai/teams/events.jsonl .ai/teams/events.lock .ai/teams/protocol-log.tsv"
-# build: the ignored output a tree makes, removed with the tree.
-build = "target .devenv* .direnv"
+# build: the ignored output a tree makes, removed with the tree. .pre-commit-config.yaml is the link devenv's git-hooks write.
+build = "target .devenv* .direnv .pre-commit-config.yaml"
 # model, effort, account: the tree lead's. "auto" sends each to the login with the fewest live sessions.
 model = "claude-opus-5-5"
 effort = "xhigh"
