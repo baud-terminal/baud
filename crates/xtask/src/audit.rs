@@ -486,6 +486,60 @@ pub const FRAME_WAITS_SAMPLE: [&str; 2] = [
 /// The directory the frame-path waits are counted over, and its budget.
 pub const FRAME_WAITS_AT: (&str, Sites) = ("crates/baud-present-vulkan/src", Sites(4));
 
+/// **The casts between words and pixels fall.** baud-domain owns `Pixel`,
+/// the straight `0xAARRGGBB` word, and `Premultiplied`, and makes each only
+/// by a conversion that holds its rule. Outside it, each crate's zerocopy
+/// casts between `u32` words or rows and those types are held to the
+/// crate's line in [`PIXEL_CASTS`]: each `transmute!`, and each
+/// `*from_bytes(` on a line that names either type, a slice of them read
+/// or lent from bytes. They are the edge's scaffolding. A crate whose
+/// surface takes the typed pixels drops its casts and lowers its line by
+/// the count dropped, down to none, so a line is its count exactly, and a
+/// crate the table does not name casts none.
+///
+/// Each cast is counted, not each line holding one, so how a line is
+/// wrapped moves no count. Every `transmute!` counts, since each one in
+/// these crates is a pixel cast. Not counted: `Premultiplied::from_parts`,
+/// which refuses a channel above the alpha, and `parts`, which reads the
+/// channels; neither makes a word the type does not hold. A read whose
+/// type is only inferred names neither type on its line, and is not
+/// counted either.
+pub const PIXEL_CAST: &str = r"transmute!";
+
+/// A slice read or lent from bytes, a cast on a line that names
+/// [`PIXEL_TYPE`].
+pub const PIXEL_READ: &str = r"from_bytes\(";
+
+/// The pixel types, by name.
+pub const PIXEL_TYPE: &str = r"\b(?:Pixel|Premultiplied)\b";
+
+/// **The count is checked on a sample first**: each line with the casts
+/// it holds, so a pattern that stopped matching fails, not counts zero.
+pub const PIXEL_CAST_SAMPLE: [(&str, Sites); 4] = [
+    ("Pixel::premultiply(zerocopy::transmute!(w))", Sites(1)),
+    ("<[Pixel]>::ref_from_bytes(row.as_bytes())", Sites(1)),
+    (
+        "(<[baud_domain::Premultiplied] as FromBytes>::mut_from_bytes(b), transmute!(w))",
+        Sites(2),
+    ),
+    ("u32::read_from_bytes(b)", Sites(0)),
+];
+
+/// The crate that owns the pixel types, whose casts are its own, and this
+/// tool, which names them.
+pub const PIXEL_UNCOUNTED: [&str; 2] = ["crates/baud-domain", "crates/xtask"];
+
+/// Each crate's line of the pixel casts. Any other crate under `crates/`,
+/// [`PIXEL_UNCOUNTED`] aside, has a line of none.
+pub const PIXEL_CASTS: [(&str, Sites); 6] = [
+    ("crates/baud-app", Sites(8)),
+    ("crates/baud-bench", Sites(6)),
+    ("crates/baud-present-macos", Sites(4)),
+    ("crates/baud-present-vulkan", Sites(17)),
+    ("crates/baud-present-wayland", Sites(10)),
+    ("crates/baud-render", Sites(11)),
+];
+
 /// The target the other architecture's ISA crate is built for. Not
 /// `x86_64-unknown-none`: that target is soft-float, and rustc refuses
 /// `#[target_feature(enable = "avx2")]` there (`x86_softfloat_sse`,
@@ -589,6 +643,7 @@ impl<'a> Audit<'a> {
         self.bools()?;
         self.addresses(ADDRESS)?;
         self.frame_waits(FRAME_WAITS)?;
+        self.pixel_casts(PIXEL_CAST, PIXEL_READ)?;
         Ok(self.failed)
     }
 
@@ -905,6 +960,87 @@ impl<'a> Audit<'a> {
         }
         Ok(())
     }
+
+    /// Each crate's pixel casts ([`PIXEL_CAST`] and [`PIXEL_READ`]), against
+    /// its line in [`PIXEL_CASTS`], with the count checked on its sample
+    /// first.
+    pub fn pixel_casts(&mut self, cast: &str, read: &str) -> io::Result<()> {
+        let pattern =
+            |p: &str| Regex::new(p).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e));
+        let (either, ty) = (pattern(&format!("{cast}|{read}"))?, pattern(PIXEL_TYPE)?);
+        let (cast, read) = (pattern(cast)?, pattern(read)?);
+        let casts = |line: &str| {
+            let reads = match ty.is_match(line) {
+                true => read.find_iter(line).count(),
+                false => 0,
+            };
+            Sites(cast.find_iter(line).count() + reads)
+        };
+        if PIXEL_CAST_SAMPLE.iter().any(|&(l, n)| casts(l) != n) {
+            writeln!(
+                self.out,
+                "  FAIL pixel casts: the count misses its own sample -- this gate counts nothing"
+            )?;
+            self.fail();
+        }
+        let mut unnamed: Vec<String> = std::fs::read_dir(self.root.join("crates"))
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                    .map(|e| format!("crates/{}", e.file_name().to_string_lossy()))
+                    .filter(|d| {
+                        !PIXEL_UNCOUNTED.contains(&d.as_str())
+                            && !PIXEL_CASTS.iter().any(|(named, _)| named == d)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        unnamed.sort();
+        let named = PIXEL_CASTS.iter().map(|&(d, line)| (d.to_owned(), line));
+        let rest = unnamed.into_iter().map(|d| (d, Sites(0)));
+        for (dir, line) in named.chain(rest) {
+            if line > Sites(0) && walk::find_rs(self.root, &dir, Depth(1)).is_empty() {
+                writeln!(
+                    self.out,
+                    "  FAIL {dir}: no sources found -- this gate audited nothing"
+                )?;
+                self.fail();
+                continue;
+            }
+            let hits = walk::grep(self.root, &dir, Files::Rust, &either);
+            let n = hits
+                .iter()
+                .map(|h| casts(&h.text))
+                .fold(Sites(0), |a, b| a + b);
+            if n != line {
+                writeln!(self.out, "  FAIL {dir}: {n} pixel casts (its line {line})")?;
+                for h in hits.iter().filter(|h| casts(&h.text) > Sites(0)) {
+                    writeln!(self.out, "{}:{}:{}", h.path, h.line, h.text)?;
+                }
+                self.fail();
+            } else if line > Sites(0) {
+                writeln!(self.out, "  ok   {dir}: {n} pixel casts (its line {line})")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// **Each crate's pixel casts are its line**, crate by crate, over the
+/// repository: the count matches its sample, no named crate is past or
+/// under its line, and no other crate casts.
+#[cfg(test)]
+#[test]
+fn the_pixel_casts_are_held_crate_by_crate() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut out = Vec::new();
+    let mut audit = Audit::new(&root, &mut out);
+    audit
+        .pixel_casts(PIXEL_CAST, PIXEL_READ)
+        .expect("the sources read");
+    let failed = audit.failed;
+    let report = String::from_utf8_lossy(&out);
+    assert_eq!(failed, Failed::No, "{report}");
 }
 
 /// **The Vulkan presenter's CPU waits are at their budgeted sites**: the

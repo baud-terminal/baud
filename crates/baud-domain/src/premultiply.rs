@@ -32,7 +32,10 @@ pub const ROW_LANES: usize = 8;
 /// the rule is held where baud stores a word, not where it reads one. A
 /// buffer whose contents are unknown is painted whole before any of it is
 /// read, and `over` keeps each channel in its own byte whatever its words
-/// hold.
+/// hold. Outside this crate, each `transmute!`, and each `*from_bytes(`
+/// on a line naming this type, is held to its crate's line in `cargo
+/// xtask audit` (`PIXEL_CASTS`), and a line is lowered as its casts are
+/// dropped.
 ///
 /// No constructor takes a bare word:
 ///

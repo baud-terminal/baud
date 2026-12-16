@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::audit::{
     ADDRESS, ADDRESSES, Audit, BOOL_DIR, CORE, CRATES, CROSS_CONTROL, CROSS_CRATE, Cross, Empty,
-    FILE_LIMITS, FILES, Failed, GLOB, ISA, SCAN_LIMIT, SUITES, TREES,
+    FILE_LIMITS, FILES, Failed, GLOB, ISA, PIXEL_CAST, PIXEL_CASTS, PIXEL_READ, SCAN_LIMIT, SUITES,
+    TREES,
 };
 use xtask::impl_audit::Sites;
 use xtask::scan_audit;
@@ -26,6 +27,13 @@ const SIG: &str = concat!("// fn _p(x:", " u32) {}\n");
 const ADDR: &str = concat!("// a.as_p", "tr()\n");
 /// One `bool` field.
 const FLAG: &str = concat!("struct X {\n    on:", " bool,\n}\n");
+/// One pixel cast.
+const PCAST: &str = concat!("// zerocopy::trans", "mute!(w)\n");
+/// The file of a crate's pixel casts in a tree at budget, where no other
+/// gate's test removes it.
+fn cast_file(krate: &str) -> String {
+    format!("{krate}/pixel_casts/cast.rs")
+}
 
 /// A directory under the system's temporary directory, removed on drop.
 struct Scratch(PathBuf);
@@ -92,6 +100,9 @@ fn at_budget() -> Scratch {
     put(root, &format!("{BOOL_DIR}lib.rs"), "");
     for (krate, limit) in ADDRESSES {
         put(root, &format!("{krate}/src/addr.rs"), &sites(ADDR, limit));
+    }
+    for (krate, line) in PIXEL_CASTS {
+        put(root, &cast_file(krate), &sites(PCAST, line));
     }
     s
 }
@@ -258,6 +269,104 @@ fn the_address_pattern_is_checked_on_its_sample() {
         &report,
         failed,
         "  FAIL address operations: the pattern misses its own sample -- this gate counts nothing",
+    );
+}
+
+#[test]
+fn one_more_cast_fails_each_pixel_line() {
+    for (krate, line) in PIXEL_CASTS {
+        let s = at_budget();
+        put(&s.0, &format!("{krate}/tests/c.rs"), PCAST);
+        let (report, failed) = audit(&s.0);
+        only_fail(
+            &report,
+            failed,
+            &format!(
+                "  FAIL {krate}: {} pixel casts (its line {line})",
+                line.0 + 1
+            ),
+        );
+        assert!(report.contains(&format!("{krate}/tests/c.rs:1:// zerocopy::trans")));
+    }
+}
+
+/// A line is its count exactly: a crate that drops a cast lowers its line.
+#[test]
+fn one_cast_fewer_fails_each_pixel_line() {
+    for (krate, line) in PIXEL_CASTS {
+        let s = at_budget();
+        let fewer = sites(PCAST, Sites(line.0 - 1));
+        fs::write(s.0.join(cast_file(krate)), fewer).expect("a write");
+        let (report, failed) = audit(&s.0);
+        only_fail(
+            &report,
+            failed,
+            &format!(
+                "  FAIL {krate}: {} pixel casts (its line {line})",
+                line.0 - 1
+            ),
+        );
+    }
+}
+
+/// A crate the table does not name casts none; the crate that owns the
+/// pixel types casts as it needs.
+#[test]
+fn a_cast_fails_in_a_crate_with_no_line_and_not_in_the_owner() {
+    let s = at_budget();
+    put(&s.0, "crates/baud-core/src/c.rs", PCAST);
+    let (report, failed) = audit(&s.0);
+    only_fail(
+        &report,
+        failed,
+        "  FAIL crates/baud-core: 1 pixel casts (its line 0)",
+    );
+    let s = at_budget();
+    put(&s.0, "crates/baud-domain/src/c.rs", PCAST);
+    assert_eq!(audit(&s.0).1, Failed::No);
+}
+
+/// Casts are counted, not lines: two on one line are two. A read from
+/// bytes counts only on a line that names a pixel type.
+#[test]
+fn each_cast_counts_and_a_read_only_of_pixels() {
+    let (krate, line) = PIXEL_CASTS[0];
+    let s = at_budget();
+    put(
+        &s.0,
+        &format!("{krate}/tests/c.rs"),
+        concat!(
+            "// trans",
+            "mute!(trans",
+            "mute!(w))\n// u32::read_from_by",
+            "tes(b)\n// <[Pixel]>::ref_from_by",
+            "tes(b)\n"
+        ),
+    );
+    let (report, failed) = audit(&s.0);
+    only_fail(
+        &report,
+        failed,
+        &format!(
+            "  FAIL {krate}: {} pixel casts (its line {line})",
+            line.0 + 3
+        ),
+    );
+}
+
+#[test]
+fn the_pixel_cast_count_is_checked_on_its_sample() {
+    let s = at_budget();
+    let mut out = Vec::new();
+    let mut a = Audit::new(&s.0, &mut out);
+    a.pixel_casts(PIXEL_CAST, &PIXEL_READ.replace("from", "form"))
+        .expect("runs");
+    let failed = a.failed;
+    let report = String::from_utf8(out).expect("UTF-8");
+    only_fail(
+        &report,
+        failed,
+        "  FAIL pixel casts: the count misses its own sample -- this gate counts nothing",
     );
 }
 
