@@ -1,7 +1,8 @@
-# Only the team definitions are tracked; hand-offs, the board and drafts stay local.
+# Only the team files are tracked: each seat's CLAUDE.md and seat.toml. Hand-offs, the board, drafts and every
+# .claude/ folder stay local.
 *
 !*/
+.claude/
 !.gitignore
 !CLAUDE.md
 !seat.toml
-!**/.claude/settings.json

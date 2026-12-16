@@ -1,5 +1,6 @@
 # baud
-baud is a public terminal emulator for macOS and Linux. Nothing under `.ai/` is committed.
+baud is a public terminal emulator for macOS and Linux. Of `.ai/`, only the team files are committed: each
+seat's CLAUDE.md and seat.toml. Handoffs, boards and every `.claude/` folder stay out of git.
 
 ## Teams and sessions
 - lead (baud-lead): staffing, budgets past product's, and every message to head.
