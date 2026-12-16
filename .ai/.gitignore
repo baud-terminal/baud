@@ -1,8 +1,11 @@
-# Only the team files are tracked: each seat's CLAUDE.md and seat.toml. Hand-offs, the board, drafts and every
-# .claude/ folder stay local.
+# Only the team files are tracked: each seat's CLAUDE.md and seat.toml, the protocol, and the issue template.
+# Hand-offs, the board, the records (events, locks, logs), drafts and every .claude/ folder stay local.
 *
 !*/
-.claude/
 !.gitignore
 !CLAUDE.md
 !seat.toml
+!teams/protocol/*.cue
+!teams/issue.toml
+# Every .claude/ folder is ignored whole, after the re-includes above, so none of its files comes back.
+.claude/

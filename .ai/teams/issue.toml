@@ -1,0 +1,32 @@
+# The issue template that `team issue start`, `park` and `end` read: the first `key = value` line of each key, quotes
+# stripped. A list is one space-separated string. Every path is from the tree's root, with no trailing /.
+#
+# limit: how many issue trees may be open at once. 4: each tree builds its own target/, and heavy builds queue on the
+#   host's shared heavy-job lock.
+# wip: the work-in-progress cap the live view shows as "in work N of 6", which inbox issues are pulled against.
+limit = "4"
+wip = "6"
+# links: the main checkout's records, linked into each tree, so a tree's events land in the main log.
+links = ".ai/teams/events.jsonl .ai/teams/events.lock .ai/teams/protocol-log.tsv"
+# build: the ignored output a tree makes, removed with the tree.
+build = "target .devenv* .direnv"
+# model, effort, account: the tree lead's. "auto" sends each to the login with the fewest live sessions.
+model = "claude-opus-5-5"
+effort = "xhigh"
+account = "auto"
+# up: the tree's own process, one foreground command. warm-run builds the unit tests' binaries in the tree's own
+#   target/ at nice 10, on each settled change.
+up = "devenv shell -- warm-run"
+# warn: empty, so every check refuses. A warned message's events would not be recorded.
+warn = ""
+# view: baud's port on the live view, served from the main checkout by `team view --repo`.
+view = "7857"
+# review_rules: what the reviewer holds each pushed head to, as development has them: architecture first (domain
+#   types, layers, event-driven, zero-copy), then performance, then bugs. layers.toml joins once it exists.
+review_rules = "CLAUDE.md docs/rust-rules.md .ai/teams/CLAUDE.md"
+review_model = "claude-opus-5-5"
+# ready, judge: the merge queue. Fast-forward only: a head that does not hold development's tip is refused (rebase
+#   onto development and pass the gate again). The judge runs baud's whole gate (`devenv test`: every enterTest task,
+#   each naming itself when it fails) in the queue's merge tree, at 16 jobs and nice 19, with the PATH team runs with.
+ready = "git merge-base --is-ancestor development {head}"
+judge = "devenv shell -- queue-judge --tree {tree} --out {out} --path {path} -- env CARGO_BUILD_JOBS=16 NEXTEST_TEST_THREADS=16 nice -n 19 devenv test"
