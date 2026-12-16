@@ -31,11 +31,14 @@
 #     the `layout` bench, to show what that gate reads of a layout move.
 #
 # The tree (its tracked files and the new ones git does not ignore, as the
-# gate copies them) is copied to a scratch directory under `$TMPDIR`, and
-# the bench changes are made there, never here. The gate builds at
-# `PERF_GATE_TREE` as it always does, so the baseline and every control
-# build at one path. Logs are kept in the scratch directory, whose path is
-# printed. Exits non-zero when any control did not do what it shows.
+# gate copies them) is copied to `target/perf-gate-controls/run/tree`, and
+# the bench changes are made there, never here. The gate runs in that copy
+# and builds at its `target/perf-gate`, so the baseline and every control
+# build at one path. The copy is the run's own: one run holds the place at
+# a time, a copy a killed run left is removed before the next one copies,
+# and the copy is removed when this script exits, after its logs are kept
+# in `target/perf-gate-controls/logs/<time>`, whose path is printed. Exits
+# non-zero when any control did not do what it shows.
 set -eu
 cd "$(dirname "$0")/../.." || exit 1
 pad=${PERF_GATE_CONTROLS_PAD:-256}
@@ -74,17 +77,30 @@ want() {
   return 1
 }
 
-scratch=$(mktemp -d "${TMPDIR:?TMPDIR names where the controls work}/perf-gate-controls.XXXXXX")
-echo "controls: working in $scratch"
+place=$root/target/perf-gate-controls
+mkdir -p "$place/logs"
+exec 8>"$place/lock"
+if ! flock -n 8; then
+  echo "controls: another run holds $place; waiting for it to finish"
+  flock 8
+fi
+scratch=$place/run
+logs=$place/logs/$(date -u +%Y%m%dT%H%M%SZ)
+rm -rf "$scratch"
+mkdir -p "$scratch" "$logs"
+trap 'cp "$scratch"/*.log "$logs"/ 2>/dev/null; rm -rf "$scratch"' EXIT
+echo "controls: working in $scratch, logs kept in $logs"
+# copy: the tree, as the gate copies it, into `$into`, made a repository.
 copy() {
-  mkdir -p "$1"
+  mkdir -p "$into"
   git -C "$root" ls-files -z --cached --others --exclude-standard |
-    tar --null -C "$root" -T - -cf - | tar -C "$1" -xf -
-  git -C "$1" init -q
-  git -C "$1" add -A
+    tar --null -C "$root" -T - -cf - | tar -C "$into" -xf -
+  git -C "$into" init -q
+  git -C "$into" add -A
 }
 src=$scratch/tree
-copy "$src"
+into=$src
+copy
 bench=crates/baud-bench/benches/ingest2.rs
 cp "$src/$bench" "$scratch/ingest2.rs.base"
 
@@ -299,9 +315,12 @@ fi
 
 if [ -n "$old" ]; then
   was=$scratch/old
-  copy "$was"
+  into=$was
+  copy
   git -C "$root" show "$old:tools/scripts/perf-gate.sh" >"$was/tools/scripts/perf-gate.sh"
   git -C "$root" show "$old:tools/perf-budgets.toml" >"$was/tools/perf-budgets.toml"
+  # A gate that takes its place from `PERF_GATE_TREE` builds inside this copy too.
+  export PERF_GATE_TREE=$was/target/perf-gate
   s=$(gate "$was" "$scratch/old-base.log" --update --reason "controls: the base")
   [ "$s" -eq 0 ] || {
     cat "$scratch/old-base.log"

@@ -115,7 +115,7 @@ inputs = "cat cat-cjk less git-log"
 files = ["cat ascii/cat-scroll", "cat-cjk utf8/cat-cjk", "less ascii/less-pager", "git-log ascii/git-log"]
 
 [ingest.cat.x86_64]
-ir = { value = 7893514, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
+ir = { value = 7843313, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 7893514; fell through code landed since 11-29" }
 d1-64.d1mw = { lo = 64919, hi = 65007, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
 d1-64.d1mr = { value = 31554, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 31633" }
 d1-64.llmr = { value = 7243, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
@@ -137,7 +137,7 @@ d1-128.llmr = { value = 2927, set_in = "2026-11-15, x86_64", reason = "ratchet: 
 d1-128.llmw = { value = 35, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
 
 [ingest.less.x86_64]
-ir = { value = 777642, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 777659" }
+ir = { value = 770044, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 777642; fell through code landed since 11-29" }
 d1-64.d1mw = { lo = 665, hi = 807, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
 d1-64.d1mr = { value = 850, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 877" }
 d1-64.llmr = { value = 971, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
@@ -148,7 +148,7 @@ d1-128.llmr = { value = 556, set_in = "2026-11-15, x86_64", reason = "ratchet: l
 d1-128.llmw = { value = 40, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
 
 [ingest.git-log.x86_64]
-ir = { value = 7854743, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 7854749" }
+ir = { value = 7799054, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 7854743; fell through code landed since 11-29" }
 d1-64.d1mw = { lo = 67891, hi = 68010, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
 d1-64.d1mr = { value = 28040, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-64.llmr = { value = 8138, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
@@ -159,7 +159,7 @@ d1-128.llmr = { value = 4068, set_in = "2026-11-15, x86_64", reason = "ratchet: 
 d1-128.llmw = { value = 35, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
 
 [ingest.vim.x86_64]
-ir = { value = 8715618, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 8715619" }
+ir = { value = 8645455, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 8715618; fell through code landed since 11-29" }
 d1-64.d1mw = { lo = 7225, hi = 8495, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
 d1-64.d1mr = { value = 7099, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 7225" }
 d1-64.llmr = { value = 3154, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3160" }
@@ -170,7 +170,7 @@ d1-128.llmr = { value = 1711, set_in = "2026-11-15, x86_64", reason = "rebuilt a
 d1-128.llmw = { value = 47, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
 
 [ingest.btop.x86_64]
-ir = { value = 18113280, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 18113434" }
+ir = { value = 17965735, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 18113280; fell through code landed since 11-29" }
 d1-64.d1mw = { lo = 10150, hi = 10706, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
 d1-64.d1mr = { value = 16303, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 16405" }
 d1-64.llmr = { value = 7710, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
@@ -181,7 +181,7 @@ d1-128.llmr = { value = 3888, set_in = "2026-11-15, x86_64", reason = "ratchet: 
 d1-128.llmw = { value = 40, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
 
 [frame.btop-1-full.x86_64]
-ir = { value = 3563372818, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
+ir = { value = 3541556481, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 3563372818; fell through code landed since 11-29" }
 d1-64.d1mw = { value = 10693115, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 10694049" }
 d1-64.d1mr = { value = 2126678, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 2128046" }
 d1-64.llmr = { value = 3246, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3248" }
@@ -203,7 +203,7 @@ d1-128.llmr = { value = 1981, set_in = "2026-11-15, x86_64", reason = "rebuilt a
 d1-128.llmw = { value = 50605, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 50610" }
 
 [frame.cat-1-full.x86_64]
-ir = { value = 3596430178, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
+ir = { value = 3573492301, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 3596430178; fell through code landed since 11-29" }
 d1-64.d1mw = { value = 10869173, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 10875027" }
 d1-64.d1mr = { value = 3781815, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3797803" }
 d1-64.llmr = { value = 3660, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
@@ -214,7 +214,7 @@ d1-128.llmr = { value = 2182, set_in = "2026-11-15, x86_64", reason = "rebuilt a
 d1-128.llmw = { value = 51239, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 
 [frame.cat-1-incremental.x86_64]
-ir = { value = 3550645927, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
+ir = { value = 3528553997, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 3550645927; fell through code landed since 11-29" }
 d1-64.d1mw = { value = 10632899, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 10643108" }
 d1-64.d1mr = { value = 3766971, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3778923" }
 d1-64.llmr = { value = 3671, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
@@ -341,18 +341,18 @@ d1-64.d1mw = { value = 128586, set_in = "2026-11-28, x86_64", reason = "first pi
 d1-64.d1mr = { value = 524822, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmr = { value = 12571, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmw = { value = 1465, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
-d1-128.d1mw = { value = 69407, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mw = { value = 71214, set_in = "2026-12-16, x86_64", reason = "provisional until inbox c0d2ca10406b attributes it: raised from 69407, re-read at the gate build path in target/; Ir also moved since the pin through code landed without the gate, so how much of the rise is code and how much layout is not known" }
 d1-128.d1mr = { value = 309094, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmr = { value = 6613, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmw = { value = 818, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 
 [cells.btop-1-incremental-cells.x86_64]
 ir = { value = 90538158, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
-d1-64.d1mw = { value = 127517, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mw = { value = 130698, set_in = "2026-12-16, x86_64", reason = "provisional until inbox c0d2ca10406b attributes it: raised from 127517, re-read at the gate build path in target/; Ir also moved since the pin through code landed without the gate, so how much of the rise is code and how much layout is not known" }
 d1-64.d1mr = { value = 404915, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmr = { value = 12669, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmw = { value = 1467, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
-d1-128.d1mw = { value = 68947, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-128.d1mw = { value = 71328, set_in = "2026-12-16, x86_64", reason = "provisional until inbox c0d2ca10406b attributes it: raised from 68947, re-read at the gate build path in target/; Ir also moved since the pin through code landed without the gate, so how much of the rise is code and how much layout is not known" }
 d1-128.d1mr = { value = 243728, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmr = { value = 6669, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmw = { value = 818, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
@@ -381,7 +381,7 @@ d1-128.llmw = { value = 9023, set_in = "2026-11-28, x86_64", reason = "first pin
 
 [cells.yes-1-1-incremental-cells.x86_64]
 ir = { value = 137376110, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
-d1-64.d1mw = { value = 166975, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mw = { value = 171045, set_in = "2026-12-16, x86_64", reason = "provisional until inbox c0d2ca10406b attributes it: raised from 166975, re-read at the gate build path in target/; Ir also moved since the pin through code landed without the gate, so how much of the rise is code and how much layout is not known" }
 d1-64.d1mr = { value = 868594, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmr = { value = 11620, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmw = { value = 856, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
@@ -392,7 +392,7 @@ d1-128.llmw = { value = 456, set_in = "2026-11-28, x86_64", reason = "first pin 
 
 [cells.yes-3-1-incremental-cells.x86_64]
 ir = { value = 47291079, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
-d1-64.d1mw = { value = 61001, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+d1-64.d1mw = { value = 62299, set_in = "2026-12-16, x86_64", reason = "provisional until inbox c0d2ca10406b attributes it: raised from 61001, re-read at the gate build path in target/; Ir also moved since the pin through code landed without the gate, so how much of the rise is code and how much layout is not known" }
 d1-64.d1mr = { value = 302411, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmr = { value = 11624, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmw = { value = 877, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }

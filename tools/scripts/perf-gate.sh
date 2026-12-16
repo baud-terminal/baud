@@ -96,9 +96,13 @@
 #     and the bench copy runs as `./<bench>` so its path is the same length
 #     wherever the gate runs.
 #
-# Ir is then the same in any checkout. The simulated miss counts also
-# depend on the binary's layout, which the recording path compiled into the
-# bench moves, so every tree builds at one path (below).
+# Ir is then the same in any checkout for the ingest, turn and sniff
+# entries. The frame and cells entries' Ir moves with the build path: two
+# paths of one commit read up to 0.011% apart, below every `Ir` threshold.
+# The simulated miss counts also depend on the binary's layout, which the
+# recording path compiled into the bench moves, so a checkout builds at
+# one path of its own (below), and its miss figures compare with figures
+# read at that path.
 #
 # `PERF_GATE_PLANT=<entry>,<counter>,<misses>[;...]` adds that many to the
 # measured figure before it is checked and says "planted";
@@ -111,7 +115,7 @@
 # and line size, after callgrind writes them; `tools/scripts/perf-gate-controls.sh`
 # sets it to show that a missing counter fails. A run that exits non-zero
 # fails its entry with the reason valgrind gives, and its log is kept under
-# `PERF_GATE_KEEP` (`<PERF_GATE_TREE>.failed` when unset), which this script
+# `PERF_GATE_KEEP` (`target/perf-gate.failed` when unset), which this script
 # never empties.
 set -eu
 shopt -s nullglob
@@ -304,15 +308,18 @@ fi
 # recordings they read (`CARGO_MANIFEST_DIR`), and a path of another length
 # moves the binary's layout: the simulated miss counts follow it by a few
 # percent on the small entries. So the tree's files (tracked, and new ones
-# git does not ignore) are copied, times kept, to one fixed place, and the
-# benches are built there, with that place's own target directory kept
-# between runs. `PERF_GATE_TREE` names another place.
+# git does not ignore) are copied, times kept, to `target/perf-gate/src`,
+# and the benches are built there, with `target/perf-gate/target` kept
+# between runs. The copy is a snapshot: an edit made to the checkout while
+# the benches build does not reach the measured binaries. It is the run's
+# own, removed when this script exits, and a copy a killed run left is
+# removed before the next one copies.
 #
 # **One run holds the place at a time.** A second run on the same place
 # waits for the first to exit, so neither replaces the other's tree or
 # binaries mid-measurement. The lock is held until this script exits.
-tree=${PERF_GATE_TREE:-${XDG_CACHE_HOME:-$HOME/.cache}/baud-perf-gate}
-kept=${PERF_GATE_KEEP:-$tree.failed}
+tree=$root/target/perf-gate
+kept=${PERF_GATE_KEEP:-$root/target/perf-gate.failed}
 mkdir -p "$tree"
 exec 9>"$tree.lock"
 if ! flock -n 9; then
@@ -320,6 +327,7 @@ if ! flock -n 9; then
   flock 9
 fi
 rm -rf "$tree/src"
+trap 'rm -rf "$work" "$tree/src"' EXIT
 mkdir -p "$tree/src"
 git -C "$root" ls-files -z --cached --others --exclude-standard |
   tar --null -C "$root" -T - -cf - | tar -C "$tree/src" -xf -
