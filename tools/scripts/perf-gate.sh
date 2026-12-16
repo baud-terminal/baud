@@ -722,12 +722,13 @@ done
 # arm's render in place of the cell path's build (`BAUD_BENCH_OFF_PATH=1`)
 # must be refused, exit 3 and the refusal line. A refusal that cannot fire
 # would read as a pass. It runs as a count, so load on its cores does not
-# refuse it before the arm does.
+# refuse it before the arm does, and in a pid namespace of its own, as every
+# run is, so a warm build elsewhere on the machine does not either.
 mkdir -p "$work/off-path"
 off_status=0
 off_key=frame@gate-count
-env -i PATH=/usr/bin:/bin LC_ALL=C BAUD_MEASURES=counts BAUD_BENCH_OFF_PATH=1 "${binof[$off_key]}" cat 1 full cells \
-  >"$work/off-path/log" 2>&1 || off_status=$?
+"${pin[@]}" "$ns" -r -p -f --mount-proc env -i PATH=/usr/bin:/bin LC_ALL=C BAUD_MEASURES=counts BAUD_BENCH_OFF_PATH=1 \
+  "${binof[$off_key]}" cat 1 full cells >"$work/off-path/log" 2>&1 || off_status=$?
 if [ "$off_status" -eq 3 ] && grep -q '^refused: frame 0 did not reach CellState::build' "$work/off-path/log"; then
   echo "ok   off-path control: a frame that misses CellState::build is refused"
 else
