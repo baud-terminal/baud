@@ -1,0 +1,145 @@
+//! **The merge queue's gate names each check that fails**: the judge runs
+//! `enterTest`'s tasks in the merge tree and reads `FAILED: <name>` for a
+//! check that fails, so each task's run ends in that line when it fails;
+//! and `test:clean-tree`, run after every other task, fails when the run
+//! changed the tree, so a gate that reformats what it checks cannot pass an
+//! unformatted commit.
+
+use std::fs;
+use std::path::Path;
+
+fn devenv() -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    fs::read_to_string(root.join("devenv.nix")).expect("devenv.nix")
+}
+
+/// The tasks `enterTest` runs, in its order.
+fn enter_test(nix: &str) -> Vec<String> {
+    let open = "enterTest = lib.mkForce \"devenv tasks run ";
+    let at = nix.find(open).expect("devenv.nix sets enterTest") + open.len();
+    let list = &nix[at..at + nix[at..].find('"').expect("the list closes")];
+    list.split_whitespace().map(str::to_owned).collect()
+}
+
+/// The text of task `name`'s attribute set, to its closing `};`.
+fn task<'a>(nix: &'a str, name: &str) -> &'a str {
+    let open = format!("\"{name}\" = {{");
+    let at = nix
+        .find(&open)
+        .unwrap_or_else(|| panic!("devenv.nix defines no {name}"));
+    let rest = &nix[at..];
+    &rest[..rest.find("\n    };").expect("the task closes")]
+}
+
+/// **Each task of the gate names itself when it fails**: its `exec` goes
+/// through `failed "<name>"`, which ends a failing run in
+/// `FAILED: <name>`, the name without `test:`. Perturbation: run one task's
+/// command bare -- this names the task.
+#[test]
+fn every_task_of_the_gate_names_itself_when_it_fails() {
+    let nix = devenv();
+    let tasks = enter_test(&nix);
+    assert!(tasks.len() >= 14, "the gate's tasks: {tasks:?}");
+    let helper = "failed = name: exec:";
+    let at = nix.find(helper).expect("devenv.nix binds `failed`");
+    let body = &nix[at..at + nix[at..].find(";\n").expect("the binding ends")];
+    assert!(
+        body.contains("FAILED: ${name}") && body.contains("exit 1"),
+        "`failed` ends a failing run in its line: {body}"
+    );
+    for t in &tasks {
+        let short = t.strip_prefix("test:").expect("a test task");
+        let text = task(&nix, t);
+        assert!(
+            text.contains(&format!("exec = failed \"{short}\"")),
+            "{t} does not name itself when it fails: {text}"
+        );
+    }
+}
+
+/// **The tree is clean after the gate**: `test:clean-tree` is the gate's
+/// last task, after every other one has finished, and fails on any change
+/// `git status --porcelain` shows. Perturbation: leave it out of
+/// `enterTest`, or run it before a task -- this names it.
+#[test]
+fn the_gate_ends_by_finding_the_tree_unchanged() {
+    let nix = devenv();
+    let tasks = enter_test(&nix);
+    assert_eq!(
+        tasks.last().map(String::as_str),
+        Some("test:clean-tree"),
+        "{tasks:?}"
+    );
+    let clean = task(&nix, "test:clean-tree");
+    assert!(clean.contains("git status --porcelain"), "{clean}");
+    for t in tasks.iter().filter(|t| *t != "test:clean-tree") {
+        assert!(
+            clean.contains(&format!("\"{t}@completed\"")),
+            "test:clean-tree runs before {t} ends: {clean}"
+        );
+    }
+}
+
+/// **The gate runs on lavapipe alone while GPU load is paused**: the dev
+/// shell's loader sees lavapipe's manifest alone, with the implicit layers
+/// off, and `test:gpu-pause` comes first, so `test:fmt`, and every task
+/// after it, runs only once it has found the loader seeing lavapipe and
+/// the CPU device alone. Perturbation: point the loader at Mesa's folder,
+/// or run `test:fmt` before the check -- this names it.
+#[test]
+fn the_gate_runs_on_lavapipe_alone_while_gpu_load_is_paused() {
+    let nix = devenv();
+    let tasks = enter_test(&nix);
+    assert_eq!(
+        tasks.first().map(String::as_str),
+        Some("test:gpu-pause"),
+        "{tasks:?}"
+    );
+    assert!(
+        task(&nix, "test:fmt").contains("after = [ \"test:gpu-pause\" ];"),
+        "test:fmt waits for the check, a plain edge"
+    );
+    let check = task(&nix, "test:gpu-pause");
+    assert!(
+        check.contains("${lavapipeIcd}") && check.contains("--example vk-probe"),
+        "{check}"
+    );
+    assert!(
+        nix.contains("VK_DRIVER_FILES = lavapipeIcd;"),
+        "the loader sees lavapipe's manifest alone"
+    );
+    assert!(
+        nix.contains("VK_LOADER_LAYERS_DISABLE = \"~implicit~\";"),
+        "no implicit layer loads"
+    );
+    assert!(
+        nix.contains("lvp_icd.${pkgs.stdenv.hostPlatform.parsed.cpu.name}.json"),
+        "lavapipe's manifest for the host's CPU"
+    );
+}
+
+/// **The judge is built from the pinned source alone**: `nix/judge.nix`
+/// builds `queue-judge` from the protocol checks' package where the
+/// untracked `devenv.local.nix` gives its source, and names no path of one
+/// machine. Perturbation: build the package's other check, or name the
+/// source's path in the tracked module -- this names it.
+#[test]
+fn the_judge_is_built_from_the_pinned_source_alone() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let judge = fs::read_to_string(root.join("nix/judge.nix")).expect("nix/judge.nix");
+    assert!(
+        judge.contains("config = lib.mkIf (cfg.src != null) {"),
+        "{judge}"
+    );
+    assert!(
+        judge.contains(
+            "cargoBuildFlags = [ \"-p\" \"cops-protocol-checks\" \"--bin\" \"queue-judge\" ];"
+        ),
+        "{judge}"
+    );
+    assert!(!judge.contains("file:/"), "a local path: {judge}");
+    assert!(
+        devenv().contains("./nix/judge.nix"),
+        "devenv.nix imports it"
+    );
+}

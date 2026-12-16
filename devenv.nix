@@ -38,6 +38,15 @@ let
   # rows it names and pass, so `test:unit` refuses rather than run it.
   rigRun = if isDarwin then " if [ -n \"\${BAUD_RIG_ROWS+set}\" ]; then echo 'test:unit: BAUD_RIG_ROWS is set, and the rig would run only the rows it names: the gate runs every row' >&2; c=1; else ${rigBuild}; c=$?; fi;" else " c=0;";
   warmBuild = if isDarwin then "${unitBuild} --no-run && ${rigBuild} --no-run && ${pinBuild} --no-run" else "${unitBuild} --no-run && ${pinBuild} --no-run";
+  # lavapipe's manifest in the pinned Mesa, for the host's CPU: the one
+  # driver the dev shell's loader sees while GPU load is paused.
+  lavapipeIcd = "${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.${pkgs.stdenv.hostPlatform.parsed.cpu.name}.json";
+  # **A gate task that fails says which**: its run, then `FAILED: <name>`
+  # when it failed, the line the merge queue's judge reads a failed check
+  # by, as `dev-ci` prints it (`crates/xtask/tests/queue_gate.rs`).
+  failed = name: exec: ''
+    { ${exec}
+    } || { echo "FAILED: ${name}"; exit 1; }'';
   # The watcher, for `devenv up` and `warm-run` alike. No no-LTO arm: a
   # re-run after a small fix builds `--cargo-profile fast` in its own slot's
   # target directory, which cargo keys on that path, so a build here would
@@ -115,6 +124,9 @@ in
     # team's issue trees, merge queue, review and live view, where the
     # untracked devenv.local.nix gives team's source (`nix/team.nix`).
     ./nix/team.nix
+    # The merge queue's judge, where devenv.local.nix pins its source
+    # (`nix/judge.nix`).
+    ./nix/judge.nix
   ];
 
   # **The SDK the shell links against, 26 or later**: the flake's package's
@@ -329,9 +341,16 @@ in
   # (`crates/baud-present-vulkan/tests/vendors.rs`) holds each driver to a
   # committed row, which moves only when this pin is updated, never with a
   # host's own Mesa.
+  #
+  # **While GPU load is paused on the host, the loader sees lavapipe's
+  # manifest alone**, with no implicit layer, so no test, bench or gate run
+  # in this shell loads a GPU driver; `test:gpu-pause` holds it before the
+  # gate's other tasks run. The GPU drivers come back by naming
+  # `${pkgs.mesa}/share/vulkan/icd.d` here again.
   // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
     LD_LIBRARY_PATH = "${pkgs.vulkan-loader}/lib";
-    VK_DRIVER_FILES = "${pkgs.mesa}/share/vulkan/icd.d";
+    VK_DRIVER_FILES = lavapipeIcd;
+    VK_LOADER_LAYERS_DISABLE = "~implicit~";
   };
 
   # Development shell setup.
@@ -506,17 +525,35 @@ in
   # after a compile error, bare and linux can fail again on it. The run still
   # exits non-zero: see the comment above `enterTest`.
   tasks = {
+    # **No GPU driver loads in the gate**, the first task, before every
+    # other: the loader sees lavapipe's manifest alone, and the devices it
+    # gives are the CPU's alone. A plain edge from `test:fmt`, so a failure
+    # here skips the whole gate. macOS has no Vulkan loader to check.
+    "test:gpu-pause" = {
+      exec = failed "gpu-pause" (if isDarwin then "true" else ''
+        if [ "''${VK_DRIVER_FILES:-}" != "${lavapipeIcd}" ]; then
+          echo "the loader sees ''${VK_DRIVER_FILES:-every driver}, not lavapipe's manifest alone"
+          false
+        else
+          devices=$(cargo run --quiet -p baud-present-vulkan --example vk-probe | grep -v '^  modifier')
+          echo "the loader's devices: $devices"
+          [ -n "$devices" ] && ! printf '%s\n' "$devices" | grep -qv '^Cpu '
+        fi
+      '');
+    };
+
     "test:fmt" = {
-      exec = "treefmt --fail-on-change";
+      exec = failed "fmt" "treefmt --fail-on-change";
+      after = [ "test:gpu-pause" ];
     };
 
     "test:clippy" = {
-      exec = "cargo clippy --quiet ${scope} --all-targets -- -D warnings";
+      exec = failed "clippy" "cargo clippy --quiet ${scope} --all-targets -- -D warnings";
       after = [ "test:fmt" ];
     };
 
     "test:check" = {
-      exec = "cargo check --quiet --all-targets ${scope}";
+      exec = failed "check" "cargo check --quiet --all-targets ${scope}";
       after = [ "test:clippy" ];
     };
 
@@ -537,7 +574,7 @@ in
       # nextest rather than `cargo test`, since 2026-10-07; why is at
       # `nextest` above. It builds the same test binaries, with
       # the same profile and flags, through `cargo test --no-run`.
-      exec = "${unitBuild} --no-fail-fast; a=$?; RUSTFLAGS='-D warnings' cargo test --release --quiet --doc ${scope}; b=$?;${rigRun} ${pinBuild}; d=$?; [ \"$a\" -eq 0 ] && [ \"$b\" -eq 0 ] && [ \"$c\" -eq 0 ] && [ \"$d\" -eq 0 ]";
+      exec = failed "unit" "${unitBuild} --no-fail-fast; a=$?; RUSTFLAGS='-D warnings' cargo test --release --quiet --doc ${scope}; b=$?;${rigRun} ${pinBuild}; d=$?; [ \"$a\" -eq 0 ] && [ \"$b\" -eq 0 ] && [ \"$c\" -eq 0 ] && [ \"$d\" -eq 0 ]";
       after = [ "test:check" ];
     };
 
@@ -547,21 +584,21 @@ in
     # `baud-font` makes the same `no_std` claim and gets the same gate; a claim
     # in a crate header that nothing builds for a bare target is prose.
     "test:bare" = {
-      exec = "cargo build --release --quiet -p baud-core --target ${bareTarget} && cargo build --release --quiet -p baud-font --target ${bareTarget}";
+      exec = failed "bare" "cargo build --release --quiet -p baud-core --target ${bareTarget} && cargo build --release --quiet -p baud-font --target ${bareTarget}";
       after = [ "test:unit@completed" ];
     };
 
     # The Linux wiring, type-checked under clippy for a target this Mac
     # cannot run, so the driver cannot rot unbuilt between Linux sessions.
     "test:linux" = {
-      exec = "cargo clippy --quiet -p baud --target ${linuxTarget} --all-targets -- -D warnings";
+      exec = failed "linux" "cargo clippy --quiet -p baud --target ${linuxTarget} --all-targets -- -D warnings";
       after = [ "test:bare@completed" ];
     };
 
     # The source-provenance gate. A design claim that cites a paper nobody
     # fetched is worse than one with no citation, because it looks checked.
     "test:sources" = {
-      exec = "bash ./tools/scripts/check-sources.sh";
+      exec = failed "sources" "bash ./tools/scripts/check-sources.sh";
       after = [ "test:fmt" ];
     };
 
@@ -570,7 +607,7 @@ in
     # the machine it was written on and nowhere else. `crates/xtask/src/no_python.rs`
     # says what it reads. A plain edge, as sources has: it needs no other gate.
     "test:no-python" = {
-      exec = "cargo xtask no-python";
+      exec = failed "no-python" "cargo xtask no-python";
       after = [ "test:fmt" ];
     };
 
@@ -578,7 +615,7 @@ in
     # bug waiting for two quantities to be confused. Per-file limits and the
     # reason for each live in `crates/xtask/src/audit.rs`.
     "test:audit" = {
-      exec = "sh ./tools/audit_all.sh";
+      exec = failed "audit" "sh ./tools/audit_all.sh";
       after = [ "test:linux@completed" ];
     };
     # Every feature arm must build on its own. `--all-features` builds them all
@@ -587,7 +624,7 @@ in
     # individually, the way the arms are actually used for measurement. It
     # checks; `test:feature-suites` runs the tests.
     "test:features" = {
-      exec = "cargo xtask feature-arms";
+      exec = failed "features" "cargo xtask feature-arms";
       after = [ "test:audit@completed" ];
     };
 
@@ -629,7 +666,7 @@ in
     # This fails on any such commit in the history, and on a non-conventional
     # subject, before it reaches master.
     "test:changelog" = {
-      exec = "cargo xtask changelog";
+      exec = failed "changelog" "cargo xtask changelog";
       after = [ "test:fmt" ];
     };
 
@@ -643,7 +680,7 @@ in
     # first minutes of a run rather than at the end of the chain (note V,
     # V21 add-on 1). A plain edge: a formatting failure skips it.
     "test:paths" = {
-      exec = "cargo xtask paths";
+      exec = failed "paths" "cargo xtask paths";
       after = [ "test:fmt" ];
     };
 
@@ -654,12 +691,39 @@ in
     # tarball that does not build fails at the push, not partway through a
     # release.
     "test:publish" = {
-      exec = "cargo xtask publish --verify";
+      exec = failed "publish" "cargo xtask publish --verify";
       # After the features gate, not after paths: the verify builds the
       # twelve crates and their dependencies from nothing, in a folder of its
       # own under ./target (crates/xtask/src/publish.rs, package()), so it waits for the
       # cargo chain to finish rather than share the machine with it.
       after = [ "test:features@completed" ];
+    };
+
+    # **The tree is as the commit left it**, after every other task has
+    # ended: a change `git status --porcelain` shows means the gate changed
+    # what it checks, as a formatter would, and what passed is not the
+    # commit. The merge queue's judge reads its `FAILED: clean-tree`.
+    "test:clean-tree" = {
+      exec = failed "clean-tree" ''
+        changed=$(git status --porcelain)
+        [ -z "$changed" ] || { echo "$changed"; false; }
+      '';
+      after = [
+        "test:gpu-pause@completed"
+        "test:fmt@completed"
+        "test:sources@completed"
+        "test:no-python@completed"
+        "test:changelog@completed"
+        "test:clippy@completed"
+        "test:check@completed"
+        "test:unit@completed"
+        "test:bare@completed"
+        "test:linux@completed"
+        "test:audit@completed"
+        "test:features@completed"
+        "test:paths@completed"
+        "test:publish@completed"
+      ];
     };
 
     # **The AVX2 arm's checks, the ones no other host can make**
@@ -714,5 +778,5 @@ in
   # gate alone (`devenv tasks run test:features`, or the by-hand
   # `test:feature-suites`, schedules the chain before it), and that gate's
   # failure exits 0.
-  enterTest = lib.mkForce "devenv tasks run test:fmt test:sources test:no-python test:changelog test:clippy test:check test:unit test:bare test:linux test:audit test:features test:paths test:publish";
+  enterTest = lib.mkForce "devenv tasks run test:gpu-pause test:fmt test:sources test:no-python test:changelog test:clippy test:check test:unit test:bare test:linux test:audit test:features test:paths test:publish test:clean-tree";
 }
