@@ -1711,6 +1711,48 @@ mod tests {
         assert_eq!((owed, sent.as_slice()), (Owed::Keys, &b"\x1b[B\x1b[B"[..]));
     }
 
+    /// **A drag across rows selects across them**: pressed on the first
+    /// row's sixth column, moved down to the second row's third, the
+    /// release makes a selection from the one to the other, the first
+    /// line's end and the second's start, drawn on both rows. Perturbation:
+    /// read every pointer's cell for a selection on the first row -- the
+    /// selection stays there.
+    #[test]
+    fn a_drag_across_rows_selects_across_them() {
+        let mut owned = Owned::new(&WS);
+        let mut t = Term::new(owned.storage(), &WS);
+        feed(&mut t, b"first line\r\nsecond line");
+        let mut seat = Seat::new();
+        put(&mut seat, &mut t, Input::Moved(61.0, 1.0), NONE);
+        put(
+            &mut seat,
+            &mut t,
+            down(Pressed::Left, Ms::of_millis(100)),
+            NONE,
+        );
+        put(&mut seat, &mut t, Input::Moved(41.0, 8.0), NONE);
+        put(&mut seat, &mut t, Input::Moved(21.0, 15.0), NONE);
+        assert_eq!(
+            put(
+                &mut seat,
+                &mut t,
+                up(Pressed::Left, Ms::of_millis(300)),
+                NONE
+            )
+            .0,
+            Owed::Selected
+        );
+        assert_eq!(seat.selected_text(&t).as_deref(), Some("line\nsec"));
+        let h = drawn(&seat, &t).expect("drawn");
+        assert_eq!(
+            (h.from, h.to),
+            (
+                (Row::ZERO, Col::at_index(6)),
+                (Row::from_index(1), Col::at_index(2))
+            )
+        );
+    }
+
     /// **A drag selects and is drawn, a double click selects the word, and
     /// a reset drops what was selected.**
     #[test]

@@ -3805,6 +3805,87 @@ fn the_pointer_reports_by_frame_and_takes_its_shape() {
     );
 }
 
+/// **A drag across rows reaches the driver move by move**: with the left
+/// button held, each `wl_pointer.motion` is a `Moved` at its own place,
+/// between the press and the release, in order, whether the seat groups
+/// its events in frames (version 9) or sends each at once (version 4). The
+/// drag goes down two rows of 23-pixel cells and back across the columns.
+/// Perturbation: read a move's y as its x -- the moves land on other rows.
+#[test]
+fn a_drag_across_rows_reaches_the_driver_move_by_move() {
+    use protocol::wl_pointer::button_state::{PRESSED, RELEASED};
+    for seat_version in [4, 9] {
+        let Pointed {
+            mut conn,
+            mut server,
+            mut w,
+            pointer,
+            surface,
+            ..
+        } = pointer_session(seat_version, Shapes::Absent);
+        let frame = |server: &mut Server| {
+            if seat_version >= 5 {
+                server.send(pointer, "wl_pointer", "frame", &[]);
+            }
+        };
+        server.send(
+            pointer,
+            "wl_pointer",
+            "enter",
+            &[Arg::Uint(1), Arg::Object(surface), fixed(65.0), fixed(16.0)],
+        );
+        frame(&mut server);
+        let button = |server: &mut Server, time: u32, state: u32| {
+            server.send(
+                pointer,
+                "wl_pointer",
+                "button",
+                &[
+                    Arg::Uint(2),
+                    Arg::Uint(time),
+                    Arg::Uint(0x110),
+                    Arg::Uint(state),
+                ],
+            );
+        };
+        button(&mut server, 200, PRESSED);
+        frame(&mut server);
+        for (time, x, y) in [(210, 45.0, 28.5), (220, 25.0, 39.0), (230, 25.5, 62.0)] {
+            server.send(
+                pointer,
+                "wl_pointer",
+                "motion",
+                &[Arg::Uint(time), fixed(x), fixed(y)],
+            );
+            frame(&mut server);
+        }
+        button(&mut server, 240, RELEASED);
+        frame(&mut server);
+        pump(&mut conn, &mut w);
+        let ms = baud_domain::EventMillis::of_millis;
+        assert_eq!(
+            pointer_drain(&mut w),
+            [
+                PointerEvent::Entered(At { x: 65.0, y: 16.0 }),
+                PointerEvent::Button {
+                    button: Button::Left,
+                    press: Press::Pressed,
+                    time: ms(200)
+                },
+                PointerEvent::Moved(At { x: 45.0, y: 28.5 }),
+                PointerEvent::Moved(At { x: 25.0, y: 39.0 }),
+                PointerEvent::Moved(At { x: 25.5, y: 62.0 }),
+                PointerEvent::Button {
+                    button: Button::Left,
+                    press: Press::Released,
+                    time: ms(240)
+                },
+            ],
+            "seat version {seat_version}"
+        );
+    }
+}
+
 /// **Each `OSC 22` name reaches the compositor as its own shape**: every
 /// one of the 77 names `OSC 22` takes, through [`pointer::shape`], is one
 /// `wp_cursor_shape_device_v1.set_shape` with the enter's serial and the
