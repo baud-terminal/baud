@@ -112,6 +112,9 @@ in
   dotenv.enable = true;
   imports = [
     ./nix/rust.nix
+    # team's issue trees, merge queue, review and live view, where the
+    # untracked devenv.local.nix gives team's source (`nix/team.nix`).
+    ./nix/team.nix
   ];
 
   # **The SDK the shell links against, 26 or later**: the flake's package's
