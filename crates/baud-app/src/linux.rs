@@ -618,7 +618,7 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
             let files = crate::reload::files(&w.lookup, &w.themes, &w.faces);
             (l, files)
         });
-    let mut notice_said = launched.said;
+    let notice_said = launched.said;
     let reload = match launched.config.config_reload {
         crate::config::ConfigReload::On => Some(Reloading {
             watch,
@@ -790,17 +790,13 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
     halves.selection = cfg.selection;
     halves.cursor = cfg.cursor;
     said.log_read_as();
-    for s in said.notices {
-        crate::warn!("{s}");
-    }
     // A glass raised so its text reads is said once: on the notice's row,
     // in the log at `warn` and on the startup line.
     let glass = crate::palette::glass_raised(&cfg.glass, cfg.floor, &halves);
     for s in &glass {
         crate::host::startup_said(s);
     }
-    notice_said.warn_more(glass);
-    let notice = crate::live::Notice::of(&notice_said);
+    let notice = crate::live::launch_notice(notice_said, said.notices, glass);
     // The theme `half_theme` builds is the one macOS builds for the same
     // half, dim included: `[glass]`'s material has no counterpart here,
     // and the dim follows the half drawn. Only the backdrop differs: with

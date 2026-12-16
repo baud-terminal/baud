@@ -1138,7 +1138,7 @@ impl Boot {
                 let files = crate::reload::files(&w.lookup, &w.themes, &w.faces);
                 (l, files)
             });
-        let mut notice_said = launched.said;
+        let notice_said = launched.said;
         let reload = match launched.config.config_reload {
             crate::config::ConfigReload::On => Some((launched.read, watch)),
             crate::config::ConfigReload::Off => None,
@@ -1170,16 +1170,12 @@ impl Boot {
         halves.selection = cfg.selection;
         halves.cursor = cfg.cursor;
         said.log_read_as();
-        for s in said.notices {
-            crate::warn!("{s}");
-        }
         let transparency = display_settings(reduce_transparency, || false).transparency;
         let glass = glass_said(transparency, &cfg.glass, cfg.floor, &halves);
         for s in &glass {
             crate::host::startup_said(s);
         }
-        notice_said.warn_more(glass);
-        let notice = crate::live::Notice::of(&notice_said);
+        let notice = crate::live::launch_notice(notice_said, said.notices, glass);
         startup_mark("themes");
         // The appearance the config pins, or dark's until the window can be
         // asked -- this renderer draws no frame; `run` sets the palette

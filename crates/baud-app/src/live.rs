@@ -526,6 +526,16 @@ impl Notice {
     }
 }
 
+/// **The notice a launch shows**: what reading the config said, then
+/// what loading its themes said, then the glass line, each written at
+/// `warn` as it is taken: the lines a reload's notice counts, in its
+/// order.
+pub fn launch_notice(mut read: Logged, themes: Vec<String>, glass: Vec<String>) -> Notice {
+    read.warn_more(themes);
+    read.warn_more(glass);
+    Notice::of(&read)
+}
+
 /// **The size a reload leaves the window at**: the new configured size,
 /// unless the user zoomed away from the old one (`at` is not `base`), whose
 /// zoom stays -- alacritty's "Do not update font size if it has been
@@ -752,5 +762,32 @@ mod tests {
             crate::log::take_warned(),
             ["config: a", "config: [palette] b", "config: c"]
         );
+    }
+
+    /// **A theme refused at launch is on the notice**, as a reload shows
+    /// it: after what reading said and before the glass line, each in the
+    /// log at `warn` once.
+    #[test]
+    fn a_theme_refused_at_launch_is_counted_as_a_reload_counts_it() {
+        let _ = crate::log::take_warned();
+        let nowhere = crate::palette::Dirs {
+            config: None,
+            home: None,
+            xdg: None,
+        };
+        let (_, themes) = crate::palette::load_halves(None, Some("absent"), &nowhere);
+        let refused = themes.notices;
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        let glass = "config: [glass] g".to_string();
+        let notice = launch_notice(
+            Logged::warn(["config: a".to_string()]),
+            refused.clone(),
+            vec![glass.clone()],
+        );
+        assert_eq!(notice.text(), Some("config: a (and 2 more in the log)"));
+        let mut warned = vec!["config: a".to_string()];
+        warned.extend(refused);
+        warned.push(glass);
+        assert_eq!(crate::log::take_warned(), warned);
     }
 }
