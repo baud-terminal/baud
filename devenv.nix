@@ -523,7 +523,7 @@ in
   # succeeded, and `@completed` runs it once that one has finished or been
   # skipped, whatever its exit code. fmt, clippy, check and unit are chained
   # by plain edges, so a formatting error skips clippy, check and unit, and
-  # a compile error skips unit, with no test build. The six gates after
+  # a compile error skips unit, with no test build. The seven gates after
   # unit are chained by `@completed` (note V, V21 B), so they run after a
   # red or a skipped unit and one push reports every independent failure;
   # paths needs no build and runs right after fmt, beside sources and
@@ -667,16 +667,17 @@ in
     # simulated cache-miss counts in `ingest2`'s timed loop, one rep of each
     # recording `tools/perf-budgets.toml` names, against the baselines there,
     # with an A/A per input and a wrong-name control (`tools/scripts/perf-gate.sh`
-    # says what fails and what warns). The baselines are x86_64 Linux's: on
-    # a Mac, which has no valgrind, it says it is not run, and on any other
-    # ISA it refuses. In `enterTest`, so the merge queue's judge runs it on
+    # says what fails and what warns). The baselines are x86_64 Linux's, so
+    # on any other host, a Mac with no valgrind among them, the task says it
+    # is not run, where the script itself refuses. In `enterTest`, so the
+    # merge queue's judge runs it on
     # every commit it lands. It runs once the cargo chain has ended
     # (`test:publish@completed`), so its own builds and callgrind runs do
     # not share the machine with that chain's; whatever else runs, its
     # counts are the same. By hand, alone: `devenv tasks run --mode single
     # test:perf-gate`.
     "test:perf-gate" = {
-      exec = failed "perf-gate" (if isDarwin then "echo 'perf-gate: not run on macOS: its baselines are x86_64 Linux only'" else "bash ./tools/scripts/perf-gate.sh");
+      exec = failed "perf-gate" (if pkgs.stdenv.hostPlatform.isLinux && pkgs.stdenv.hostPlatform.isx86_64 then "bash ./tools/scripts/perf-gate.sh" else "echo 'perf-gate: not run here: its baselines are x86_64 Linux only'");
       after = [ "test:publish@completed" ];
     };
 

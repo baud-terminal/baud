@@ -159,9 +159,9 @@ fn the_gate_clippy_checks_the_macos_build_on_a_linux_host() {
 /// tasks, so every commit the queue lands passes `tools/scripts/perf-gate.sh`
 /// in the merge tree. It runs once the cargo chain has ended
 /// (`test:publish@completed`), so its benches' builds and callgrind runs do
-/// not share the machine with that chain's builds. A Mac has no valgrind and
-/// no baselines for its ISA, so there it says it is not run.
-/// Perturbation: leave it out of `enterTest`, or drop its edge -- this
+/// not share the machine with that chain's builds. Its baselines are x86_64
+/// Linux's, so on any other host it says it is not run. Perturbation: leave
+/// it out of `enterTest`, drop its edge, or run it on every host -- this
 /// names it.
 #[test]
 fn the_gate_runs_the_ir_gate_once_the_cargo_chain_has_ended() {
@@ -176,34 +176,60 @@ fn the_gate_runs_the_ir_gate_once_the_cargo_chain_has_ended() {
         gate.contains("after = [ \"test:publish@completed\" ];"),
         "{gate}"
     );
-    assert!(gate.contains("if isDarwin then"), "{gate}");
+    assert!(
+        gate.contains(
+            "if pkgs.stdenv.hostPlatform.isLinux && pkgs.stdenv.hostPlatform.isx86_64 then \"bash ./tools/scripts/perf-gate.sh\" else"
+        ),
+        "{gate}"
+    );
 }
 
 /// **The Ir gate runs each bench in a pid namespace of its own**, the
 /// off-path control's too. A bench that counts lists the machine's
 /// processes before it measures, and refuses beside a warm build it finds
 /// there. Every issue tree runs one, so a bench run outside the namespace
-/// fails on what else the machine runs. Each `env -i` that
-/// `tools/scripts/perf-gate.sh` starts a bench with comes after
-/// `--mount-proc` on its line. Perturbation: run the off-path control
-/// without `"$ns"` -- this names it.
+/// fails on what else the machine runs. `tools/scripts/perf-gate.sh` writes
+/// the start of a run once, `isolated`, the namespace before the cleared
+/// environment, and starts every bench through it: the callgrind runs and
+/// the off-path control. Perturbation: start a bench with an `env -i` of
+/// its own, or run the off-path control without `isolated` -- this names it.
 #[test]
 fn the_ir_gate_runs_each_bench_in_a_pid_namespace_of_its_own() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let gate = fs::read_to_string(root.join("tools/scripts/perf-gate.sh")).expect("perf-gate.sh");
-    let runs: Vec<&str> = gate
+    let code: Vec<&str> = gate
         .lines()
-        .filter(|line| !line.trim_start().starts_with('#') && line.contains("env -i "))
+        .filter(|line| !line.trim_start().starts_with('#'))
         .collect();
-    assert!(runs.len() >= 2, "the gate's bench runs: {runs:?}");
-    for line in runs {
-        let namespace = line.find("\"$ns\" -r -p -f --mount-proc ");
-        let cleared = line.find("env -i ");
-        assert!(
-            matches!((namespace, cleared), (Some(n), Some(e)) if n < e),
-            "a bench runs outside its pid namespace: {line}"
-        );
-    }
+    let cleared: Vec<&&str> = code
+        .iter()
+        .filter(|line| line.contains("env -i "))
+        .collect();
+    assert_eq!(
+        cleared.len(),
+        1,
+        "the environment is cleared once: {cleared:?}"
+    );
+    let start = cleared[0];
+    let namespace = start.find("\"$ns\" -r -p -f --mount-proc env -i ");
+    assert!(
+        start.starts_with("isolated=(") && namespace.is_some(),
+        "the start of a run is not in its pid namespace: {start}"
+    );
+    let runs: Vec<&&str> = code
+        .iter()
+        .filter(|line| line.contains("\"${isolated[@]}\""))
+        .collect();
+    assert!(
+        runs.iter()
+            .any(|line| line.contains("exec \"${isolated[@]}\"")),
+        "the callgrind runs: {runs:?}"
+    );
+    assert!(
+        runs.iter()
+            .any(|line| line.contains("\"${isolated[@]}\" BAUD_BENCH_OFF_PATH=1 ")),
+        "the off-path control: {runs:?}"
+    );
 }
 
 /// **The judge is built from the pinned source alone**: `nix/judge.nix`

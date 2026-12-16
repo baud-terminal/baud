@@ -167,6 +167,9 @@ pin=()
 if [ -n "${PERF_GATE_CPUS:-}" ]; then
   pin=(taskset -c "$PERF_GATE_CPUS")
 fi
+# Every bench run starts with this, once: on the pinned CPUs, in a pid
+# namespace of its own, with these variables alone (the header says why).
+isolated=("${pin[@]}" "$ns" -r -p -f --mount-proc env -i PATH=/usr/bin:/bin LC_ALL=C BAUD_MEASURES=counts)
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/perf-gate.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -316,6 +319,11 @@ fi
 # own, removed when this script exits, and a copy a killed run left is
 # removed before the next one copies.
 #
+# **The merge queue's judge runs the gate in its merge tree**, whose path is
+# not the one the baselines were read at, so its miss figures there are not
+# like for like with them: a `D1mw` red there is read again at the
+# baselines' path before any figure is pinned again.
+#
 # **One run holds the place at a time.** A second run on the same place
 # waits for the first to exit, so neither replaces the other's tree or
 # binaries mid-measurement. The lock is held until this script exits.
@@ -436,7 +444,7 @@ run() {
   done
   (
     cd "$dir"
-    exec "${pin[@]}" "$ns" -r -p -f --mount-proc env -i PATH=/usr/bin:/bin LC_ALL=C BAUD_MEASURES=counts "${planted[@]}" \
+    exec "${isolated[@]}" "${planted[@]}" \
       "$sa" -R "$vg" --tool=callgrind \
       --toggle-collect="$fn" --cache-sim=yes \
       --D1="$d1,$line" --LL="$ll,$line" \
@@ -728,8 +736,8 @@ done
 mkdir -p "$work/off-path"
 off_status=0
 off_key=frame@gate-count
-"${pin[@]}" "$ns" -r -p -f --mount-proc env -i PATH=/usr/bin:/bin LC_ALL=C BAUD_MEASURES=counts BAUD_BENCH_OFF_PATH=1 \
-  "${binof[$off_key]}" cat 1 full cells >"$work/off-path/log" 2>&1 || off_status=$?
+"${isolated[@]}" BAUD_BENCH_OFF_PATH=1 "${binof[$off_key]}" cat 1 full cells >"$work/off-path/log" 2>&1 ||
+  off_status=$?
 if [ "$off_status" -eq 3 ] && grep -q '^refused: frame 0 did not reach CellState::build' "$work/off-path/log"; then
   echo "ok   off-path control: a frame that misses CellState::build is refused"
 else
