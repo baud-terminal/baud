@@ -446,10 +446,11 @@ fn the_watcher_builds_what_the_gate_builds() {
         .split_once("\"test:unit\" = {")
         .expect("devenv.nix has test:unit")
         .1;
+    // Through `failed "unit"`, which names the task when its run fails.
     let exec = unit
         .lines()
-        .find_map(|l| l.trim().strip_prefix("exec = \""))
-        .expect("test:unit has an exec");
+        .find_map(|l| l.trim().strip_prefix("exec = failed \"unit\" \""))
+        .expect("test:unit has an exec, named through `failed`");
     assert!(
         exec.starts_with("${unitBuild} --no-fail-fast;"),
         "test:unit: {exec}"
