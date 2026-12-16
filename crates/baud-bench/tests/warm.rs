@@ -1,12 +1,14 @@
 //! The warm build (`tools/scripts/warm.sh`) and the guard every measurement runs
 //! (`baud_bench::warm`): a measurement refuses beside an unpaused watcher or
 //! build and runs once it is paused, a pause stops the whole build or says it
-//! did not, every measuring `main` asks, and the watcher builds exactly what
-//! `devenv test` builds. A pinned measurement is judged by the load on its
+//! did not, and so do a signal to the build and the end of the watcher's
+//! shell, a build runs at the lowest priority, every measuring `main` asks,
+//! and the watcher builds exactly what `devenv test` builds. A pinned measurement is judged by the load on its
 //! own cores and the GPU alone, over a machine given as text.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -139,15 +141,47 @@ impl Scene {
     }
 
     /// `warm.sh build` with `{dir}` in `build` replaced by the folder, its
-    /// output in `build.out` there.
+    /// output in `build.out` there, leading a process group of its own, as
+    /// watchexec starts it.
     fn spawn(&mut self, build: &str) {
+        self.spawn_under(&[], build);
+    }
+
+    /// `spawn`, run by the command `under` names, such as `ionice`.
+    fn spawn_under(&mut self, under: &[&str], build: &str) {
         let build = build.replace("{dir}", &self.dir.display().to_string());
         let out = std::fs::File::create(self.dir.join("build.out")).unwrap();
+        let mut words = under.iter().copied().chain(["bash"]);
+        let first = words.next().expect("bash comes last");
         self.child = Some(
-            Command::new("bash")
+            Command::new(first)
+                .args(words)
                 .arg(self.script())
                 .args(["build", &build])
                 .stdout(out)
+                .process_group(0)
+                .spawn()
+                .unwrap(),
+        );
+    }
+
+    /// `warm.sh watch` as `warm-run` runs it: the child of a shell that runs
+    /// it as one command among others, so the shell neither execs it nor
+    /// passes a signal on. Output goes under `target/`, which the watcher
+    /// ignores, so no write of the build's starts another.
+    #[cfg(target_os = "linux")]
+    fn spawn_watch(&mut self, build: &str) {
+        let build = build.replace("{dir}", &self.dir.display().to_string());
+        std::fs::create_dir_all(self.dir.join("target")).unwrap();
+        let out = std::fs::File::create(self.dir.join("target/watch.out")).unwrap();
+        self.child = Some(
+            Command::new("bash")
+                .args(["-c", "bash \"$1\" watch \"$2\"; exit $?", "warm-run"])
+                .arg(self.script())
+                .arg(&build)
+                .stdout(out.try_clone().unwrap())
+                .stderr(out)
+                .process_group(0)
                 .spawn()
                 .unwrap(),
         );
@@ -228,7 +262,8 @@ impl Scene {
         refused
     }
 
-    /// Wait for `warm.sh build` to end, as it does once its tree has.
+    /// Wait for what `spawn` or `spawn_watch` started to end, as `warm.sh
+    /// build` does once its tree has.
     fn ended(&mut self) -> std::process::ExitStatus {
         let until = Instant::now() + Duration::from_secs(30);
         loop {
@@ -237,7 +272,7 @@ impl Scene {
             }
             assert!(
                 Instant::now() < until,
-                "warm.sh build did not end after the pause"
+                "warm.sh did not end after the pause or the signal"
             );
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -250,6 +285,35 @@ fn alive(pid: Pid) -> bool {
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
+}
+
+/// How long a stopped process is given to be reaped: a process killed and
+/// already out of the build's tree can still be a zombie for its new parent
+/// to reap.
+#[cfg(target_os = "linux")]
+const REAPED_WITHIN: Duration = Duration::from_secs(5);
+
+/// Whether `pid` has ended, or ends within `within`.
+#[cfg(target_os = "linux")]
+fn ends_within(pid: Pid, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    while alive(pid) {
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
+}
+
+/// Sends `signal` to process group `group`.
+#[cfg(target_os = "linux")]
+fn signal_group(signal: &str, group: u32) {
+    let sent = Command::new("kill")
+        .args([&format!("-{signal}"), "--", &format!("-{group}")])
+        .status()
+        .unwrap();
+    assert!(sent.success(), "kill -{signal} -{group}: {sent:?}");
 }
 
 /// The live half: a build in flight refuses a measurement, `warm.sh pause`
@@ -375,6 +439,149 @@ fn on_linux_a_pause_stops_the_whole_build() {
     assert!(!alive(orphan), "the orphan survived the pause");
     scene.ended();
     assert_eq!(scene.refused(), []);
+}
+
+/// What a build that leaves a process in a session of its own runs: the
+/// orphan, `orphan.pid`, and the build's own process, `sleeper.pid`, under
+/// `{dir}/{at}`.
+#[cfg(target_os = "linux")]
+fn orphan_and_sleeper(at: &str) -> String {
+    format!(
+        "mkdir -p '{{dir}}/{at}'; ( setsid sleep 600 & echo $! >'{{dir}}/{at}/orphan.pid' ); \
+         echo $$ >'{{dir}}/{at}/sleeper.pid'; exec sleep 600"
+    )
+}
+
+/// The status a shell exits with when a trapped `SIGTERM` ends it.
+#[cfg(target_os = "linux")]
+const TERM_STATUS: i32 = 128 + 15;
+
+/// **Linux: a signal to the build's process group stops the whole build.**
+/// watchexec stops a run, and quits, by signalling the run's process group:
+/// `warm.sh build` and bounded. There bounded's helper runs the build in a
+/// session of its own, which the signal does not reach, so `warm.sh build`
+/// stops the build by its environment before it ends, orphan included.
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_a_signal_to_the_builds_group_stops_the_whole_build() {
+    let mut scene = Scene::start(
+        "group",
+        &orphan_and_sleeper("."),
+        &["orphan.pid", "sleeper.pid"],
+    );
+    let orphan = scene.pid("orphan.pid");
+    let sleeper = scene.pid("sleeper.pid");
+
+    signal_group("TERM", scene.child.as_ref().unwrap().id());
+    let status = scene.ended();
+    assert!(
+        ends_within(sleeper, REAPED_WITHIN),
+        "the build survived the signal"
+    );
+    assert!(
+        ends_within(orphan, REAPED_WITHIN),
+        "the orphan survived the signal"
+    );
+    assert_eq!(scene.refused(), []);
+    assert_eq!(status.code(), Some(TERM_STATUS), "{status:?}");
+    let out = read(&scene.dir.join("build.out"));
+    assert!(
+        out.contains(&format!("warm: the build ended with status {TERM_STATUS}")),
+        "{out}"
+    );
+}
+
+/// How long the watcher and its build are given to end after the shell that
+/// started them has: well under the time `warm.sh watch` gives watchexec to
+/// stop a build before it kills the build's group.
+#[cfg(target_os = "linux")]
+const WATCHER_ENDS_WITHIN: Duration = Duration::from_secs(20);
+
+/// **Linux: the end of the shell that runs the watcher ends the watcher and
+/// its whole build.** `warm-run` runs `warm.sh watch` as the child of a
+/// shell that passes no signal on, and a supervisor ends it with a `SIGTERM`
+/// to that shell alone. The watcher hears of its parent's end from the
+/// kernel, stops the build in flight, orphan included, and quits.
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_the_end_of_the_watchers_shell_ends_the_watcher_and_its_whole_build() {
+    let mut scene = Scene::new("parent");
+    scene.spawn_watch(&orphan_and_sleeper("target"));
+    scene.wait_for(&[
+        ".devenv/state/warm.watch.pid",
+        "target/orphan.pid",
+        "target/sleeper.pid",
+    ]);
+    let watcher = scene.pid(".devenv/state/warm.watch.pid");
+    let orphan = scene.pid("target/orphan.pid");
+    let sleeper = scene.pid("target/sleeper.pid");
+
+    let shell = scene.child.as_ref().unwrap().id();
+    let sent = Command::new("kill")
+        .args(["-TERM", &shell.to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success(), "{sent:?}");
+    scene.ended();
+    assert!(
+        ends_within(watcher, WATCHER_ENDS_WITHIN),
+        "the watcher survived its shell"
+    );
+    assert!(
+        ends_within(sleeper, REAPED_WITHIN),
+        "the build survived its watcher"
+    );
+    assert!(
+        ends_within(orphan, REAPED_WITHIN),
+        "the orphan survived its watcher"
+    );
+    assert_eq!(scene.refused(), []);
+}
+
+/// The nice value a process runs at, the 19th field of `/proc/<pid>/stat`.
+#[cfg(target_os = "linux")]
+fn nice_of(pid: Pid) -> i32 {
+    let stat = read(Path::new(&format!("/proc/{pid}/stat")));
+    let (_, fields) = stat.rsplit_once(") ").expect("stat names the command");
+    // The fields after the command start at the 3rd.
+    fields
+        .split(' ')
+        .nth(19 - 3)
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("no nice value in {stat}"))
+}
+
+/// The lowest CPU priority there is.
+#[cfg(target_os = "linux")]
+const NICE_LOWEST: i32 = 19;
+
+/// **Linux: a build runs at the lowest priority, CPU and IO:** nice 19 and
+/// the idle IO class, so it takes only what the machine's other work leaves.
+/// `warm.sh build` starts in the best-effort IO class, which a process of any
+/// class may take, so the build's class is its own doing whatever class the
+/// test runs in. A nice value cannot be lowered, so from a test already at
+/// nice 19 the nice half holds whatever the build asks.
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_a_build_runs_at_nice_19_and_idle_io() {
+    let mut scene = Scene::new("low");
+    scene.spawn_under(
+        &["ionice", "-c", "2"],
+        "echo $$ >'{dir}/sleeper.pid'; exec sleep 600",
+    );
+    scene.wait_for(&["sleeper.pid"]);
+    let sleeper = scene.pid("sleeper.pid");
+
+    assert_eq!(nice_of(sleeper), NICE_LOWEST);
+    let io = Command::new("ionice")
+        .args(["-p", &sleeper.to_string()])
+        .output()
+        .unwrap();
+    assert!(io.status.success(), "{io:?}");
+    assert_eq!(String::from_utf8_lossy(&io.stdout).trim(), "idle");
+
+    assert!(scene.run("pause").status.success());
+    scene.ended();
 }
 
 /// Every bench is a measurement, and these examples are the ones that time

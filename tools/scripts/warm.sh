@@ -6,7 +6,8 @@
 # the gate finds nothing left to compile:
 #
 #   warm.sh watch BUILD   watch the tree; on each save, after 2 s quiet, build
-#   warm.sh build BUILD   one build, under tools/scripts/bounded, at nice 10
+#   warm.sh build BUILD   one build, under tools/scripts/bounded, at nice 19
+#                         and, on Linux, the idle IO class
 #   warm.sh pause         start nothing, and stop the build in flight
 #   warm.sh resume        start again on the next save
 #   warm.sh status        one line: the watcher, the pause, the build
@@ -42,6 +43,18 @@
 # them, while any is left, and `build` does not end before they have.
 # macOS shows no other process's environment, so there the tree is what
 # bounded saw: a process whose parent exits within one of its polls is not.
+#
+# **So does a signal.** watchexec stops a build, and quits, by signalling the
+# build's process group: `build` and bounded. `build` traps HUP, INT and TERM,
+# stops the whole tree as a pause does, and only then ends, with 128 and the
+# signal's number, or 1 while any process is left.
+#
+# **The watcher ends with its parent.** `warm-run` is a devenv script, whose
+# shell runs `watch` as its child and passes no signal on, so a TERM to that
+# shell ends the shell alone. On Linux the kernel sends watchexec TERM when
+# its parent ends (`setpriv --pdeathsig`), and watchexec stops the build in
+# flight and quits. macOS has no such signal: there the watcher outlives a
+# parent ended by a signal.
 set -u
 
 here=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P) || exit 1
@@ -93,14 +106,18 @@ test_run_live() {
 }
 
 # The processes of this root's builds, by the variable in their environment,
-# one pid a line: Linux's `/proc` alone shows it, so elsewhere none.
+# one pid a line: Linux's `/proc` alone shows it, so elsewhere none. One grep
+# reads every environment: a grep per process takes seconds on a machine of a
+# few thousand processes, and `stop` reads the tree every tenth of a second.
 tree() {
   local environ pid
+  local -a found
   [[ -d /proc/self ]] || return 0
-  for environ in /proc/[0-9]*/environ; do
+  mapfile -t found < <(grep -lszxF -- "$token" /proc/[0-9]*/environ)
+  for environ in "${found[@]}"; do
     pid=${environ#/proc/}
     pid=${pid%/environ}
-    if ((pid != $$)) && grep -qzxF -- "$token" "$environ" 2>/dev/null; then
+    if ((pid != $$)); then
       echo "$pid"
     fi
   done
@@ -145,6 +162,22 @@ stop() {
   fi
 }
 
+# End `build` with a status once its build has ended: bounded, then whatever
+# of its tree is left, is stopped, and a process left makes the status 1.
+# Signals are ignored meanwhile, so a second one does not cut the stop short.
+finish() {
+  local status=$1
+  trap '' HUP INT TERM
+  if ! stop "$pid"; then
+    status=1
+  fi
+  if [[ -f $pidfile && $(<"$pidfile") == "$pid" ]]; then
+    rm -f "$pidfile"
+  fi
+  echo "warm: the build ended with status $status after $((SECONDS - started)) s"
+  exit "$status"
+}
+
 case ${1-} in
 watch)
   [[ $# -eq 2 ]] || usage
@@ -152,11 +185,18 @@ watch)
   mkdir -p "$state" || exit 1
   # `exec` keeps the pid, so this is watchexec's.
   echo "$$" >"$watchfile"
+  # On Linux watchexec is sent TERM when its parent ends (above).
+  parent=()
+  if [[ ${OSTYPE-} == linux* ]]; then
+    parent=(setpriv --pdeathsig TERM)
+  fi
   # `.gitignore` already keeps target/, .claude/ and .devenv/ out; these say
   # so here as well, with .git/ and .direnv/. A queued save waits for the
-  # build in flight instead of killing it.
-  exec watchexec --shell=none --debounce 2s --on-busy-update queue \
-    --emit-events-to none \
+  # build in flight instead of killing it. To quit, watchexec signals the
+  # build's group and kills the group `--stop-timeout` later: longer than
+  # `stop` gives TERM and then KILL, 5 s each, so a stop is not cut short.
+  exec "${parent[@]}" watchexec --shell=none --debounce 2s --on-busy-update queue \
+    --stop-timeout 25s --emit-events-to none \
     --ignore 'target/**' --ignore '.git/**' --ignore '.claude/**' \
     --ignore '.devenv/**' --ignore '.direnv/**' \
     -- bash "$root/tools/scripts/warm.sh" build "$2"
@@ -180,7 +220,20 @@ build)
   fi
   mkdir -p "$state" || exit 1
   started=$SECONDS
-  BAUD_WARM_BUILD=$root nice -n 10 "$root/tools/scripts/bounded" --timeout "$timeout" -- bash -c "$2" &
+  # The lowest priority: nice 19, and on Linux the idle IO class, so the
+  # build takes only what the machine's other work leaves.
+  low=(nice -n 19)
+  if [[ ${OSTYPE-} == linux* ]]; then
+    low+=(ionice -c 3)
+  fi
+  # From here a signal ends this only once the build has (above). Every
+  # process of the build carries the variable, bounded too, so one that
+  # comes before `pid` is set stops the build all the same.
+  pid=
+  trap 'finish 129' HUP
+  trap 'finish 130' INT
+  trap 'finish 143' TERM
+  BAUD_WARM_BUILD=$root "${low[@]}" "$root/tools/scripts/bounded" --timeout "$timeout" -- bash -c "$2" &
   pid=$!
   echo "$pid" >"$pidfile"
   # `pause` writes the flag and then reads this file, and this wrote the file
@@ -189,16 +242,8 @@ build)
     kill -TERM "$pid" 2>/dev/null
   fi
   wait "$pid"
-  status=$?
   # bounded has ended; on Linux what it did not reach may not have.
-  if ! stop "$pid"; then
-    status=1
-  fi
-  if [[ -f $pidfile && $(<"$pidfile") == "$pid" ]]; then
-    rm -f "$pidfile"
-  fi
-  echo "warm: the build ended with status $status after $((SECONDS - started)) s"
-  exit "$status"
+  finish $?
   ;;
 pause)
   [[ $# -eq 1 ]] || usage
