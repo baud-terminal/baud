@@ -185,3 +185,82 @@ fn the_package_installs_what_the_flake_installs() {
         .collect();
     assert!(differ.is_empty(), "the same path, other bytes: {differ:?}");
 }
+
+/// Each field's verdict for the readelf text in `fixture`, in order.
+fn judged(fixture: &str) -> Vec<(package_linux::Field, package_linux::Judged)> {
+    package_linux::judge(&package_linux::Elf::read(fixture))
+        .into_iter()
+        .map(|v| (v.field, v.judged))
+        .collect()
+}
+
+const ZIG_LINKED: &str = include_str!("fixtures/package-linux/zig-linked.txt");
+const FLAKE_LINKED: &str = include_str!("fixtures/package-linux/flake-linked.txt");
+const FOREIGN_LIBRARY: &str = include_str!("fixtures/package-linux/foreign-library.txt");
+
+/// **The package's binary passes every field**: readelf's lines for a
+/// zig-linked build at the floor, the standard interpreter, no run path,
+/// glibc's own libraries and GLIBC_2.28 at most.
+#[test]
+fn a_binary_linked_at_the_floor_passes_every_field() {
+    use package_linux::{Field, Judged};
+    assert_eq!(
+        judged(ZIG_LINKED),
+        Field::ALL.map(|f| (f, Judged::Ok)).to_vec()
+    );
+}
+
+/// **The flake's binary fails the interpreter, the run path and the glibc
+/// version**, each its own: it runs through the store's interpreter, with
+/// the store's libraries on its run path, and needs GLIBC_2.39. Its
+/// libraries are glibc's own and libgcc_s, so that field passes.
+#[test]
+fn the_flake_binary_fails_the_interpreter_the_run_path_and_the_version() {
+    use package_linux::{Field, Judged};
+    assert_eq!(
+        judged(FLAKE_LINKED),
+        vec![
+            (Field::Machine, Judged::Ok),
+            (Field::Interpreter, Judged::Failed),
+            (Field::RunPath, Judged::Failed),
+            (Field::Needed, Judged::Ok),
+            (Field::Glibc, Judged::Failed),
+        ]
+    );
+}
+
+/// **A library that is not glibc's fails the libraries' field, by name.**
+/// The sample needs libpcre2 and zlib-ng beside glibc's.
+#[test]
+fn a_library_not_glibcs_fails_needed_and_is_named() {
+    use package_linux::{Field, Judged};
+    let verdicts = package_linux::judge(&package_linux::Elf::read(FOREIGN_LIBRARY));
+    let needed = verdicts
+        .iter()
+        .find(|v| v.field == Field::Needed)
+        .expect("a libraries' verdict");
+    assert_eq!(needed.judged, Judged::Failed, "{needed}");
+    for name in ["libpcre2-8.so.0", "libz-ng.so.2"] {
+        assert!(needed.read.contains(name), "{needed}");
+    }
+    assert!(!needed.read.contains("libc.so.6"), "{needed}");
+}
+
+/// **glibc's versions compare part by part, as numbers**: 2.2.5 and 2.3.4
+/// are older than 2.28, 2.28 is the floor, and 2.29 and 2.39 are newer; a
+/// name that is not a version is none.
+#[test]
+fn glibc_versions_compare_part_by_part() {
+    use package_linux::{FLOOR, Glibc};
+    let v = |name| Glibc::parse(name).expect("a version");
+    for older in ["GLIBC_2.2.5", "GLIBC_2.3.4", "GLIBC_2.17", "GLIBC_2.27"] {
+        assert!(v(older) < FLOOR, "{older}");
+    }
+    assert!(v("GLIBC_2.28") == FLOOR);
+    for newer in ["GLIBC_2.29", "GLIBC_2.39", "GLIBC_3.0"] {
+        assert!(v(newer) > FLOOR, "{newer}");
+    }
+    for not_one in ["GLIBC_PRIVATE", "GLIBC_2..3", "GCC_3.0", "GLIBC_"] {
+        assert!(Glibc::parse(not_one).is_none(), "{not_one}");
+    }
+}

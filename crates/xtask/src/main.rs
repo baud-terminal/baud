@@ -305,7 +305,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
                  | comments --check <base> [-- <pathspec>...] \
                  | --tip <rev> changelog|code-map|comments ... \
                  | code-map --out <dir> [--prune <root> --keep <n>] \
-                 | package-linux --arch <x86_64|aarch64>"
+                 | package-linux --arch <x86_64|aarch64> | package-linux --check <file>"
             );
             Ok(ExitCode::from(2))
         }

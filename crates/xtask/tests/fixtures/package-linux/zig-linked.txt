@@ -1,0 +1,29 @@
+  Machine:                           Advanced Micro Devices X86-64
+      [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libpthread.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libdl.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [librt.so.1]
+Version needs section '.gnu.version_r' contains 4 entries:
+  000000: Version: 1  File: libc.so.6  Cnt: 14
+  0x0040:   Name: GLIBC_2.2.5  Flags: none  Version: 2
+  0x0050:   Name: GLIBC_2.3  Flags: none  Version: 8
+  0x0060:   Name: GLIBC_2.3.4  Flags: none  Version: 14
+  0x0070:   Name: GLIBC_2.4  Flags: none  Version: 6
+  0x0080:   Name: GLIBC_2.7  Flags: none  Version: 11
+  0x0090:   Name: GLIBC_2.9  Flags: none  Version: 9
+  0x00a0:   Name: GLIBC_2.14  Flags: none  Version: 3
+  0x00b0:   Name: GLIBC_2.15  Flags: none  Version: 18
+  0x00c0:   Name: GLIBC_2.16  Flags: none  Version: 17
+  0x00d0:   Name: GLIBC_2.17  Flags: none  Version: 4
+  0x00e0:   Name: GLIBC_2.18  Flags: none  Version: 15
+  0x00f0:   Name: GLIBC_2.25  Flags: none  Version: 19
+  0x0100:   Name: GLIBC_2.27  Flags: none  Version: 12
+  0x0110:   Name: GLIBC_2.28  Flags: none  Version: 13
+  0x0010: Version: 1  File: libpthread.so.0  Cnt: 2
+  0x0120:   Name: GLIBC_2.2.5  Flags: none  Version: 5
+  0x0130:   Name: GLIBC_2.12  Flags: none  Version: 16
+  0x0020: Version: 1  File: libdl.so.2  Cnt: 1
+  0x0140:   Name: GLIBC_2.2.5  Flags: none  Version: 10
+  0x0030: Version: 1  File: librt.so.1  Cnt: 1
+  0x0150:   Name: GLIBC_2.2.5  Flags: none  Version: 7

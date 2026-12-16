@@ -1,0 +1,28 @@
+  Machine:                           Advanced Micro Devices X86-64
+      [Requesting program interpreter: /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libdl.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libpcre2-8.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libz-ng.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x000000000000001d (RUNPATH)            Library runpath: [/nix/store/844lgl1fhgymzqxjsls9wnpmk6lxnzw8-zlib-ng-2.3.3/lib:/nix/store/0xv35fl53r5j8l99wcxqy417bx98ldn1-pcre2-10.49/lib:/nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib:/nix/store/4xqn7w1bzyqq6sbdwsa2kq6718vj9f6g-gcc-16.2.0-lib/lib]
+Version needs section '.gnu.version_r' contains 3 entries:
+  000000: Version: 1  File: libz-ng.so.2  Cnt: 2
+  0x0030: Version: 1  File: libpcre2-8.so.0  Cnt: 1
+  0x0050: Version: 1  File: libc.so.6  Cnt: 16
+  0x0060:   Name: GLIBC_2.6  Flags: none  Version: 20
+  0x0070:   Name: GLIBC_2.14  Flags: none  Version: 19
+  0x0080:   Name: GLIBC_2.4  Flags: none  Version: 18
+  0x0090:   Name: GLIBC_2.7  Flags: none  Version: 17
+  0x00a0:   Name: GLIBC_2.9  Flags: none  Version: 16
+  0x00b0:   Name: GLIBC_2.28  Flags: none  Version: 15
+  0x00c0:   Name: GLIBC_2.25  Flags: none  Version: 14
+  0x00d0:   Name: GLIBC_2.3  Flags: none  Version: 13
+  0x00e0:   Name: GLIBC_2.33  Flags: none  Version: 12
+  0x00f0:   Name: GLIBC_2.3.4  Flags: none  Version: 8
+  0x0100:   Name: GLIBC_2.17  Flags: none  Version: 7
+  0x0110:   Name: GLIBC_2.38  Flags: none  Version: 6
+  0x0120:   Name: GLIBC_2.32  Flags: none  Version: 5
+  0x0130:   Name: GLIBC_2.3.2  Flags: none  Version: 4
+  0x0140:   Name: GLIBC_2.34  Flags: none  Version: 3
+  0x0150:   Name: GLIBC_2.2.5  Flags: none  Version: 2

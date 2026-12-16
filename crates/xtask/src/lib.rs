@@ -35,7 +35,9 @@
 //!   (docs/research/crates.toml) written from the cargo registry.
 //! - `no-python`: no tracked file is Python or runs it.
 //! - `package-linux --arch <x86_64|aarch64>`: baud as a tarball for a
-//!   Linux host's own glibc and Vulkan driver, in `target/package/`.
+//!   Linux host's own glibc and Vulkan driver, in `target/package/`;
+//!   `package-linux --check <file>`: an ELF file read for what the package's
+//!   binary must be.
 //! - `paths`: every `path` a `Cargo.toml` names stays inside the
 //!   repository.
 //! - `publish [--size|--verify|--release|--write-notices|--write-licences]`:

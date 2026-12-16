@@ -8,6 +8,12 @@
 //! library. `libvulkan.so.1`, which the GPU arm opens at run time, is then
 //! the host's loader, and the drivers it finds are the host's.
 //!
+//! `--check <file>` reads an ELF file with `readelf` and fails, naming the
+//! field, unless its interpreter is the architecture's standard one, it has
+//! no RPATH or RUNPATH, it needs only glibc's own libraries and libgcc_s,
+//! and no glibc version newer than [`FLOOR`] ([`judge`]). `--arch` packs
+//! only a binary that passes it.
+//!
 //! The tree is `bin/baud` and [`INSTALLED`], the files `flake.nix`
 //! installs, under `baud-<version>-<arch>-linux/` in `target/package/`.
 //! The tarball is written beside it, and its SHA-256 beside that, in a
@@ -15,6 +21,7 @@
 //! entry is owned by 0, dated at the commit's time, and written in name
 //! order, with modes `u=rwX,go=rX`.
 
+use std::cmp::Ordering;
 use std::env;
 use std::ffi::OsString;
 use std::fmt;
@@ -79,6 +86,52 @@ pub struct Glibc<'a>(&'a str);
 
 /// **The oldest glibc the package runs on: 2.28.**
 pub const FLOOR: Glibc<'static> = Glibc("2.28");
+
+impl<'a> Glibc<'a> {
+    /// The version a symbol version names, `GLIBC_` then dotted decimal
+    /// parts; `None` for any other name, `GLIBC_PRIVATE` among them.
+    pub fn parse(name: &'a str) -> Option<Glibc<'a>> {
+        let v = name.strip_prefix("GLIBC_")?;
+        let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+        v.split('.').all(digits).then_some(Glibc(v))
+    }
+}
+
+/// One dotted part as a number: no leading zeros, then the longer is the
+/// larger, then the digits decide.
+fn part_order(a: &str, b: &str) -> Ordering {
+    let (a, b) = (a.trim_start_matches('0'), b.trim_start_matches('0'));
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+}
+
+impl Ord for Glibc<'_> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let (mut a, mut b) = (self.0.split('.'), other.0.split('.'));
+        loop {
+            match (a.next(), b.next()) {
+                (None, None) => return Ordering::Equal,
+                (x, y) => match part_order(x.unwrap_or("0"), y.unwrap_or("0")) {
+                    Ordering::Equal => {}
+                    o => return o,
+                },
+            }
+        }
+    }
+}
+
+impl PartialOrd for Glibc<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Glibc<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Glibc<'_> {}
 
 impl fmt::Display for Glibc<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -353,17 +406,264 @@ fn tarball(dir: &Path, name: &str, time: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// `cargo xtask package-linux --arch <x86_64|aarch64>`, run from `root`.
+/// **What the check reads of an ELF file**, borrowed from `readelf -W -h -l
+/// -d -V`'s text: the machine, the interpreter, the run paths, the
+/// libraries it needs and the glibc versions its symbols need.
+#[derive(Debug, Default)]
+pub struct Elf<'a> {
+    machine: Option<&'a str>,
+    interpreter: Option<&'a str>,
+    run_paths: Vec<&'a str>,
+    needed: Vec<&'a str>,
+    versions: Vec<&'a str>,
+}
+
+/// The text between `open` and the next `close` in `line`.
+fn between<'a>(line: &'a str, open: &str, close: char) -> Option<&'a str> {
+    let rest = &line[line.find(open)? + open.len()..];
+    Some(&rest[..rest.find(close)?])
+}
+
+impl<'a> Elf<'a> {
+    /// What `text`, readelf's output, says.
+    pub fn read(text: &'a str) -> Elf<'a> {
+        let mut e = Elf::default();
+        for line in text.lines() {
+            if let Some(m) = line.trim_start().strip_prefix("Machine:") {
+                e.machine = Some(m.trim());
+            } else if let Some(i) = between(line, "[Requesting program interpreter: ", ']') {
+                e.interpreter = Some(i);
+            } else if line.contains("(RPATH)") || line.contains("(RUNPATH)") {
+                e.run_paths.extend(between(line, "path: [", ']'));
+            } else if line.contains("(NEEDED)") {
+                e.needed.extend(between(line, "Shared library: [", ']'));
+            } else if let Some(v) = between(line, "Name: ", ' ') {
+                e.versions.push(v);
+            }
+        }
+        e
+    }
+}
+
+/// What the check judges, in the order it prints them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Field {
+    /// The machine, which names the architecture the rest is judged for.
+    Machine,
+    /// The program interpreter: the standard one of the architecture.
+    Interpreter,
+    /// No RPATH or RUNPATH.
+    RunPath,
+    /// Only glibc's own libraries, and libgcc_s.
+    Needed,
+    /// No glibc version newer than [`FLOOR`].
+    Glibc,
+}
+
+impl Field {
+    /// Every field, in order.
+    pub const ALL: [Field; 5] = [
+        Field::Machine,
+        Field::Interpreter,
+        Field::RunPath,
+        Field::Needed,
+        Field::Glibc,
+    ];
+
+    fn word(self) -> &'static str {
+        match self {
+            Field::Machine => "machine",
+            Field::Interpreter => "interpreter",
+            Field::RunPath => "run path",
+            Field::Needed => "needed",
+            Field::Glibc => "glibc",
+        }
+    }
+}
+
+/// Whether a field passed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Judged {
+    /// It holds.
+    Ok,
+    /// It does not.
+    Failed,
+}
+
+/// **One field judged**, and what was read for it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Verdict {
+    /// The field.
+    pub field: Field,
+    /// Its result.
+    pub judged: Judged,
+    /// What was read, as the line prints it.
+    pub read: String,
+}
+
+impl fmt::Display for Verdict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let word = match self.judged {
+            Judged::Ok => "ok",
+            Judged::Failed => "FAILED",
+        };
+        write!(f, "{word} {}: {}", self.field.word(), self.read)
+    }
+}
+
+/// glibc's own libraries, which every glibc host has, and libgcc_s, which
+/// every host with glibc's unwinding has; with the interpreter beside them.
+const GLIBC_LIBRARIES: [&str; 7] = [
+    "libc.so.6",
+    "libm.so.6",
+    "libdl.so.2",
+    "libpthread.so.0",
+    "librt.so.1",
+    "libutil.so.1",
+    "libgcc_s.so.1",
+];
+
+impl Arch {
+    /// The architecture readelf's `Machine:` names.
+    fn of_machine(machine: &str) -> Option<Arch> {
+        match machine {
+            "Advanced Micro Devices X86-64" => Some(Arch::X86_64),
+            "AArch64" => Some(Arch::Aarch64),
+            _ => None,
+        }
+    }
+
+    /// The standard program interpreter, which every glibc host of the
+    /// architecture has at this path.
+    pub fn interpreter(self) -> &'static str {
+        match self {
+            Arch::X86_64 => "/lib64/ld-linux-x86-64.so.2",
+            Arch::Aarch64 => "/lib/ld-linux-aarch64.so.1",
+        }
+    }
+}
+
+/// **Each field of `elf` judged**, in [`Field::ALL`]'s order. A file whose
+/// machine is not one a package is made for fails that field, and the
+/// interpreter and the libraries are then judged against no architecture's,
+/// so they fail too.
+pub fn judge(elf: &Elf<'_>) -> Vec<Verdict> {
+    let arch = elf.machine.and_then(Arch::of_machine);
+    let verdict = |field, ok: bool, read: String| Verdict {
+        field,
+        judged: if ok { Judged::Ok } else { Judged::Failed },
+        read,
+    };
+    let interpreter = arch.map(Arch::interpreter);
+    let interpreter_name = interpreter.and_then(|i| i.rsplit('/').next());
+    let foreign: Vec<&str> = elf
+        .needed
+        .iter()
+        .copied()
+        .filter(|n| !GLIBC_LIBRARIES.contains(n) && Some(*n) != interpreter_name)
+        .collect();
+    let glibc: Vec<(&str, Option<Glibc<'_>>)> = elf
+        .versions
+        .iter()
+        .copied()
+        .filter(|v| v.starts_with("GLIBC_"))
+        .map(|v| (v, Glibc::parse(v)))
+        .collect();
+    let unreadable: Vec<&str> = glibc
+        .iter()
+        .filter(|(_, g)| g.is_none())
+        .map(|(v, _)| *v)
+        .collect();
+    let newest = glibc.iter().filter_map(|(_, g)| *g).max();
+    vec![
+        verdict(
+            Field::Machine,
+            arch.is_some(),
+            elf.machine.unwrap_or("none").to_string(),
+        ),
+        verdict(
+            Field::Interpreter,
+            elf.interpreter.is_some() && elf.interpreter == interpreter,
+            elf.interpreter.unwrap_or("none").to_string(),
+        ),
+        verdict(
+            Field::RunPath,
+            elf.run_paths.is_empty(),
+            if elf.run_paths.is_empty() {
+                "none".to_string()
+            } else {
+                elf.run_paths.join(", ")
+            },
+        ),
+        verdict(
+            Field::Needed,
+            foreign.is_empty(),
+            if foreign.is_empty() {
+                elf.needed.join(", ")
+            } else {
+                format!("not glibc's: {}", foreign.join(", "))
+            },
+        ),
+        verdict(
+            Field::Glibc,
+            unreadable.is_empty() && newest.is_some_and(|n| n <= FLOOR),
+            match (newest, unreadable.is_empty()) {
+                (_, false) => format!("not a version: {}", unreadable.join(", ")),
+                (Some(n), true) => format!("{n} at most, the floor {FLOOR}"),
+                (None, true) => "no glibc version read".to_string(),
+            },
+        ),
+    ]
+}
+
+/// **`file` checked**: readelf's text judged, each field printed on a line
+/// of its own.
+pub fn check(file: &Path, out: &mut impl Write) -> Result<Outcome, String> {
+    let ran = Command::new("readelf")
+        .args(["-W", "-h", "-l", "-d", "-V"])
+        .arg(file)
+        .output()
+        .map_err(|e| format!("readelf: {e}"))?;
+    if !ran.status.success() {
+        return Err(format!(
+            "readelf {}: {}",
+            file.display(),
+            String::from_utf8_lossy(&ran.stderr)
+        ));
+    }
+    let text = String::from_utf8_lossy(&ran.stdout);
+    let verdicts = judge(&Elf::read(&text));
+    writeln!(out, "check {}", file.display()).map_err(|e| e.to_string())?;
+    for v in &verdicts {
+        writeln!(out, "  {v}").map_err(|e| e.to_string())?;
+    }
+    Ok(if verdicts.iter().all(|v| v.judged == Judged::Ok) {
+        Outcome::Passed
+    } else {
+        Outcome::Failed
+    })
+}
+
+/// `cargo xtask package-linux --arch <x86_64|aarch64>`, run from `root`, or
+/// `--check <file>`. A package is made only from a binary that passes the
+/// check.
 pub fn run(root: &Path, args: &[&str], out: &mut impl Write) -> Result<Outcome, String> {
     let arch = match args {
         ["--arch", word] => {
             Arch::parse(word).ok_or_else(|| format!("not an architecture: {word}"))?
         }
+        ["--check", file] => return check(Path::new(file), out),
         _ => {
-            return Err("usage: cargo xtask package-linux --arch <x86_64|aarch64>".to_string());
+            return Err(
+                "usage: cargo xtask package-linux --arch <x86_64|aarch64> | --check <file>"
+                    .to_string(),
+            );
         }
     };
     let binary = build(root, arch)?;
+    if check(&binary, out)? == Outcome::Failed {
+        return Ok(Outcome::Failed);
+    }
     let name = format!("baud-{}-{}-linux", version(root)?, arch.word());
     let dir = target_dir(root).join("package");
     assemble(root, &binary, &dir.join(&name)).map_err(|e| e.to_string())?;
