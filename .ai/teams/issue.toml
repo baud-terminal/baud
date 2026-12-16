@@ -15,8 +15,8 @@ model = "claude-opus-5-5"
 effort = "xhigh"
 account = "auto"
 # up: the tree's own process, one foreground command. warm-run builds the unit tests' binaries in the tree's own
-#   target/ at nice 10, on each settled change.
-up = "devenv shell -- warm-run"
+#   target/ at nice 10, on each settled change, at 16 jobs as every heavy job here.
+up = "devenv shell -- env CARGO_BUILD_JOBS=16 warm-run"
 # warn: empty, so every check refuses. A warned message's events would not be recorded.
 warn = ""
 # view: baud's port on the live view, served from the main checkout by `team view --repo`.
