@@ -34,10 +34,6 @@
 //!   and the row it falls under, or the register of the linked crates
 //!   (docs/research/crates.toml) written from the cargo registry.
 //! - `no-python`: no tracked file is Python or runs it.
-//! - `package-linux --arch <x86_64|aarch64>`: baud as a tarball for a
-//!   Linux host's own glibc and Vulkan driver, in `target/package/`;
-//!   `package-linux --check <file>`: an ELF file read for what the package's
-//!   binary must be.
 //! - `paths`: every `path` a `Cargo.toml` names stays inside the
 //!   repository.
 //! - `publish [--size|--verify|--release|--write-notices|--write-licences]`:
@@ -86,7 +82,6 @@ pub mod impl_audit;
 pub mod loop_head;
 pub mod md5;
 pub mod no_python;
-pub mod package_linux;
 pub mod page_text;
 pub mod paths;
 pub mod pdf;

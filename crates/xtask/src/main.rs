@@ -21,8 +21,8 @@ use xtask::sources;
 use xtask::third_party::{self, Mode, Outcome};
 use xtask::{
     changelog, citations, code_map, credits, feature_arms, feature_suites, features,
-    features_since, fnv, forbidden, loop_head, no_python, package_linux, paths, pdf_search, pmc,
-    scoped_test, test_scope, text, vt_table,
+    features_since, fnv, forbidden, loop_head, no_python, paths, pdf_search, pmc, scoped_test,
+    test_scope, text, vt_table,
 };
 
 fn main() -> ExitCode {
@@ -142,10 +142,6 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
                 _ => return Err(format!("not an option: {}", rest.join(" "))),
             }
             .map_err(|e| e.to_string())?;
-            Ok(outcome(o))
-        }
-        ["package-linux", rest @ ..] => {
-            let o = package_linux::run(root, rest, &mut stdout)?;
             Ok(outcome(o))
         }
         ["paths"] => {
@@ -304,8 +300,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
                  | pmc <export.xml> | forbidden <patterns> <controls> <file>... \
                  | comments --check <base> [-- <pathspec>...] \
                  | --tip <rev> changelog|code-map|comments ... \
-                 | code-map --out <dir> [--prune <root> --keep <n>] \
-                 | package-linux --arch <x86_64|aarch64> | package-linux --check <file>"
+                 | code-map --out <dir> [--prune <root> --keep <n>]"
             );
             Ok(ExitCode::from(2))
         }

@@ -155,15 +155,7 @@ in
   # by `test:perf-gate`), which counts instructions and simulated cache
   # misses in the benches' timed loops through callgrind; nixpkgs marks it
   # broken on aarch64-darwin, and the gate runs on x86-64 Linux.
-  # zig and cargo-zigbuild, for the Linux package (`cargo xtask
-  # package-linux`): zig links the binary against an older glibc's symbols,
-  # so it runs on the host's own glibc and opens the host's Vulkan driver.
-  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-    pkgs.dash
-    pkgs.valgrind
-    pkgs.zig
-    pkgs.cargo-zigbuild
-  ];
+  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.dash pkgs.valgrind ];
 
   # **The release test build, kept warm while you work.** `warm-run` runs a
   # watcher in the foreground that runs
