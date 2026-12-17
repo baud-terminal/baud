@@ -611,8 +611,9 @@ std::thread_local! {
 }
 
 /// A zlib stream part-way through: what [`Inflate::feed`] resumes from.
-/// 3,956 bytes, almost all of it the current dynamic block's tables;
-/// `Copy`, so a caller keeps it in whatever state outlives its reads.
+/// 4,120 bytes on a 64-bit target, almost all of it the current dynamic
+/// block's tables; `Copy`, so a caller keeps it in whatever state outlives
+/// its reads.
 #[derive(Clone, Copy)]
 pub struct Inflate {
     bits: Bits,
