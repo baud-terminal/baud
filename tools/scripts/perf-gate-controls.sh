@@ -334,8 +334,13 @@ if want fresh; then
   gate "$src" "$scratch/fresh-plant.log" --only turn.cat >/dev/null
   cp "$scratch/unit.base" "$src/$unit"
   # compiled: when the newest of baud-wayland's units in the gate's cargo
-  # target began its compile, as seconds with a fraction.
-  compiled() { find "$shared/cargo" -path '*/build/baud-wayland/*/fingerprint/invoked.timestamp' -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1; }
+  # target began its compile, as seconds with a fraction, read under the
+  # gate's lock so no run empties the target meanwhile. A run from another
+  # tree between two reads compiles later than the first, as every run does.
+  compiled() { (
+    flock 7
+    find "$shared/cargo" -path '*/build/baud-wayland/*/fingerprint/invoked.timestamp' -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1
+  ) 7>"$shared.lock"; }
   at=$(compiled)
   d=$scratch/fresh
   mkdir -p "$d"
@@ -361,8 +366,8 @@ WRAP
     PATH="$d:$PATH" gate "$src" "$scratch/fresh.log" --only turn.cat >/dev/null
   fi
   after=$(compiled)
-  if [ -z "$at" ]; then
-    verdict fresh no "no invoked.timestamp of baud-wayland under $shared/cargo"
+  if [ -z "$at" ] || [ -z "$after" ]; then
+    verdict fresh no "no invoked.timestamp of baud-wayland under $shared/cargo after the $([ -z "$at" ] && echo first || echo second) read"
   elif awk -v a="$after" -v b="$at" 'BEGIN { exit !(a > b) }'; then
     verdict fresh ok "baud-wayland compiled again ($at, then $after), read with the clock in the second its compile began"
   else

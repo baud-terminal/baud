@@ -432,6 +432,12 @@ for k in ingest2 frame@gate-count $(for p in $paths; do benchkey "$p"; done); do
   binof[$k]=$tree/bins/$k
 done
 echo "perf-gate: the builds took $((SECONDS - building)) s"
+# Each binary the runs measure, by its hash, and the folder they run in: two
+# runs whose figures differ can be told apart by what they ran and where.
+for k in $(printf '%s\n' "${!binof[@]}" | sort); do
+  echo "perf-gate: binary $k sha256 $(sha256sum <"${binof[$k]}" | cut -d' ' -f1)"
+done
+echo "perf-gate: the runs work in $work"
 rustc_now=$(rustc -V)
 rustc_set=$(awk -F'"' '/^rustc *=/ { print $2 }' "$budgets")
 if [ -n "$rustc_set" ] && [ "$rustc_set" != "$rustc_now" ]; then
