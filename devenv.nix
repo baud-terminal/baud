@@ -187,8 +187,9 @@ in
 
   # **The release test build, kept warm while you work.** `warm-run` runs a
   # watcher in the foreground that runs
-  # `test:unit`'s builds, `--no-run`, through `tools/scripts/bounded` at nice 19 and,
-  # on Linux, idle IO,
+  # `test:unit`'s builds, `--no-run`, at nice 19: on Linux in the idle IO class
+  # as one run (`tools/scripts/bounded --run`), started through `team run`
+  # where team is installed, and on macOS under `tools/scripts/bounded`,
   # 2 s after the last save, so the gate finds nothing left to compile in this
   # checkout's `./target`. `warm-pause`
   # stops the build in flight and starts no other until `warm-resume`,

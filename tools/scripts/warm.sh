@@ -6,8 +6,9 @@
 # the gate finds nothing left to compile:
 #
 #   warm.sh watch BUILD   watch the tree; on each save, after 2 s quiet, build
-#   warm.sh build BUILD   one build, under tools/scripts/bounded, at nice 19
-#                         and, on Linux, the idle IO class
+#   warm.sh build BUILD   one build at nice 19: on Linux a run admitted by
+#                         memory, in the idle IO class; elsewhere under
+#                         tools/scripts/bounded
 #   warm.sh pause         start nothing, and stop the build in flight
 #   warm.sh resume        start again on the next save
 #   warm.sh status        one line: the watcher, the pause, the build
@@ -15,7 +16,31 @@
 # **A pause is a file**, `.devenv/state/warm.pause`, so it outlives the shell
 # that wrote it. `warm-pause`, `warm-resume` and `warm-status` in devenv.nix
 # run the last three. `watch` writes its pid to `.devenv/state/warm.watch.pid`
-# and `build` its bounded's to `.devenv/state/warm.pid`.
+# and `build` the pid of the build's first process to `.devenv/state/warm.pid`.
+#
+# **On Linux each build is a run, admitted by memory.** Where team is
+# installed, `build` starts, as its child,
+#
+#   team run --name warm-<pid>-<second> --needs 14G -- bash warm.sh build BUILD
+#
+# which waits until runs.slice has room for its need; there `build` reads the
+# pause and the test runs again, and then starts
+#
+#   timeout ... bounded --run -- bash -c BUILD
+#
+# The first `build` stays the process that traps a signal and stops the tree,
+# and the waiting `team run` carries the variable below, so a pause or a
+# signal stops a build still waiting for room as it stops one in flight. A
+# machine without team starts the run at once. As a run
+# (`tools/scripts/bounded --run`), each test binary nextest starts inside it,
+# which it does to list the binary's tests even with `--no-run`, gets a leaf
+# at the bound, where outside a run the runner refuses the start. Each build
+# has a name of its own: the run moves the build into a scope of its own, so
+# the scope `team run` admitted holds `build` and the waiting `bounded` alone,
+# and a name's learned need would be that scope's peak and not the build's.
+# For the same reason team counts the need on top of what the build holds
+# while it runs. On macOS the build runs under `bounded --timeout`, whose
+# watcher bounds its tree.
 #
 # **A measurement refuses to start beside an unpaused watcher**, idle or not,
 # since an idle one starts a build at the next save: every bench and timing
@@ -29,7 +54,8 @@
 # **Not while a test run is live.** A build in the middle of a gate's test run
 # would relink the binaries nextest is starting and the rlibs the doctests
 # link, so a build waits for every `cargo test` and `nextest run` started in
-# this checkout to end, `--no-run` aside. One started in another checkout,
+# this checkout to end, `--no-run` aside, and reads them again after an
+# admission's wait. One started in another checkout,
 # a worktree under `.claude/` included, builds in that checkout's target
 # directory and is not waited for.
 #
@@ -37,15 +63,17 @@
 # build carries `BAUD_WARM_BUILD=<root>` in its environment. A signal to
 # bounded's watcher on the `--timeout` path kills the tree it has seen
 # (`End::Signalled`, tools/scripts/bounded.rs); that is the macOS watcher. On Linux
-# the helper is systemd-run or `setsid timeout`, a child of the script, which
-# the signal does not reach, so there every process whose `/proc` environment
-# carries the variable is signalled as well, by pid. A pause exits 1, naming
-# them, while any is left, and `build` does not end before they have.
-# macOS shows no other process's environment, so there the tree is what
-# bounded saw: a process whose parent exits within one of its polls is not.
+# the build's first process is `team run`, or `timeout`, which passes a signal
+# to its own process group alone, so there every process
+# whose `/proc` environment carries the variable is signalled as well, by pid.
+# A pause exits 1, naming them, while any is left, and `build` does not end
+# before they have. macOS shows no other process's environment, so there the
+# tree is what bounded saw: a process whose parent exits within one of its
+# polls is not.
 #
 # **So does a signal.** watchexec stops a build, and quits, by signalling the
-# build's process group: `build` and bounded. `build` traps HUP, INT and TERM,
+# build's process group: `build`, bounded on macOS, and on Linux what `build`
+# started outside `timeout`, which leads a group of its own. `build` traps HUP, INT and TERM,
 # stops the whole tree as a pause does, and only then ends, with 128 and the
 # signal's number, or 1 while any process is left.
 #
@@ -66,9 +94,17 @@ watchfile=$state/warm.watch.pid
 token="BAUD_WARM_BUILD=$root"
 
 # The gate's time bound, nextest's 20 periods of 60 s (.config/nextest.toml);
-# a cold build takes about 11 minutes. The memory bound is tools/budgets.toml's,
-# which bounded reads when nothing replaces it.
+# a cold build took 923 s at 16 jobs (MEASUREMENTS.md, "The warm build's
+# memory"). On macOS the memory bound is tools/budgets.toml's, which bounded
+# reads when nothing replaces it. On Linux each test binary nextest starts in
+# the run has that bound, and cargo and the compiler have runs.slice's line,
+# which `team run` admits the build to.
 timeout=1200
+
+# What a build tells `team run` it needs: a cold build peaked at 11.04 GiB,
+# page cache in, and this is that and a quarter (MEASUREMENTS.md, "The warm
+# build's memory").
+need=14G
 
 usage() {
   echo "usage: warm.sh watch BUILD | build BUILD | pause | resume | status" >&2
@@ -109,15 +145,26 @@ test_run_live() {
 # one pid a line: Linux's `/proc` alone shows it, so elsewhere none. One grep
 # reads every environment: a grep per process takes seconds on a machine of a
 # few thousand processes, and `stop` reads the tree every tenth of a second.
+# The `build` that `team run` starts carries the variable itself, and so do
+# its own forks, so this leaves out this script, the subshell it runs in, and
+# that subshell's children, the grep among them, each by builtins alone.
 tree() {
-  local environ pid
+  local environ pid stat
   local -a found
   [[ -d /proc/self ]] || return 0
   mapfile -t found < <(grep -lszxF -- "$token" /proc/[0-9]*/environ)
   for environ in "${found[@]}"; do
     pid=${environ#/proc/}
     pid=${pid%/environ}
-    if ((pid != $$)); then
+    if ((pid == $$ || pid == BASHPID)); then
+      continue
+    fi
+    # `/proc/<pid>/stat` is "pid (command) state ppid ...", and the command
+    # may hold spaces and parentheses.
+    read -r stat 2>/dev/null <"/proc/$pid/stat" || continue
+    stat=${stat##*) }
+    stat=${stat#* }
+    if ((${stat%% *} != BASHPID)); then
       echo "$pid"
     fi
   done
@@ -128,16 +175,18 @@ alive_as() {
   [[ $1 =~ ^[1-9][0-9]*$ && $(ps -o args= -p "$1" 2>/dev/null) == *"$2"* ]]
 }
 
-# Stop a build: bounded's watcher, then whatever of the tree is left. Fails,
-# naming them, while any process of the tree is still running.
+# Stop a build: its first process when its command line names bounded, then
+# whatever of the tree is left, `team run` and the `build` it started among
+# them. Fails, naming them, while any process of the tree is still running.
 stop() {
-  local bounded=$1 i pid sig
+  local first=$1 i pid sig
   local -a left
-  if alive_as "$bounded" bounded; then
-    kill -TERM "$bounded" 2>/dev/null
-    # bounded kills the tree and then waits up to 5 s for it.
+  if alive_as "$first" bounded; then
+    kill -TERM "$first" 2>/dev/null
+    # bounded's watcher kills the tree and then waits up to 5 s for it, and
+    # `timeout` passes the signal to its group and waits for its child.
     for ((i = 0; i < 100; i++)); do
-      kill -0 "$bounded" 2>/dev/null || break
+      kill -0 "$first" 2>/dev/null || break
       sleep 0.1
     done
   fi
@@ -153,8 +202,8 @@ stop() {
     done
   done
   mapfile -t left < <(tree)
-  if alive_as "$bounded" bounded; then
-    left+=("$bounded")
+  if alive_as "$first" bounded; then
+    left+=("$first")
   fi
   if ((${#left[@]} > 0)); then
     echo "warm: the build is still running: pid ${left[*]}" >&2
@@ -162,8 +211,9 @@ stop() {
   fi
 }
 
-# End `build` with a status once its build has ended: bounded, then whatever
-# of its tree is left, is stopped, and a process left makes the status 1.
+# End `build` with a status once its build has ended: its first process, then
+# whatever of its tree is left, is stopped, and a process left makes the
+# status 1.
 # Signals are ignored meanwhile, so a second one does not cut the stop short.
 finish() {
   local status=$1
@@ -226,14 +276,28 @@ build)
   if [[ ${OSTYPE-} == linux* ]]; then
     low+=(ionice -c 3)
   fi
+  # On Linux a run. Where team is installed, and this build has not been
+  # through it, first `team run`, whose command is this verb again, so once
+  # admitted the pause and the test runs above are read again. Its name is
+  # this build's alone: the pid and the second it began. On macOS under
+  # bounded's watcher (above).
+  if [[ ${OSTYPE-} == linux* ]]; then
+    if [[ ${BAUD_WARM_ADMITTED-} != "$root" ]] && type -P team >/dev/null; then
+      start=(team run --name "warm-$$-$EPOCHSECONDS" --needs "$need" -- bash "$root/tools/scripts/warm.sh" build "$2")
+    else
+      start=(timeout -k 2 "$timeout" "$root/tools/scripts/bounded" --run -- bash -c "$2")
+    fi
+  else
+    start=("$root/tools/scripts/bounded" --timeout "$timeout" -- bash -c "$2")
+  fi
   # From here a signal ends this only once the build has (above). Every
-  # process of the build carries the variable, bounded too, so one that
+  # process of the build carries the variable, its first too, so one that
   # comes before `pid` is set stops the build all the same.
   pid=
   trap 'finish 129' HUP
   trap 'finish 130' INT
   trap 'finish 143' TERM
-  BAUD_WARM_BUILD=$root "${low[@]}" "$root/tools/scripts/bounded" --timeout "$timeout" -- bash -c "$2" &
+  BAUD_WARM_BUILD=$root BAUD_WARM_ADMITTED=$root "${low[@]}" "${start[@]}" &
   pid=$!
   echo "$pid" >"$pidfile"
   # `pause` writes the flag and then reads this file, and this wrote the file
@@ -242,7 +306,7 @@ build)
     kill -TERM "$pid" 2>/dev/null
   fi
   wait "$pid"
-  # bounded has ended; on Linux what it did not reach may not have.
+  # The first process has ended; on Linux what it did not reach may not have.
   finish $?
   ;;
 pause)
@@ -253,7 +317,7 @@ pause)
     pid=$(<"$pidfile")
   fi
   # A pid file a killed build left behind can name a pid reused since, so
-  # the pid is signalled only while it is still bounded.
+  # the pid is signalled only while its command line still names bounded.
   was=no
   if alive_as "$pid" bounded || [[ -n $(tree) ]]; then
     was=yes
