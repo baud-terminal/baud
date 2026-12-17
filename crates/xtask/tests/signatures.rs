@@ -401,3 +401,23 @@ fn the_boundary_is_an_unsigned_commit_the_tip_holds() {
         "HEAD holds {boundary}"
     );
 }
+
+/// **A host whose git shows signatures in its log reads as any other**:
+/// with `log.showSignature` set, git prints gpg's words among the log's
+/// lines; the run reads its format alone, and a signed range passes.
+#[test]
+fn a_log_that_shows_signatures_by_configuration_reads_only_its_format() {
+    let s = Scratch::new();
+    let base = s.commit("feat: base", Signed::Yes);
+    s.commit("feat: one", Signed::Yes);
+    s.git(&["config", "log.showSignature", "true"]);
+    let (o, out, err) = s.run(&base, "HEAD", &base, &s.gpg());
+    assert_eq!(
+        (o, out, err),
+        (
+            Outcome::Passed,
+            format!("signatures: {base}..HEAD: 1 commits, 0 not signed good\n"),
+            String::new()
+        )
+    );
+}
