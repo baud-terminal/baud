@@ -262,9 +262,9 @@ fn the_judge_is_built_from_the_pinned_source_alone() {
 /// **The judge starts only once the host's runs have room for its memory**:
 /// `.ai/teams/issue.toml`'s `judge` runs the whole gate through `team run`,
 /// which holds it while runs.slice would pass its memory line, and names
-/// the gate's need, 32G: its memory peaked at 27.3G at most, page cache
-/// included, over eight judged runs. Perturbation: run the judge bare, or
-/// name a need under that peak -- this names it.
+/// the gate's need, 32G, whose basis is MEASUREMENTS.md's "The gate's
+/// memory". Perturbation: run the judge bare, or name another need -- this
+/// names it.
 #[test]
 fn the_judge_starts_once_the_runs_have_room_for_its_memory() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

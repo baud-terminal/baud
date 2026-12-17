@@ -4772,6 +4772,31 @@ helper without the file, where the two refusal tests now say which refusal; a co
 line. All of this ran on macOS: the three refusal tests are shared and were not run on Linux, and
 the sizes, read through a stand-in for the watcher, are macOS's tests of shell code both share.
 
+## The gate's memory, Linux x86_64, 2026-12-17
+
+AMD Ryzen Threadripper 9980X, 188 GiB, Linux 7.3.7, NixOS. The merge queue's judge, `devenv test` at 16 jobs and
+nice 19, starts through `team run --needs 32G` (`.ai/teams/issue.toml`). It waits until runs.slice, the user
+cgroup every heavy run shares under its 100G `memory.max`, has 32G free of what admission counts: `memory.stat`'s
+anon, shmem and kernel, which no reclaim frees with no swap. 32G holds the judge's highest scope peak and the
+test binaries' highest together, though no run sampled had them at once.
+
+**The judge's own scope, nine judged runs.** systemd's `memory.peak` of each judge's scope as it ended,
+page cache included: 26.1, 24.2, 21.5, 22.9, 23.5, 24.1, 22.7, 27.3 and 22.6G, over 9 to 58 min of wall time. The
+scope does not hold the test binaries: on Linux `tools/scripts/bounded` starts each in a scope of its own under
+runs.slice, beside the judge's.
+
+**The whole gate, one run on 98b9af0e6.** The judge's command, in an issue tree, through `team run`, sampled at 2
+Hz, 2,717 samples over 23.4 min: the counted sum over the judge's scope and every runs.slice scope whose first
+process descends from the judge. The whole gate peaked at 21.86G, all of it in the judge's scope. The test
+scopes peaked at 3.87G, with up to 256 alive at once, never at the judge's peak. `memory.current`, summed the
+same way with page cache, peaked at 22.98G, and the scope's own `memory.peak` read 23.0G.
+
+**The need.** 27.3G, the highest scope peak with its page cache, and 3.87G, the test scopes' highest, sum to
+31.2G. 32G holds that sum.
+
+**Not measured.** A peak shorter than half a second. The test scopes over more than one run. The merge tree's own
+counted peak: the sampled run built in an issue tree, whose target/ that tree's watcher had warmed.
+
 ## The observed captures left the repository
 
 Not timed: no byte path changed. `baud-domain/src/cache.rs` is the one per-byte
