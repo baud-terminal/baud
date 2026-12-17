@@ -4834,6 +4834,31 @@ runner as `cargo test` does. Each test's start no longer makes one.
 **Not measured.** The host's other runs moved Percpu and Slab too: 409 systemd-run units started on the host in the
 swept run's window. A run from a cold build. The run scope's peak without the sweep.
 
+## The warm build's memory, Linux x86_64, 2026-12-17
+
+AMD Ryzen Threadripper 9980X, 188 GiB, 128 threads, Linux 7.3.7, NixOS. Taken on 6bf05125b, in an issue tree whose
+`target/` held 263 MB, so a cold build. The command is `warmBuild` as `devenv.nix` writes it, at 16 jobs, nice 19 and
+idle IO. It started through `team run --needs 14G`, which held it 60 s for room, and ran in that run's own scope, not
+as a run.
+
+**The scope's peak.** `memory.peak`, page cache included: 11,859,066,880 B, 11.04 GiB. systemd's line for the scope
+reads "3h 56min 23.473s CPU time over 15min 23.686s wall clock time, 11G memory peak". The largest of anon, shmem
+and kernel in `memory.stat`, which `team run` counts as held, sampled each second: 10,918,576,128 B, 10.17 GiB. The
+build took 923 s.
+
+**What it did not reach.** The suite's build compiled and then ended with 104. nextest started
+`baud::brand_pictures` through `tools/scripts/bounded` to list its tests, and outside a run bounded refuses that
+start. So `pinBuild` did not run, and its peak is not in these figures.
+
+**Earlier builds.** The user journal holds the scopes of `tools/scripts/bounded --timeout`. Of those, the warm build's
+are the ones with a cargo-sized CPU time, 1 to 5 h: warm.sh is what runs cargo that way. Between 12-16 22:05Z and
+12-17 06:02Z there were 37 of them, peaking at 9.7 to 11.1G. Two more read 16G, the bound, killed by the kernel
+within 25 s. What ran in those two is not known.
+
+**The need.** 11.04 GiB and a quarter is 13.8 GiB, so each build asks `team run --needs 14G` (`tools/scripts/warm.sh`).
+
+**Not measured.** `pinBuild`. A peak shorter than a second. The build as a run, with its leaves.
+
 ## The observed captures left the repository
 
 Not timed: no byte path changed. `baud-domain/src/cache.rs` is the one per-byte

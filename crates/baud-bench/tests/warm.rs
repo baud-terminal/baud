@@ -2,12 +2,14 @@
 //! (`baud_bench::warm`): a measurement refuses beside an unpaused watcher or
 //! build and runs once it is paused, a pause stops the whole build or says it
 //! did not, and so do a signal to the build and the end of the watcher's
-//! shell, a build runs at the lowest priority, every measuring `main` asks,
+//! shell, a build runs at the lowest priority and, on Linux, as a run admitted
+//! through `team run`, every measuring `main` asks,
 //! and the watcher builds exactly what `devenv test` builds. A pinned measurement is judged by the load on its
 //! own cores and the GPU alone, over a machine given as text.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -85,9 +87,27 @@ fn a_build_is_named_by_its_environment() {
     assert_eq!(warm::build_root(b""), None);
 }
 
+/// A stand-in for team's `team run`, first on the build's PATH: it writes its
+/// words to `team.args` in the scene's folder, one a line, and runs what
+/// follows the first `--` at once, as an admitted run does. No test of the
+/// warm build waits on the machine's own admission.
+const TEAM_STAND_IN: &str = "#!/bin/sh
+dir=${0%/*}
+printf '%s\\n' \"$@\" >\"$dir/../team.args\"
+while [ \"$#\" -gt 0 ]; do
+  word=$1
+  shift
+  if [ \"$word\" = -- ]; then
+    exec \"$@\"
+  fi
+done
+exit 2
+";
+
 /// A copy of the scripts in a folder of its own, `warm.sh build` running a
-/// fake build in it under the real `tools/scripts/bounded`, and everything it
-/// started killed by pid at the end, whatever the test found.
+/// fake build in it under the real `tools/scripts/bounded`, with
+/// [`TEAM_STAND_IN`] for team, and everything it started killed by pid at the
+/// end, whatever the test found.
 struct Scene {
     dir: PathBuf,
     child: Option<Child>,
@@ -120,10 +140,15 @@ impl Scene {
             "tools/scripts/warm.sh",
             "tools/scripts/bounded",
             "tools/scripts/bounded.rs",
+            "tools/scripts/bounded_linux.rs",
             "tools/budgets.toml",
         ] {
             std::fs::copy(repo.join(file), dir.join(file)).unwrap();
         }
+        std::fs::create_dir_all(dir.join("team-bin")).unwrap();
+        let team = dir.join("team-bin/team");
+        std::fs::write(&team, TEAM_STAND_IN).unwrap();
+        std::fs::set_permissions(&team, std::fs::Permissions::from_mode(0o755)).unwrap();
         Scene {
             dir,
             child: None,
@@ -158,6 +183,7 @@ impl Scene {
                 .args(words)
                 .arg(self.script())
                 .args(["build", &build])
+                .env("PATH", self.path())
                 .stdout(out)
                 .process_group(0)
                 .spawn()
@@ -179,6 +205,7 @@ impl Scene {
                 .args(["-c", "bash \"$1\" watch \"$2\"; exit $?", "warm-run"])
                 .arg(self.script())
                 .arg(&build)
+                .env("PATH", self.path())
                 .stdout(out.try_clone().unwrap())
                 .stderr(out)
                 .process_group(0)
@@ -229,6 +256,15 @@ impl Scene {
 
     fn script(&self) -> PathBuf {
         self.dir.join("tools/scripts/warm.sh")
+    }
+
+    /// The build's PATH: [`TEAM_STAND_IN`]'s folder, then the test's own.
+    fn path(&self) -> std::ffi::OsString {
+        let mut folders = vec![self.dir.join("team-bin")];
+        folders.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        std::env::join_paths(folders).unwrap()
     }
 
     fn pid(&self, file: &str) -> Pid {
@@ -584,6 +620,64 @@ fn on_linux_a_build_runs_at_nice_19_and_idle_io() {
     scene.ended();
 }
 
+/// The memory a build tells `team run` it needs: a cold build's measured peak
+/// and a quarter (MEASUREMENTS.md, "The warm build's memory").
+#[cfg(target_os = "linux")]
+const WARM_NEED: &str = "14G";
+
+/// **Linux: each build is admitted by memory, and is a run.** Where team is
+/// installed, `warm.sh build` starts the build through `team run`, which holds
+/// it until runs.slice has room for its need, under a name no other build has,
+/// with its time bound inside and `tools/scripts/bounded --run` inside that.
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_a_build_starts_through_team_run_as_a_run() {
+    let build = "echo $$ >'{dir}/sleeper.pid'; exec sleep 600";
+    let mut scene = Scene::start("admitted", build, &["sleeper.pid"]);
+    let args = std::fs::read_to_string(scene.dir.join("team.args")).unwrap_or_default();
+    let words: Vec<&str> = args.lines().collect();
+    let name = words.get(2).copied().unwrap_or_default();
+    assert!(
+        name.strip_prefix("warm-")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
+        "the build was not started through team run under a name of its own: {words:?}"
+    );
+    let bounded = format!("{}/tools/scripts/bounded", scene.dir.display());
+    let build = build.replace("{dir}", &scene.dir.display().to_string());
+    assert_eq!(
+        words,
+        [
+            "run", "--name", name, "--needs", WARM_NEED, "--", "timeout", "-k", "2", "1200",
+            &bounded, "--run", "--", "bash", "-c", &build,
+        ]
+    );
+    assert!(scene.run("pause").status.success());
+    scene.ended();
+}
+
+/// **Linux: a build is a run, so a program nextest starts in it runs.** nextest
+/// starts each test binary through the runner, `tools/scripts/bounded`, even
+/// to list its tests, and outside a run the runner refuses a start that names
+/// nextest's run. Inside the build's run each start gets a leaf at the bound.
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_a_start_nextest_makes_inside_a_build_runs() {
+    let mut scene = Scene::start(
+        "listing",
+        "NEXTEST_RUN_ID=warm '{dir}/tools/scripts/bounded' true; echo $? >'{dir}/start.status'; \
+         echo $$ >'{dir}/sleeper.pid'; exec sleep 600",
+        // `start.status` is written before `sleeper.pid`, and holds no pid.
+        &["sleeper.pid"],
+    );
+    assert_eq!(
+        read(&scene.dir.join("start.status")).trim(),
+        "0",
+        "the runner refused or failed a start inside the build"
+    );
+    assert!(scene.run("pause").status.success());
+    scene.ended();
+}
+
 /// Every bench is a measurement, and these examples are the ones that time
 /// something; each `main` asks before it measures. A new bench that does not
 /// fails here.
@@ -783,9 +877,14 @@ fn the_watcher_builds_what_the_gate_builds() {
         build.contains("cd \"$root\" || exit 1"),
         "the build runs from the root"
     );
+    assert_eq!(
+        build.matches("-- bash -c \"$2\")").count(),
+        2,
+        "each start, Linux's and macOS's, runs BUILD itself"
+    );
     assert!(
-        build.contains("-- bash -c \"$2\" &"),
-        "the build is BUILD itself"
+        build.contains(" \"${start[@]}\" &"),
+        "the build is one of those starts"
     );
     for word in ["RUSTFLAGS", "CARGO_", "--release", "--profile"] {
         assert!(

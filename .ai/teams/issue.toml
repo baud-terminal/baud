@@ -1,9 +1,10 @@
 # The issue template that `team issue start`, `park` and `end` read: the first `key = value` line of each key, quotes
 # stripped. A list is one space-separated string. Every path is from the tree's root, with no trailing /.
 #
-# limit: how many issue trees may be open at once. 4: each tree's `up` runs a warm build in a scope of its own under
-#   runs.slice, of up to tools/budgets.toml's 16G, without `team run`, so nothing admits it by memory, and this limit
-#   is what bounds those builds.
+# limit: how many issue trees may be open at once. 4: each tree's `up` runs a warm build, which starts through
+#   `team run` and waits for runs.slice to have room for its 14G (tools/scripts/warm.sh). The build runs as a run in a
+#   scope of its own, beside the one `team run` admitted, so team holds its 14G on top of what the build holds while it
+#   runs, and more trees building at once would crowd out the judge's 32G.
 # wip: the work-in-progress cap the live view shows as "in work N of 6", which inbox issues are pulled against.
 limit = "4"
 wip = "6"
