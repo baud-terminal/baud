@@ -21,10 +21,12 @@
 # The outer: its status is 113 and it kills all it has found, the inner watcher
 # and sentinel included. The inner: the test fails, 113 to cargo, and the helper
 # returns what cargo returns, which is 113 from `cargo test` and 100 from
-# `cargo nextest run`. (macOS. On Linux, not run: the inner `systemd-run --scope`
-# moves the test binary out of the outer's scope, so each scope bounds its own
-# part, and the outer's sum leaves that part out; on the fallback, an inner
-# `ulimit -v` above the outer's is refused.)
+# `cargo nextest run`. (macOS. On Linux, not run: under `cargo test` the inner
+# `systemd-run --scope` moves the test binary out of the outer's scope, so each
+# scope bounds its own part, and the outer's sum leaves that part out; under
+# `cargo nextest run` inside runs.slice the test binary gets no scope and stays
+# in the outer's, whose bound counts it; on the fallback, an inner `ulimit -v`
+# above the outer's is refused.)
 #
 # **What it does not reach.** A test binary nextest starts on Linux inside
 # runs.slice: the slice bounds the run as a whole, and nextest outside it is

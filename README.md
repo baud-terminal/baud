@@ -79,7 +79,9 @@ Its terminal core is a separate library any program can embed:
 other. `cargo test`, `cargo nextest run`, `cargo bench` and `cargo run` start
 their binary under a memory bound, [`tools/scripts/bounded`](tools/scripts/bounded), which
 kills a runaway before the machine has to choose what else to kill, at the size
-[`tools/budgets.toml`](tools/budgets.toml) holds; a harness
+[`tools/budgets.toml`](tools/budgets.toml) holds. On Linux, `cargo nextest run` inside
+the user's `runs.slice` is the exception: its test binaries are bounded together, by
+the slice, and not one by one; outside it nextest is refused. A harness
 that starts cargo or a test binary itself, such as a mutation run in a copied
 tree the runner cannot reach, calls `tools/scripts/bounded --timeout SECS -- COMMAND...`,
 because a timeout on cargo alone leaves the test binary under it running.

@@ -12,7 +12,8 @@
 
 [tests]
 # What one test binary, or the tree under one `tools/scripts/bounded --timeout`, may
-# take: about ten times the largest per-test peak measured, raised only in a
+# take, but a test binary nextest starts on Linux inside the user's runs.slice,
+# which the slice bounds with its run: about ten times the largest per-test peak measured, raised only in a
 # commit of its own that says why. MEASUREMENTS.md, "One binary cannot take the
 # machine down", has the peaks: 1.79 GiB for the largest binary and 3.36 GiB for
 # the largest tree, which is why 16G stands. `BAUD_TEST_MEMORY_BOUND_MIB` replaces

@@ -4774,6 +4774,11 @@ the sizes, read through a stand-in for the watcher, are macOS's tests of shell c
 
 ## The gate's memory, Linux x86_64, 2026-12-17
 
+**Taken on code that has changed since.** Every figure here was read while `tools/scripts/bounded` started each
+test binary in a scope of its own. Now a test binary nextest starts inside runs.slice gets no scope and runs in the
+judge's, so the judge's scope holds the test binaries too. The judge's scope peaks below are the
+judge's alone, and the test scopes' are the binaries' as they ran apart. The need, their sum, is what 32G holds.
+
 AMD Ryzen Threadripper 9980X, 188 GiB, Linux 7.3.7, NixOS. The merge queue's judge, `devenv test` at 16 jobs and
 nice 19, starts through `team run --needs 32G` (`.ai/teams/issue.toml`). runs.slice is the user cgroup every heavy
 run shares. `team run` starts the judge once 32G is free there: the slice's `memory.max`, less what the slice holds
@@ -4784,7 +4789,7 @@ and the test binaries' highest together, though no run sampled had them at once.
 
 **The judge's own scope, nine judged runs.** systemd's `memory.peak` of each judge's scope as it ended,
 page cache included: 26.1, 24.2, 21.5, 22.9, 23.5, 24.1, 22.7, 27.3 and 22.6G, over 9 to 58 min of wall time. The
-scope does not hold the test binaries: on Linux `tools/scripts/bounded` starts each in a scope of its own under
+scope did not hold the test binaries: on Linux `tools/scripts/bounded` started each in a scope of its own under
 runs.slice, beside the judge's.
 
 **The whole gate, one run on 98b9af0e6.** The judge's command, in an issue tree, through `team run`, sampled at 2
