@@ -23,8 +23,8 @@ Ranges are quoted as `[min-max]`. **If two ranges overlap there is no result.**
 
 Apple M5 Max, macOS 27.0. Each section names its own commit and date, and its
 power state where its source states one. A section headed "Linux x86_64" was
-taken on an AMD Ryzen Threadripper 9980X, Linux 7.2.6, NixOS, and names that
-host in its first line.
+taken on an AMD Ryzen Threadripper 9980X, NixOS, and names that host and its
+kernel in its first line.
 
 The compiler moved to rustc 1.96.0-nightly 02c7f9bec, the nightly of
 2026-04-11, when devenv.lock moved to it, and no figure here was
@@ -4775,10 +4775,12 @@ the sizes, read through a stand-in for the watcher, are macOS's tests of shell c
 ## The gate's memory, Linux x86_64, 2026-12-17
 
 AMD Ryzen Threadripper 9980X, 188 GiB, Linux 7.3.7, NixOS. The merge queue's judge, `devenv test` at 16 jobs and
-nice 19, starts through `team run --needs 32G` (`.ai/teams/issue.toml`). It waits until runs.slice, the user
-cgroup every heavy run shares under its 100G `memory.max`, has 32G free of what admission counts: `memory.stat`'s
-anon, shmem and kernel, which no reclaim frees with no swap. 32G holds the judge's highest scope peak and the
-test binaries' highest together, though no run sampled had them at once.
+nice 19, starts through `team run --needs 32G` (`.ai/teams/issue.toml`). runs.slice is the user cgroup every heavy
+run shares. `team run` starts the judge once 32G is free there: the slice's `memory.max`, less what the slice holds
+by `memory.stat`'s anon, shmem and kernel (which no reclaim frees with no swap), less what runs admitted before it
+have reserved and their scopes do not hold yet. Its own words name the line: "runs.slice holds 65.9G of its
+100.0G line, 2.0G free for new runs" on one wait here, the rest reserved. 32G holds the judge's highest scope peak
+and the test binaries' highest together, though no run sampled had them at once.
 
 **The judge's own scope, nine judged runs.** systemd's `memory.peak` of each judge's scope as it ended,
 page cache included: 26.1, 24.2, 21.5, 22.9, 23.5, 24.1, 22.7, 27.3 and 22.6G, over 9 to 58 min of wall time. The
