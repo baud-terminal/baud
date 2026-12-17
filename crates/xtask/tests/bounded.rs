@@ -29,7 +29,6 @@ const SIGNAL: &str = "BOUNDED_TEST_SIGNAL";
 const INNER_BOUND: &str = "BOUNDED_TEST_INNER_MIB";
 const BOUND: &str = "BAUD_TEST_MEMORY_BOUND_MIB";
 /// What nextest sets for every process it starts.
-#[cfg(target_os = "linux")]
 const NEXTEST_RUN: &str = "NEXTEST_RUN_ID";
 
 /// The exit codes, which `the_exit_codes_are_named_alike` holds to the script's
@@ -606,10 +605,15 @@ fn with_role(mut command: Command, role: &str, scratch: &Scratch) -> Command {
     command
 }
 
-/// The script at a bound of 1 GiB.
+/// The script at a bound of 1 GiB, as `cargo test`, `cargo run` and `cargo
+/// bench` start it: without the nextest run this suite may itself run under,
+/// whose variable would take the start down nextest's path. A test of nextest's
+/// path names the run itself.
 fn runner() -> Command {
     let mut command = Command::new(the_script());
-    command.env("BAUD_TEST_MEMORY_BOUND_MIB", "1024");
+    command
+        .env("BAUD_TEST_MEMORY_BOUND_MIB", "1024")
+        .env_remove(NEXTEST_RUN);
     command
 }
 
@@ -950,10 +954,7 @@ fn over_the_bound_in_a_slice_is_a_kill() {
     }
     let _one = one_hog_at_a_time();
     let scratch = Scratch::new();
-    // The runner as `cargo test`, `cargo run` and `cargo bench` start it.
-    let mut command = runner();
-    command.env_remove(NEXTEST_RUN);
-    let ended = Running::start(in_role(command, "hog", &scratch), &scratch).end(LIMIT);
+    let ended = Running::start(in_role(runner(), "hog", &scratch), &scratch).end(LIMIT);
     assert_eq!(ended.status.signal(), Some(SIGKILL), "{}", ended.err_text());
     assert!(scratch.touched() < HOG_CAP, "the hog reached its cap");
 }
