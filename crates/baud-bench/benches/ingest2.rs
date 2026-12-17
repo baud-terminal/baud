@@ -599,7 +599,8 @@ fn main() {
 /// with no change to the core. Out of line, the loop is allocated on its own
 /// and the base moved too (`btop` +5.95% a rep, `cat` -0.04%), so per-rep
 /// figures from before this function are not comparable with those after.
-/// `cargo xtask loop-head` compares this function between two binaries.
+/// `cargo xtask loop-head --fn ingest2::timed` compares this function
+/// between two binaries, and with no `--fn` the parse's, [`one_read`].
 #[inline(never)]
 fn timed(t: &mut Term<'_>, data: &[u8], reps: usize) -> (usize, Vec<(f64, usize)>) {
     let mut fed = 0usize;

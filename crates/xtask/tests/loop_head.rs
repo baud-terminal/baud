@@ -13,7 +13,7 @@ use xtask::loop_head::{self, Instruction, PageOff, Stop, find, functions, normal
 
 mod exec;
 
-const NAME: &str = "ingest2::timed";
+const NAME: &str = "ingest2::one_read";
 
 fn body(lines: &[&str]) -> Vec<Instruction> {
     let mut at = 0x1000;
@@ -46,11 +46,14 @@ fn the_self_test_holds_and_says_so_as_it_did() {
 
 #[test]
 fn a_branch_inside_the_function_is_its_offset_from_the_start() {
-    assert_eq!(one("b.hs\t0x1000 <ingest2::timed>"), "b.hs\t<+0x0>");
-    let lines = norm(&["nop", "b\t0x1010 <ingest2::timed+0x10>"]);
+    assert_eq!(one("b.hs\t0x1000 <ingest2::one_read>"), "b.hs\t<+0x0>");
+    let lines = norm(&["nop", "b\t0x1010 <ingest2::one_read+0x10>"]);
     assert_eq!(lines[1], "b\t<+0x10>");
     // Back past the start.
-    assert_eq!(one("cbz\tx0, 0xf00 <ingest2::timed>"), "cbz\tx0, <+-0x100>");
+    assert_eq!(
+        one("cbz\tx0, 0xf00 <ingest2::one_read>"),
+        "cbz\tx0, <+-0x100>"
+    );
 }
 
 #[test]
@@ -197,7 +200,7 @@ impl Bin {
     }
 
     fn listing(&self, name: &str, base: &str, lines: &[&str]) -> String {
-        let mut text = format!("{base:0>16} <ingest2::timed>:\n");
+        let mut text = format!("{base:0>16} <ingest2::one_read>:\n");
         for (i, l) in lines.iter().enumerate() {
             text.push_str(&format!("{base}{i}: \t{l}\n"));
         }
@@ -288,7 +291,7 @@ fn describe_gives_count_loads_and_the_first_sixteen_of_the_digest() {
     assert_eq!(
         out,
         format!(
-            "{a}: ingest2::timed: 2 instructions, 1 stack loads, body {}\n",
+            "{a}: ingest2::one_read: 2 instructions, 1 stack loads, body {}\n",
             &digest[..16]
         )
     );
@@ -306,7 +309,7 @@ fn fn_names_the_function_and_only_the_last_one_counts() {
     );
     let (exit, out, _) = bin.run(&["--fn", "missing", "--fn", NAME, &a]);
     assert_eq!(exit, Exit(0));
-    assert!(out.contains(": ingest2::timed: 1 instructions"), "{out}");
+    assert!(out.contains(": ingest2::one_read: 1 instructions"), "{out}");
 }
 
 #[test]
