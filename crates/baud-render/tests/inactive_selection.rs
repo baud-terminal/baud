@@ -15,7 +15,7 @@ mod support;
 
 use baud_core::{Owned, Term};
 use baud_domain::themefile::CellPaint;
-use baud_domain::{BytePos, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, Cols, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{
     Argb, Blend, Damage, Highlight, Hilite, PxSize, Region, Renderer, Stack, Target, Theme,
@@ -33,8 +33,11 @@ const DARK_TEXT: Argb = Argb(0xFF_FF_FF_FF);
 const SET: Argb = Argb(0xFF_2F_5F_9F);
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn dark_pair() -> Hilite {

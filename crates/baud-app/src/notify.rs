@@ -1397,8 +1397,8 @@ mod tests {
     use baud_core::{NonZeroMillis, NoticeBudget, NoticeButton, Owned, Term};
     use baud_domain::{
         ButtonSupport, BytePos, CloseEvents, HostTime, MacSight, NoticeButtonSet, NoticePlan,
-        NoticePlatform, NoticeSetting, NoticeSupport, NoticeTaken, Occasions, ReadLen, ServerCaps,
-        WinSize, notice_plan, notice_support,
+        NoticePlatform, NoticeSetting, NoticeSupport, NoticeTaken, Occasions, ServerCaps, WinSize,
+        notice_plan, notice_support,
     };
 
     const WS: WinSize = WinSize {
@@ -1419,8 +1419,11 @@ mod tests {
     ];
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// The notices `bytes` publish, taken as a driver takes them.
@@ -2698,14 +2701,15 @@ mod tests {
             d.mac_scheduled(&mut t, &ids, at(Secs(0)), |_| {});
             t.set_notice_hold(hold);
             t.clear_reply();
-            feed(&mut t, b"\x1b]99;i=q:p=alive;\x1b\\\x1b[c");
+            let mut read = b"\x1b]99;i=q:p=alive;\x1b\\\x1b[c".to_vec();
+            feed(&mut t, &read.clone());
             let at_once = String::from_utf8_lossy(t.reply()).into_owned();
             match hold {
                 baud_core::NoticeHold::On => {
                     assert_eq!(at_once, "", "nothing before the list");
                     let rest = t.take_held().expect("the read stopped at the question");
                     d.mac_listed(&mut t, &ids[1..], Some(at(Secs(2))));
-                    t.feed(rest.at, rest.len);
+                    let _ = t.feed_slot(&mut read, rest.at, baud_domain::HostTime::ZERO);
                     let reply = String::from_utf8_lossy(t.reply()).into_owned();
                     assert!(
                         reply.starts_with("\x1b]99;i=q:p=alive;b\x1b\\\x1b["),

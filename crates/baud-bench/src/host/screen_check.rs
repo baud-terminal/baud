@@ -24,7 +24,7 @@
 //! the cursor on one side only.
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, ReadLen, WinSize};
+use baud_domain::{BytePos, WinSize};
 
 /// The id the checksum request carries, so its report is told apart from
 /// any other device control string in the reply.
@@ -160,10 +160,13 @@ pub fn through_the_tty(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// One read into `t`: written to the arena, then parsed.
+/// One read into `t`: copied into a slot, then parsed there.
 fn feed(t: &mut Term<'_>, chunk: &[u8]) {
-    t.write_at(BytePos::ZERO, chunk);
-    t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(chunk),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// A headless baud-core of `rows` x `cols`, fed `stream` in reads of 4096

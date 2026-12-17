@@ -14,14 +14,17 @@
 //!
 //!     cargo bench -p baud-bench --bench sixel_recolour -- <rounds>
 
-use baud_core::{BytePos, Owned, READ_CHUNK, ReadLen, Term};
+use baud_core::{BytePos, Owned, READ_CHUNK, Term};
 use baud_domain::{ImageBudget, SixelClaim, WinSize};
 use std::time::{Duration, Instant};
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for piece in bytes.chunks(READ_CHUNK) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

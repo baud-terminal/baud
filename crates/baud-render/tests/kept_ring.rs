@@ -4,7 +4,7 @@
 //! and no cell of it copied to be read.
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, PackedCell, ReadLen, Row, RowExtent, RowRot, Rows, WinSize};
+use baud_domain::{BytePos, Cols, PackedCell, Row, RowExtent, RowRot, Rows, WinSize};
 use baud_render::OverlayRows;
 use baud_render::counters::{self, Counter};
 
@@ -24,8 +24,11 @@ fn a_ringed_copy_is_read_in_place_through_its_rotation() {
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let bytes = b"one\r\ntwo two\r\n\x1b[1mthree\x1b[m\r\nfour\x1b#6\r\nfive five five\r\nsix";
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let screen = t.view(Rows::ZERO);
     let (cols, rows) = (screen.cols(), screen.rows());
     let stride = t.stride();

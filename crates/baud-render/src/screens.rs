@@ -965,7 +965,7 @@ mod tests {
     use super::{Built, Compare, Screens, SetIx, Taking};
     use crate::{DrawnRows, Leaving, Reorder};
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, PackedCell, ReadLen, Row, Rows, WinSize};
+    use baud_domain::{BytePos, PackedCell, Row, Rows, WinSize};
 
     const WS: WinSize = WinSize {
         ws_col: 20,
@@ -973,8 +973,11 @@ mod tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// The window and the status line copied as the app copies them.

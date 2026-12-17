@@ -1174,7 +1174,7 @@ mod tests {
     }
     use crate::cells::CellSlices;
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, Cols, PackedCell, ReadLen, Rows, WinSize};
+    use baud_domain::{BytePos, Cols, PackedCell, Rows, WinSize};
     use baud_render::screens::SETS;
     use baud_render::{Blend, Damage, GlyphMap, PxSize, Redraw, Renderer, Resolved, Stack, Theme};
 
@@ -1284,8 +1284,11 @@ mod tests {
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
         let text = b"hello\r\nworld";
-        t.write_at(BytePos::ZERO, text);
-        t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(text),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut heap = Heap::of(&t);
         let mut cells = CellState::new(GlyphMap::over(&mut heap.map).into_parts().1);
         assert_eq!(
@@ -1345,8 +1348,11 @@ mod tests {
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
         let text = b"hello\r\nworld";
-        t.write_at(BytePos::ZERO, text);
-        t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(text),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut heap = Heap::of(&t);
         let mut cells = CellState::new(GlyphMap::over(&mut heap.map).into_parts().1);
         counters::take();

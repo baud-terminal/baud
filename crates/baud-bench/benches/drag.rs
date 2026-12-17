@@ -40,7 +40,7 @@ fn main() {
     // only, so a top-level `use` is unused elsewhere and `-D warnings` makes
     // that an error on the Linux lint.
     use baud_core::{Owned, Term, grid_stride};
-    use baud_domain::{BytePos, Cols, ReadLen, Row, RowRot, Rows, WinSize};
+    use baud_domain::{BytePos, Cols, Row, RowRot, Rows, WinSize};
     use baud_font::{Face, Px};
     use baud_present_macos::{CellInput, Drawn, Gpu, InFlight, Presenter, SurfaceSpace, Wake};
     use baud_render::{
@@ -337,8 +337,11 @@ fn main() {
                     let (ws, bytes) = (&steps[i].0, steps[i].1);
                     let _ = t.resize(ws);
                     for chunk in bytes.chunks(4096) {
-                        t.write_at(BytePos::ZERO, chunk);
-                        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+                        let _ = t.feed_slot(
+                            &mut <[u8]>::to_vec(chunk),
+                            BytePos::ZERO,
+                            baud_domain::HostTime::ZERO,
+                        );
                     }
                     dirty = true;
                     if present(&mut t, &mut r, &mut p, &mut s, true) {

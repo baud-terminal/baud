@@ -137,8 +137,11 @@ fn unsupported_after(bytes: &[u8]) -> usize {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     t.unsupported
 }
 
@@ -352,8 +355,11 @@ fn snapshot(extra: &[u8], probe: bool) -> Snapshot {
         if chunk.is_empty() {
             continue;
         }
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index((chunk).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let (r, c) = t.cursor();
     Snapshot {
@@ -431,36 +437,51 @@ fn snapshot(extra: &[u8], probe: bool) -> Snapshot {
         column_gates: {
             t.clear_reply();
             let ask = b"\x1b[?40$p\x1b[?95$p";
-            t.write_at(BytePos::ZERO, ask);
-            t.feed(BytePos::ZERO, ReadLen::from_index(ask.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(ask),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             t.reply().to_vec()
         },
         key_resources: {
             t.clear_reply();
             let ask = b"\x1b[?0;1;2;3;4;6;7m\x1b[>0;1;2;3;4;6;7g";
-            t.write_at(BytePos::ZERO, ask);
-            t.feed(BytePos::ZERO, ReadLen::from_index(ask.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(ask),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             t.reply().to_vec()
         },
         stacks: {
             t.clear_reply();
             let ask = b"\x1b[#R\x1b[0;1m\x1b[#}\x1bP$qm\x1b\\";
-            t.write_at(BytePos::ZERO, ask);
-            t.feed(BytePos::ZERO, ReadLen::from_index(ask.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(ask),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             t.reply().to_vec()
         },
         checksum: {
             t.clear_reply();
             let ask = b"\x1b[1;1*y";
-            t.write_at(BytePos::ZERO, ask);
-            t.feed(BytePos::ZERO, ReadLen::from_index(ask.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(ask),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             t.reply().to_vec()
         },
         locator: {
             t.clear_reply();
             let ask = b"\x1b[1'z";
-            t.write_at(BytePos::ZERO, ask);
-            t.feed(BytePos::ZERO, ReadLen::from_index(ask.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(ask),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let at = Some(LocatorAt {
                 col: Col::ZERO,
                 row: Row::ZERO,
@@ -483,8 +504,11 @@ fn snapshot(extra: &[u8], probe: bool) -> Snapshot {
             t.clear_print_jobs();
             t.set_printer(PrinterPort::Ready);
             let ask = b"\x1b[4;1H\x1bVg\x1b[D\x1bW\x1b[Ch\x1b[?1i";
-            t.write_at(BytePos::ZERO, ask);
-            t.feed(BytePos::ZERO, ReadLen::from_index(ask.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(ask),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             t.print_jobs().map(|j| j.bytes.to_vec()).collect()
         },
     }

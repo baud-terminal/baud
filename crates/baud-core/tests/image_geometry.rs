@@ -215,8 +215,11 @@ fn the_answers_are_chunk_invariant() {
             let mut bytes = YAZI_DETECT.to_vec();
             bytes.extend_from_slice(b"\x1b[14t\x1b[18t");
             for piece in bytes.chunks(chunk) {
-                t.write_at(BytePos::ZERO, piece);
-                t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(piece),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
             t.reply().to_vec()
         });

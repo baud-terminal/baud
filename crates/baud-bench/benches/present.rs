@@ -45,9 +45,7 @@
 //! holds the grid.
 
 use baud_core::{Owned, Term};
-use baud_domain::{
-    AmbiguousWidth, BytePos, Chan, Cols, ImageBudget, ReadLen, Rows, Vs16Width, WinSize,
-};
+use baud_domain::{AmbiguousWidth, BytePos, Chan, Cols, ImageBudget, Rows, Vs16Width, WinSize};
 use baud_font::Face;
 use baud_present_wayland::damage::RowSet;
 use baud_present_wayland::{Changed, Event, Presented, Px, Strip, Window};
@@ -133,8 +131,11 @@ struct Shown {
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for chunk in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

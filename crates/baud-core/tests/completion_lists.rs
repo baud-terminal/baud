@@ -24,7 +24,7 @@
 //! selection, a five-line prompt, fish's pager, nushell's menu.
 mod support;
 use baud_core::{Owned, PackedCell, Resized, Term};
-use baud_domain::{Back, BytePos, PromptAtBottom, ReadLen, Row, Rows, WinSize};
+use baud_domain::{Back, BytePos, PromptAtBottom, Row, Rows, WinSize};
 
 /// A recording's bytes and the length of each read, as its `.steps`
 /// file gives them; the `# sent` and `# answered` lines are skipped.
@@ -111,8 +111,11 @@ fn replay_pinned(
     t.set_prompt_at_bottom(pin);
     let mut at = 0;
     for (i, n) in rec.reads.iter().enumerate() {
-        t.write_at(BytePos::ZERO, &rec.raw[at..at + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(*n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&rec.raw[at..at + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         at += n;
         each(&t, i);
     }

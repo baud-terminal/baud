@@ -51,8 +51,11 @@ fn glyph(t: &Term<'_>, c: PackedCell) -> char {
 fn seen(bytes: &[u8], read: ReadLen) -> (String, Vec<u32>, Vec<u32>) {
     support::with_term(&EIGHT, |t| {
         for piece in bytes.chunks(read.index()) {
-            t.write_at(BytePos::ZERO, piece);
-            t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(piece),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         let row = t.row(Row::ZERO).expect("a row on the grid")[..8]
             .iter()
@@ -173,12 +176,18 @@ fn across_a_resize(
     let mut owned = Owned::new(&room);
     let mut t = Term::new(owned.storage(), from);
     for piece in bytes.chunks(read.index()) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     assert_eq!(t.resize(to), Resized::Ok, "the resize took");
-    t.write_at(BytePos::ZERO, after);
-    t.feed(BytePos::ZERO, ReadLen::from_index(after.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(after),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let (rows, cols) = (usize::from(to.ws_row), usize::from(to.ws_col));
     let text = (0..rows)
         .map(|y| {
@@ -258,8 +267,11 @@ type Marks = Vec<(usize, usize, Vec<u32>)>;
 fn marks(bytes: &[u8], read: usize) -> Marks {
     support::with_term(&EIGHT, |t| {
         for piece in bytes.chunks(read) {
-            t.write_at(BytePos::ZERO, piece);
-            t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(piece),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         (0..2)
             .flat_map(|y| (0..8).map(move |x| (y, x)))
@@ -296,8 +308,11 @@ fn where_a_character_lands(s: &str, read: usize) -> Option<(usize, usize)> {
     let b = format!("{s}z");
     support::with_term(&EIGHT, |t| {
         for piece in b.as_bytes().chunks(read) {
-            t.write_at(BytePos::ZERO, piece);
-            t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(piece),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         (0..4)
             .flat_map(|y| (0..8).map(move |x| (y, x)))

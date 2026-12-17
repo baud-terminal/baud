@@ -9,7 +9,7 @@
 //! to join).
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Col, Cols, JoiningForm, LamAlef, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, Cols, JoiningForm, LamAlef, Row, Rows, WinSize};
 use baud_render::{PairEnd, PairPart, Reorder};
 
 const WS: WinSize = WinSize {
@@ -18,8 +18,11 @@ const WS: WinSize = WinSize {
 };
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// Row `r`'s drawn forms after `bytes`: `i`, `m`, `f` for initial, medial

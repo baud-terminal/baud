@@ -48,8 +48,11 @@ fn seen_in(pieces: &[&[u8]]) -> Seen {
     let mut t = Term::new(s.storage(), &WS);
     let mut reply = Vec::new();
     for piece in pieces {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         reply.extend_from_slice(t.reply());
         t.clear_reply();
     }
@@ -169,8 +172,11 @@ fn an_sgr_after_it_starts_from_the_reset_rendition() {
     let drawn = |bytes: &[u8]| {
         let mut s = Owned::new(&WS);
         let mut t = Term::new(s.storage(), &WS);
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let x = t.row(Row::from_index(0)).expect("a row on the grid")[0];
         t.styles().one().word_of(x)
     };

@@ -77,8 +77,11 @@ fn a_photo_half_block_preview_does_not_scramble_its_colours() {
     for &fg in &fgs {
         bytes.extend(cell(fg, bg));
     }
-    t.write_at(BytePos::ZERO, &bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 
     let mut wrong = 0usize;
     let mut first_wrong_row = None;
@@ -232,8 +235,11 @@ fn preview_lands_cell_for_cell(file: &str) {
         bytes.extend(line.as_bytes());
         want.push(parse(line, &mut fg, &mut bg, &mut rev));
     }
-    t.write_at(BytePos::ZERO, &bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 
     // The positive control: a capture that parsed to nothing, or to one
     // class, would make the comparison below vacuous.

@@ -1572,10 +1572,10 @@ mod tests {
             buttons: ButtonSupport::Shown,
         }));
         let seq = format!("\x1b]99;i=n:d=0;T\x1b\\\x1b]99;i=n:p=buttons;{labels}\x1b\\");
-        t.write_at(baud_domain::BytePos::ZERO, seq.as_bytes());
-        t.feed(
-            baud_domain::BytePos::ZERO,
-            baud_domain::ReadLen::from_index(seq.len()),
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(seq.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
         );
         let n = t.notices().next().expect("published");
         n.buttons()

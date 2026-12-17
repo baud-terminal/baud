@@ -12,7 +12,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, Col, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Col, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{
     AppBg, Argb, Backdrop, Blend, Damage, Floor, GlassAlpha, Kind, PictureBg, PxSize, Renderer,
@@ -123,8 +123,11 @@ fn render_ws(theme: Theme, ws: &WinSize, bytes: &[u8], f: impl FnOnce(&Renderer<
     .unwrap();
     let mut owned = Owned::new(ws);
     let mut t = Term::new(owned.storage(), ws);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut canvas = support::Canvas::for_renderer(&r);
     support::paint(&mut r, &mut t, &mut canvas, Damage::Full);
     f(&r);

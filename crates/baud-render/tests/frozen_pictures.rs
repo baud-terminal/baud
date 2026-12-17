@@ -13,9 +13,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{
-    BytePos, Cols, PackedCell, ReadLen, Row, RowExtent, RowRot, Rows, Video, WinSize,
-};
+use baud_domain::{BytePos, Cols, PackedCell, Row, RowExtent, RowRot, Rows, Video, WinSize};
 use baud_font::Face;
 use baud_render::{
     Blend, Lend, Lent, Pictures, PxSize, Renderer, Resolved, Stack, StyleStamp, Theme, Words,
@@ -28,8 +26,11 @@ const WS: WinSize = WinSize {
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for c in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, c);
-        t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(c),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

@@ -2000,7 +2000,7 @@ mod tests {
     use super::*;
     use crate::link::{Hover, admit, find, window};
     use baud_core::{Focus, Owned};
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     const WS: WinSize = WinSize {
         ws_col: 40,
@@ -2009,8 +2009,11 @@ mod tests {
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
         for c in bytes.chunks(4096) {
-            t.write_at(BytePos::ZERO, c);
-            t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(c),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
     }
 

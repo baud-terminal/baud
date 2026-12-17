@@ -29,7 +29,7 @@
 
 use baud_bench::flash::Rate;
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, Content, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Content, Row, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::{
     Blend, Damage, FaceRole, FaceStyle, PxSize, Renderer, SplashLook, SplashPhase, Stack, Target,
@@ -168,8 +168,11 @@ fn life(
         };
         while next < rec.len() && rec[next].0 <= vsync {
             let b = &rec[next].1;
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             next += 1;
         }
         r.set_splash((age < baud_render::splash::GONE).then_some(SplashLook {

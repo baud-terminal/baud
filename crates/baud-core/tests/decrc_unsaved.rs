@@ -42,8 +42,11 @@ fn at_every_read_size<R: PartialEq + core::fmt::Debug>(
     for read in 1..=bytes.len() {
         let got = support::with_term(&WS, |t| {
             for piece in bytes.chunks(read) {
-                t.write_at(BytePos::ZERO, piece);
-                t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(piece),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
             f(t)
         });

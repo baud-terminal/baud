@@ -382,10 +382,10 @@ pub fn say_refused(term: &mut baud_core::Term<'_>, pty: &Pty) {
         .replace('\n', "\r\n")
         .replace("\r\r\n", "\r\n");
     let bytes = text.as_bytes();
-    term.write_at(baud_core::BytePos::ZERO, bytes);
-    term.feed(
-        baud_core::BytePos::ZERO,
-        baud_core::ReadLen::from_index(bytes.len()),
+    let _ = term.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        baud_domain::BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
     );
     while term.decode_step(baud_domain::DecodeBudget::ALL) == baud_domain::DecodeProgress::More {}
 }
@@ -4242,10 +4242,10 @@ mod tests {
         let mut t = baud_core::Term::new(s.storage(), &ws);
         crate::host::set_version_text(&mut t);
         let query = b"\x1b[>q";
-        t.write_at(baud_domain::BytePos::ZERO, query);
-        t.feed(
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(query),
             baud_domain::BytePos::ZERO,
-            baud_domain::ReadLen::from_index(query.len()),
+            baud_domain::HostTime::ZERO,
         );
         assert_eq!(
             String::from_utf8_lossy(t.reply()),
@@ -5065,10 +5065,10 @@ mod tests {
 
     /// `bytes` into the core, as `reads::feed` hands it a read.
     fn feed(t: &mut baud_core::Term<'_>, bytes: &[u8]) {
-        t.write_at(baud_domain::BytePos::ZERO, bytes);
-        t.feed(
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
             baud_domain::BytePos::ZERO,
-            baud_domain::ReadLen::from_index(bytes.len()),
+            baud_domain::HostTime::ZERO,
         );
     }
 
@@ -7872,10 +7872,10 @@ mod tests {
                     GroupAsk::No => sampler.unasked(),
                 };
                 all.extend_from_slice(&bytes);
-                term.write_at(baud_core::BytePos::ZERO, &bytes);
-                term.feed(
-                    baud_core::BytePos::ZERO,
-                    baud_core::ReadLen::from_index(bytes.len()),
+                let _ = term.feed_slot(
+                    &mut <[u8]>::to_vec(&bytes),
+                    baud_domain::BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
                 );
                 let rec = term.take_record();
                 let end = baud_core::BytePos::from_index(bytes.len());

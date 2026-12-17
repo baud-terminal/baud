@@ -16,7 +16,7 @@
 //! the joining and rule D read the same row, and draws nothing.
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Target, Theme};
 
@@ -116,8 +116,11 @@ fn draw(
     let paint = |r: &mut Renderer<'_, '_>, bytes: &str| {
         let mut owned = Owned::new(ws);
         let mut t = Term::new(owned.storage(), ws);
-        t.write_at(BytePos::ZERO, bytes.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let (w, h) = r.pixel_size();
         let n = usize::try_from(w.value() * h.value()).unwrap();
         let mut pixels = vec![0u32; n];

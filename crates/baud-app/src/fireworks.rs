@@ -271,7 +271,7 @@ impl FireworksAsked {
 mod tests {
     use super::*;
     use baud_core::Owned;
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     const WS: WinSize = WinSize {
         ws_col: 40,
@@ -285,8 +285,11 @@ mod tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// **A request starts a show at the cursor's cell, and it ends by

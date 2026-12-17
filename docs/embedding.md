@@ -36,7 +36,8 @@ This block is `crates/baud-core/examples/quickstart.rs`, which the build compile
 and a test fails if the two drift apart:
 
 ```rust
-use baud_core::{BytePos, Owned, ReadLen, Term, WinSize};
+use baud_core::{BytePos, Owned, Term, WinSize};
+use baud_domain::HostTime;
 
 // Storage is the caller's, and its size is the geometry: no allocator on
 // the ingest path. `Owned` is the convenience behind the `alloc` feature;
@@ -49,11 +50,11 @@ let mut store = Owned::new(&ws);
 let mut term = Term::new(store.storage(), &ws);
 
 // Feed bytes exactly as they arrive from read(2) -- split anywhere. The
-// core never copies on the parse path: a read writes into the arena and
-// `feed` parses it in place.
+// core never copies on the parse path.
 let bytes = b"\x1b[1;32mhello\x1b[m";
-term.write_at(BytePos::ZERO, bytes);
-term.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+// The read's own buffer: the terminal parses it where it lies.
+let mut read = bytes.to_vec();
+let _ = term.feed_slot(&mut read, BytePos::ZERO, HostTime::ZERO);
 
 // A terminal is not write-only: drain anything it owes the host.
 let owed = term.reply().len(); // e.g. the answer to a DSR

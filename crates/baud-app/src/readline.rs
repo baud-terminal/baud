@@ -463,7 +463,7 @@ mod tests {
     /// `b`, and the pad is no character.
     #[test]
     fn a_wide_character_wrapped_at_the_margin_leaves_no_character() {
-        use baud_core::{BytePos, Owned, ReadLen, Term, WinSize};
+        use baud_core::{BytePos, Owned, Term, WinSize};
         let ws = WinSize {
             ws_col: 40,
             ws_row: 8,
@@ -473,8 +473,11 @@ mod tests {
         let mut bytes = b"\x1b]133;A;cl=line\x07$ \x1b]133;B\x07".to_vec();
         bytes.extend(core::iter::repeat_n(b'a', 37));
         bytes.extend("漢b".as_bytes());
-        t.write_at(BytePos::ZERO, &bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let view = t.viewport();
         assert!(
             view.row(Row::from_index(0))[39].content.is_empty(),

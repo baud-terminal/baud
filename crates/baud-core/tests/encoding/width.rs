@@ -82,8 +82,11 @@ fn ambiguous_width_follows_the_policy() {
         // U+00B1 PLUS-MINUS SIGN and U+2018 LEFT SINGLE QUOTATION MARK are
         // both East Asian Ambiguous.
         let bytes = "±‘".as_bytes();
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.cursor().1.index()
     };
     assert_eq!(
@@ -257,8 +260,11 @@ fn decrqm_reports_grapheme_cluster_mode_reset_at_power_on() {
     let mut s = Owned::new(&support::CORPUS);
     let mut t = Term::new(s.storage(), &support::CORPUS);
     let bytes = b"\x1b[?2027$p";
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.reply(), b"\x1b[?2027;2$y", "?2027 must answer 2");
 }
 

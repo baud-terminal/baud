@@ -721,7 +721,7 @@ fn cycle_offset(elapsed: Duration, on: Duration, off: Duration) -> Duration {
 mod tests {
     use super::*;
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
     use baud_render::Play;
     use std::ops::Range;
     use std::time::Instant;
@@ -2024,8 +2024,11 @@ mod tests {
             BlinkChoice::Auto.power_on(),
         ));
         let q = b"\x1bP$q q\x1b\\";
-        t.write_at(BytePos::ZERO, q);
-        t.feed(BytePos::ZERO, ReadLen::from_index(q.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(q),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(t.reply(), b"\x1bP1$r1 q\x1b\\");
         let t0 = Instant::now();
         let mut c = Caret::new(

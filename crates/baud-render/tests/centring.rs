@@ -15,7 +15,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Theme};
 use support::font;
@@ -57,8 +57,11 @@ fn centroids(made: f32, px: f32, n: usize) -> (Vec<f64>, f64) {
     let mut t = Term::new(owned.storage(), &WS);
     // The text on row 0, and the cursor out of its way on row 3.
     let bytes = format!("{SYMMETRIC}\x1b[3;1H");
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut canvas = support::Canvas::for_renderer(&r);
     support::paint(&mut r, &mut t, &mut canvas, Damage::Full);
 

@@ -645,10 +645,11 @@ impl ColumnRefusals {
 /// The part of a read held back -- by a page-width request under
 /// [`WidthHold::On`], a change of `?46` while logging is on
 /// ([`Term::set_logging`]), or a ReGIS delay under [`RegisHold::On`]: where
-/// it starts in the arena and how long it is, which [`Term::feed`] takes
-/// once the embedder has resized, started or stopped its log, or let the
-/// delay pass. Empty when the request, the change or the delay was the
-/// read's last byte.
+/// it starts in the read's slot and how long it is, taken with
+/// [`Term::take_held`] and fed from the same slot at its `at`
+/// ([`Term::feed_slot`]) once the embedder has resized, started or stopped
+/// its log, or let the delay pass. Empty when the request, the change or the
+/// delay was the read's last byte.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Rest {
     pub at: BytePos,
@@ -683,15 +684,15 @@ pub(crate) struct WidthAsk {
     pub(crate) hold: WidthHold,
     /// Whether a read stops for its answers to go out (`Term::set_reply_hold`).
     pub(crate) reply_hold: baud_domain::ReplyHold,
-    /// Set where a held read stopped (`Act::Hold`, or `Term::feed` when the
-    /// request was the read's last byte, or a ReGIS delay, `regis_byte`),
+    /// Set where a held read stopped (`Act::Hold`, or `Term::feed_slot` when
+    /// the request was the read's last byte, or a ReGIS delay, `regis_byte`),
     /// and taken by [`Term::take_held`];
     /// cleared when the next read starts.
     pub(crate) held: Option<Rest>,
     /// `?3` while `?40` was reset: ignored, as xterm ignores it, and counted.
     pub(crate) refused: ColumnRefusals,
     /// **The node the request's sequence left**, which a held read goes on
-    /// from: `Act::Hold` and `Term::feed`'s end set the parser to it. The
+    /// from: `Act::Hold` and `Term::feed_slot`'s end set the parser to it. The
     /// sequence that parks the parser can still move it -- `CSI ? 2 ; 3 l`
     /// leaves ANSI beside the request -- so DECANM writes here while the
     /// parser is `Held`, and a second request in the same sequence keeps
@@ -1361,18 +1362,18 @@ pub struct Cold {
     /// The xterm resources a program sets with a private mode
     /// (`baud_domain::Resource`): `?1010`, `?1011`, `?1040`, `?1041`,
     /// `?1045`, `?1046`, `?2001`, `?2005` and `?2006`. Two bytes, read by
-    /// `Term::feed` once a read, by `BS` at the left margin, by the
+    /// `Term::feed_slot` once a read, by `BS` at the left margin, by the
     /// alternate-screen switches, by the watch on a selection's lines when
     /// a scroll trims them, and by the embedder, never by a glyph.
     pub(crate) resources: baud_domain::Resources,
     /// The conformance level DECSCL selected (`baud_domain::ConformanceLevel`),
     /// Level 4 at power-up and after `RIS`. Read by each control's dispatch
     /// against the level table (`baud_domain::LEVELS`), by `apply_sgr` once a
-    /// sequence, by the keyboard and by `Term::feed` once a read, never by a
-    /// glyph.
+    /// sequence, by the keyboard and by `Term::feed_slot` once a read, never
+    /// by a glyph.
     pub(crate) level: baud_domain::ConformanceLevel,
     /// Whether a change of the eighth-bit strip held the rest of the read,
-    /// for `Term::feed` to strip as the new state says and parse.
+    /// for `Term::feed_slot` to strip as the new state says and parse.
     pub(crate) restrip: Restrip,
     pub(crate) num_lock: NumLockKeypad,
     /// XTSAVE's one-level cache of the private modes, which XTRESTORE reads
@@ -1501,7 +1502,7 @@ pub struct Cold {
 // `Cols`, that width itself, an `Option<Cols>`, the node a held rest resumes
 // from, one byte, and a read held back, a `BytePos` and a `ReadLen`. Written
 // by `?3`, DECSCPP, DECANM and `RIS` -- arms of the dispatch -- by
-// `Act::Hold`, and once a read by `Term::feed`'s clearing store and its end;
+// `Act::Hold`, and once a read by `Term::feed_slot`'s clearing store and its end;
 // read there and by `Term::take_held`, never by a glyph. It fell 8 bytes, to
 // 576, when a Sixel began decoding as its body arrived: the body's length
 // (`sixel_len`, the `usize` above) and its starting aspect ratio
@@ -2516,8 +2517,10 @@ pub struct Term<'b> {
     pub fast_hit: usize,
     #[cfg(all(feature = "diag", feature = "sgr-table"))]
     pub sgr_hit: usize,
-    /// **The bytes the core copied on the pty-to-grid hop**: each read
-    /// placed in the arena by [`Term::write_at`], counted once a call.
+    /// **The bytes the core copied on the pty-to-grid hop**: the echo's
+    /// bytes placed in the arena by `Term::write_at`, counted once a call.
+    /// A read fed with [`Term::feed_slot`] is parsed in its slot and adds
+    /// none.
     #[cfg(feature = "copy-counts")]
     pub(crate) copied: CopyCounts,
 }
@@ -6338,12 +6341,11 @@ impl<'b> Term<'b> {
         self.surface().2
     }
 
-    /// Place bytes in the arena at `base`, the way a `read(2)` would.
-    ///
-    /// The core never copies on the parse path: a read writes here and the
-    /// parser reads here. This is the seam, and it exists so a caller can hand
-    /// the kernel `&mut arena[base..]` directly.
-    pub fn write_at(&mut self, base: BytePos, src: &[u8]) {
+    /// Place the echo's bytes in the arena at `base`, for [`Term::feed`] to
+    /// parse there. A host read never comes here: it is parsed in its own
+    /// slot ([`Term::feed_slot`]), and the arena holds only what the core
+    /// draws itself, a key under SRM reset ([`Term::key`]).
+    pub(crate) fn write_at(&mut self, base: BytePos, src: &[u8]) {
         let from = base.index();
         let into = &mut self.store.arena[from..from + src.len()];
         into.copy_from_slice(src);
@@ -6352,8 +6354,9 @@ impl<'b> Term<'b> {
     }
 
     /// **The bytes this terminal copied between the pty and its grid**,
-    /// counted where [`Term::write_at`] places a read in the arena: the
-    /// [`CopyHop::PtyToGrid`] hop, every other hop zero.
+    /// counted where `Term::write_at` places bytes in the arena (the echo
+    /// path): the [`CopyHop::PtyToGrid`] hop, every other hop zero. A read
+    /// fed with [`Term::feed_slot`] is parsed in its slot and adds nothing.
     #[cfg(feature = "copy-counts")]
     pub fn copied(&self) -> CopyCounts {
         self.copied
@@ -7944,9 +7947,9 @@ impl<'b> Term<'b> {
     /// Run a key's bytes through the screen as the host's bytes run, in a
     /// parser state of the echo's own ([`EchoParse`]).
     ///
-    /// **The arena's last bytes**, not its first: a host read lands at its
-    /// start, and the echo comes between reads, so it writes where no read
-    /// left anything a later step reads. What the echo must not disturb is
+    /// **The arena's last bytes**: a host read is parsed in its own slot
+    /// ([`Term::feed_slot`]) and leaves nothing in the arena, so the echo's
+    /// bytes are the only ones there. What the echo must not disturb is
     /// put back: the host's parser state, the placement look-back's tail
     /// and the count of bytes ingested, which is the host's. Out of line,
     /// so the ingest loop `feed` inlines is in one place on this path.
@@ -8061,6 +8064,7 @@ impl Term<'_> {
             self.title_len,
             self.icon_len,
             self.link,
+            &[],
         );
         let out = job.run(&mut p);
         let style = p.style;

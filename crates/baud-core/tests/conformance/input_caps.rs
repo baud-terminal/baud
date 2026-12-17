@@ -112,8 +112,11 @@ fn everything_baud_can_send() -> std::collections::BTreeSet<Vec<u8>> {
                 let mut s = Owned::new(&ws);
                 let mut t = Term::new(s.storage(), &ws);
                 if !setup.is_empty() {
-                    t.write_at(BytePos::ZERO, setup);
-                    t.feed(BytePos::ZERO, ReadLen::from_index(setup.len()));
+                    let _ = t.feed_slot(
+                        &mut <[u8]>::to_vec(setup),
+                        BytePos::ZERO,
+                        baud_domain::HostTime::ZERO,
+                    );
                     t.clear_reply();
                 }
                 if t.key(KeyEvent::press(code, mods)) {
@@ -127,8 +130,11 @@ fn everything_baud_can_send() -> std::collections::BTreeSet<Vec<u8>> {
     // report itself is enumerated and `kmous` is matched as its prefix.
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, b"\x1b[?1000h");
-    t.feed(BytePos::ZERO, ReadLen::from_index(8));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[?1000h"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     t.clear_reply();
     let press = MouseEvent {
         button: MouseButton::Left,

@@ -23,7 +23,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, ImageBudget, ImagePx, ReadLen};
+use baud_domain::{BytePos, ImageBudget, ImagePx};
 use baud_domain::{Col, Row};
 use baud_font::Face;
 use baud_render::{Damage, Highlight, Region, Theme};
@@ -85,8 +85,11 @@ fn apc(ctrl: &str, payload: &[u8]) -> Vec<u8> {
 }
 
 fn feed(t: &mut Term, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// Transmit image `id` with `px`'s pixels, placing nothing.

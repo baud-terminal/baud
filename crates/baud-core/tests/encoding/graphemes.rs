@@ -225,8 +225,11 @@ fn where_a_combining_mark_ends_up() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     let bytes = "e\u{301}".as_bytes();
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let cols = t.cursor().1.index();
     let cells: Vec<u32> = t.viewport()[..cols.max(1)]
         .iter()
@@ -246,8 +249,11 @@ fn marks_stack_and_do_not_leak_between_cells() {
     let mut t = Term::new(s.storage(), &ws);
     // `a` + acute + diaeresis, then a plain `b`.
     let bytes = "a\u{301}\u{308}b".as_bytes();
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let at = |c: usize| -> Vec<u32> { t.marks(Row::from_index(0), Col::at_index(c)).collect() };
     assert_eq!(at(0), vec![0x301, 0x308], "both marks on the `a`");
     assert_eq!(at(1), Vec::<u32>::new(), "and none on the `b`");
@@ -266,8 +272,11 @@ fn a_leading_mark_has_no_base_and_is_counted() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     let bytes = "\u{301}x".as_bytes();
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.marks_dropped, 0, "the mark is kept");
     let row = t.row(Row::ZERO).expect("a row");
     assert_eq!(
@@ -830,8 +839,11 @@ fn through_term_in(
         support::feed(&mut t, b"\x1b[?2027h");
     }
     for piece in bytes.chunks(read.index()) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let screen = (0..usize::from(SUITE_WS.ws_row))
         .map(Row::from_index)

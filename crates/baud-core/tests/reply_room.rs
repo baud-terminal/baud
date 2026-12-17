@@ -53,13 +53,14 @@ fn answered(setup: &[u8], body: &[u8], chunk: usize, hold: ReplyHold) -> (Vec<u8
     let before = t.reply_counts().overflows;
     let mut out = Vec::new();
     for read in body.chunks(chunk) {
-        t.write_at(BytePos::ZERO, read);
+        let mut slot = read.to_vec();
         let mut next = Some(Rest {
             at: BytePos::ZERO,
             len: ReadLen::from_index(read.len()),
         });
         while let Some(r) = next {
-            t.feed(r.at, r.len);
+            let end = r.at.index() + r.len.index();
+            let _ = t.feed_slot(&mut slot[..end], r.at, baud_domain::HostTime::ZERO);
             out.extend_from_slice(t.reply());
             t.clear_reply();
             next = t.take_held();
@@ -76,8 +77,7 @@ fn answers(setup: &[u8], body: &[u8]) -> Vec<Vec<u8>> {
     t.clear_reply();
     let mut out = Vec::new();
     for &b in body {
-        t.write_at(BytePos::ZERO, &[b]);
-        t.feed(BytePos::ZERO, ReadLen::ONE);
+        let _ = t.feed_slot(&mut [b], BytePos::ZERO, baud_domain::HostTime::ZERO);
         if !t.reply().is_empty() {
             out.push(t.reply().to_vec());
         }

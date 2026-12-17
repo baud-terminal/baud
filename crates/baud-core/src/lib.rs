@@ -65,6 +65,8 @@ mod hebrew_keys;
 mod iterm;
 #[cfg(feature = "diag")]
 pub use graph::Hist;
+
+pub use feed::Fed;
 mod aligned;
 mod bands;
 pub use bands::BAND_RESERVED;

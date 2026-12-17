@@ -158,7 +158,7 @@ edit() {
   mv "$1.edited" "$1"
 }
 plant_rise() {
-  edit "$src/$bench" '    t.write_at(BytePos::ZERO, bytes);' \
+  edit "$src/$bench" '    slot.copy_from_slice(bytes);' \
     '    static L1: [std::sync::atomic::AtomicU8; 49152] =
         [const { std::sync::atomic::AtomicU8::new(0) }; 49152];
     let mut line = 0usize;

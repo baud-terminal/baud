@@ -32,7 +32,7 @@
 
 use baud_bench::flash::Rate;
 use baud_core::{CursorStyle, Owned, Term};
-use baud_domain::{BytePos, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, Cols, Row, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::effect::{Effect, Ignition, Seed, Vfx};
 use baud_render::{
@@ -157,8 +157,11 @@ fn life(faces: &[Face<'_>], size: &Size, mv: Move, kind: Kind, damage: Damage) -
         );
     }
     text.extend_from_slice(b"\x1b[1;32mbaud\x1b[0m \x1b[33m\xe2\x9d\xaf\x1b[0m ");
-    t.write_at(BytePos::ZERO, &text);
-    t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&text),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let (w, h) = r.pixel_size();
     let mut px = vec![0u32; usize::try_from(w.value() * h.value()).unwrap()];
     {

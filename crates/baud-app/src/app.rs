@@ -5356,7 +5356,7 @@ mod notice_support_tests {
 mod window_hold_tests {
     use super::{Heard, WindowMark, WindowRead, hold_window_reports};
     use baud_core::{Owned, Term, WindowAsked, WindowQuery};
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     const WS: WinSize = WinSize {
         ws_row: 24,
@@ -5379,8 +5379,11 @@ mod window_hold_tests {
             if set_up {
                 hold_window_reports(&mut t);
             }
-            t.write_at(BytePos::ZERO, read);
-            t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(read),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             (
                 t.take_held().map(|r| (r.at.index(), r.len.index())),
                 t.window_asked(),
@@ -5417,7 +5420,7 @@ mod window_hold_tests {
 mod notice_no_center_tests {
     use crate::notify::{Delivery, ExpiryWake};
     use baud_core::{NoticeBudget, Owned, Term};
-    use baud_domain::{BytePos, HostTime, ReadLen, WinSize};
+    use baud_domain::{BytePos, HostTime, WinSize};
 
     /// **A window with no Notification Center shows no notice, so it arms
     /// no expiry wake** (`notice_turn`'s `ExpiryWake::fired`, which runs
@@ -5439,8 +5442,11 @@ mod notice_no_center_tests {
             let mut owned = Owned::new(&WS).with_notices(NoticeBudget::with_icon(1 << 16));
             let mut t = Term::new(owned.storage(), &WS);
             t.set_notice_support(s);
-            t.write_at(BytePos::ZERO, seq);
-            t.feed(BytePos::ZERO, ReadLen::from_index(seq.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(seq),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let mut icons = crate::notify::Icons::default();
             let posted: Vec<_> = t
                 .notices()
@@ -6123,7 +6129,7 @@ fn restart(term: &Term<'_>, before: Before, kept: Kept<'_>) -> (Surface, Thumb) 
 mod ghost_tests {
     use super::{GhostRide, TrailState, ghost_frame};
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, Col, ReadLen, Row, Rows, WinSize};
+    use baud_domain::{BytePos, Col, Row, Rows, WinSize};
 
     /// **Looking back drops a ghost in flight**, as the chase arms snap:
     /// its sweep names live rows, and the window shows the history there.
@@ -6141,8 +6147,11 @@ mod ghost_tests {
         let lines: Vec<u8> = (0..30)
             .flat_map(|i| format!("{i}\r\n").into_bytes())
             .collect();
-        t.write_at(BytePos::ZERO, &lines);
-        t.feed(BytePos::ZERO, ReadLen::from_index(lines.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&lines),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let sweep = Some(TrailState {
             from: (Row::from_index(9), Col::ZERO),
             to: (Row::from_index(9), Col::at_index(1)),
@@ -6193,8 +6202,11 @@ mod ghost_tests {
         };
         let ms = |n: u64| Some(HostTime::of_nanos(n * 1_000_000));
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         for trail in [
             CursorTrail::Sweep,
@@ -6252,7 +6264,7 @@ mod alt_window_tests {
         stale_in_moved_rows, switched, whole_screen_scrolled, window_of,
     };
     use baud_core::{Depth, Owned, Screen, Term};
-    use baud_domain::{BytePos, ReadLen, Rows, WinSize};
+    use baud_domain::{BytePos, Rows, WinSize};
     use baud_font::Px;
     use baud_render::Scrolled;
     use baud_render::{Hover, thumb};
@@ -6263,8 +6275,11 @@ mod alt_window_tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// Forty lines on a ten-row screen: thirty-one retained, the cursor on
@@ -8332,9 +8347,7 @@ mod locator_tests {
     use super::tell_locator;
     use super::{LineFrame, LocatorHalf, LocatorOwed, Reply, To, ViewButton, ViewMouseKind};
     use baud_core::{LocatorDevice, Owned, Term};
-    use baud_domain::{
-        BytePos, Col, LocatorAt, LocatorButton, LocatorButtons, ReadLen, Row, WinSize,
-    };
+    use baud_domain::{BytePos, Col, LocatorAt, LocatorButton, LocatorButtons, Row, WinSize};
 
     const WS: WinSize = WinSize {
         ws_col: 40,
@@ -8342,8 +8355,11 @@ mod locator_tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     fn cell(col: Col, row: Row) -> Option<LocatorAt> {
@@ -10488,7 +10504,7 @@ mod resize_selection_tests {
     use super::Counts;
     use crate::keep::kept_across_resize;
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, Col, ReadLen, Row, Rows, WinSize};
+    use baud_domain::{BytePos, Col, Row, Rows, WinSize};
     use baud_render::{Grain, Scrolled, Selection, Span};
 
     const WS: WinSize = WinSize {
@@ -10497,8 +10513,11 @@ mod resize_selection_tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// Forty numbered lines on a ten-row screen, `setup` after them, a
@@ -10707,7 +10726,7 @@ mod restart_tests {
     use crate::reveal::Reveal;
     use crate::wheel::{Delta, Travel};
     use baud_core::{Owned, Screen, Term};
-    use baud_domain::{BytePos, Col, HostTime, ReadLen, Row, Rows, WinSize};
+    use baud_domain::{BytePos, Col, HostTime, Row, Rows, WinSize};
     use baud_font::Px;
     use baud_render::{Grain, Scroll, Scrolled, Scroller, Selection, Slide, Span, bar};
     use std::time::Duration;
@@ -10718,8 +10737,11 @@ mod restart_tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// What the app keeps over the screen, owned, as `App` holds it.
@@ -11393,7 +11415,7 @@ mod trail_cursor_tests {
     use super::{TrailCursor, live_cursor, trail_cursor};
     use crate::trail::{Chase, Style};
     use baud_core::{CursorStyle, Owned, Term};
-    use baud_domain::{BytePos, Col, ReadLen, Row, Rows, WinSize};
+    use baud_domain::{BytePos, Col, Row, Rows, WinSize};
     use baud_render::effect::Effect;
     use baud_render::{Rect, Shape, Smear, TrailLook};
     use std::time::{Duration, Instant};
@@ -11408,8 +11430,11 @@ mod trail_cursor_tests {
     const PT: baud_render::Points = baud_render::Points(10.0);
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// The cell at row `r` and column `c`, from zero.
@@ -11655,8 +11680,11 @@ mod trail_cursor_tests {
         };
         let feed = |t: &mut Term<'_>, bytes: &[u8]| {
             for c in bytes.chunks(1024) {
-                t.write_at(BytePos::ZERO, c);
-                t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(c),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
         };
         // Helix's frames: each ends at its hide.
@@ -12941,11 +12969,14 @@ mod motion_tests {
 #[cfg(test)]
 mod anchor_tests {
     use baud_core::{CacheGeometry, Depth, Owned, Term};
-    use baud_domain::{BytePos, ReadLen, Rows, WinSize};
+    use baud_domain::{BytePos, Rows, WinSize};
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// `n` numbered lines. A count in a signature is typed, as the audit
@@ -13024,7 +13055,7 @@ mod anchor_tests {
 }
 
 /// `BAUD_TRACE=<prefix>`: every `Term::resize` and every chunk fed to
-/// `Term::feed`, in the order the core received them, as `<prefix>.raw`
+/// `Term::feed_slot`, in the order the core received them, as `<prefix>.raw`
 /// and `<prefix>.steps` -- the two-file form `tools/tests/resize/` already
 /// uses, one line per *event*.
 ///
@@ -13464,7 +13495,7 @@ mod moved_tests {
     use crate::reads::Fed;
     use crate::width::Grid;
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen, Rows, WinSize};
+    use baud_domain::{BytePos, Rows, WinSize};
     use baud_render::Scrolled;
 
     /// **Any one of a turn's five facts moves it, and only all five quiet
@@ -13499,8 +13530,11 @@ mod moved_tests {
     }
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// **A relayout inside the turn leaves the window's count where it
@@ -13595,8 +13629,11 @@ mod moved_tests {
         let lines: Vec<u8> = (0..40)
             .flat_map(|i| format!("line {i:02}\r\n").into_bytes())
             .collect();
-        t.write_at(BytePos::ZERO, &lines);
-        t.feed(BytePos::ZERO, ReadLen::from_index(lines.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&lines),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut counts = Counts::starting(
             &t,
             Scrolled::START.advanced(Rows::of_count(t.scrollback().len())),
@@ -17077,10 +17114,10 @@ impl Driver {
             crate::held::Decided::Hold(line) => {
                 self.app.holding = crate::held::Holding::Yes(line);
                 let bytes = crate::held::written();
-                self.app.term.write_at(baud_core::BytePos::ZERO, bytes);
-                self.app.term.feed(
-                    baud_core::BytePos::ZERO,
-                    baud_core::ReadLen::from_index(bytes.len()),
+                let _ = self.app.term.feed_slot(
+                    &mut <[u8]>::to_vec(bytes),
+                    baud_domain::BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
                 );
                 self.app.owe_frame();
             }
@@ -21900,10 +21937,10 @@ mod tests {
         let sent = |modes: &[u8], e: KeyEvent| {
             let mut owned = Owned::new(&ws);
             let mut t = Term::new(owned.storage(), &ws);
-            t.write_at(baud_domain::BytePos::ZERO, modes);
-            t.feed(
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(modes),
                 baud_domain::BytePos::ZERO,
-                baud_domain::ReadLen::from_index(modes.len()),
+                baud_domain::HostTime::ZERO,
             );
             t.clear_reply();
             let mut out = Vec::new();
@@ -22032,10 +22069,10 @@ mod tests {
         };
         let mut owned = Owned::new(&ws);
         let mut t = Term::new(owned.storage(), &ws);
-        t.write_at(baud_domain::BytePos::ZERO, modes);
-        t.feed(
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(modes),
             baud_domain::BytePos::ZERO,
-            baud_domain::ReadLen::from_index(modes.len()),
+            baud_domain::HostTime::ZERO,
         );
         t.clear_reply();
         let mut out = Vec::new();
@@ -22386,10 +22423,10 @@ mod tests {
         };
         let mut owned = Owned::new(&ws);
         let mut t = Term::new(owned.storage(), &ws);
-        t.write_at(baud_domain::BytePos::ZERO, modes);
-        t.feed(
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(modes),
             baud_domain::BytePos::ZERO,
-            baud_domain::ReadLen::from_index(modes.len()),
+            baud_domain::HostTime::ZERO,
         );
         t.clear_reply();
         let e = special(k)
@@ -22477,10 +22514,10 @@ mod tests {
             };
             let mut owned = Owned::new(&ws);
             let mut t = Term::new(owned.storage(), &ws);
-            t.write_at(baud_domain::BytePos::ZERO, b"\x1b=");
-            t.feed(
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b"\x1b="),
                 baud_domain::BytePos::ZERO,
-                baud_domain::ReadLen::from_index(2),
+                baud_domain::HostTime::ZERO,
             );
             let mut core = Vec::new();
             crate::reads::input(&mut t, |t| t.key(e), |b| core.extend_from_slice(b));
@@ -22507,10 +22544,10 @@ mod tests {
                 .and_then(|c| char::from_u32(c.value()))
         }
         fn read(t: &mut Term<'_>, bytes: &[u8]) {
-            t.write_at(baud_domain::BytePos::ZERO, bytes);
-            t.feed(
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
                 baud_domain::BytePos::ZERO,
-                baud_domain::ReadLen::from_index(bytes.len()),
+                baud_domain::HostTime::ZERO,
             );
         }
         let ws = WinSize {
@@ -23980,7 +24017,7 @@ mod tests {
     #[test]
     fn a_selection_point_names_the_line_a_cell_is_drawn_from() {
         use baud_core::{Owned, Term};
-        use baud_domain::{BytePos, ReadLen, Rows, WinSize};
+        use baud_domain::{BytePos, Rows, WinSize};
         use baud_render::WindowLine;
         let ws = WinSize {
             ws_col: 20,
@@ -23993,8 +24030,11 @@ mod tests {
             "X".repeat(13),
             "Y".repeat(10)
         );
-        t.write_at(BytePos::ZERO, bytes.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut order = baud_render::Reorder::new();
         order.lay_out(&t, Rows::ZERO);
         // 1x scale, 10x10 px cells: point (25, 5) is cell (0, 2).
@@ -26317,10 +26357,10 @@ mod host_tests {
             let mut owned = baud_core::Owned::new(&ws);
             let mut t = baud_core::Term::new(owned.storage(), &ws);
             let bytes = format!("\x1b]1337;RemoteHost=me@{host}\x07\x1b]1337;CurrentDir=/tmp\x07");
-            t.write_at(baud_core::BytePos::ZERO, bytes.as_bytes());
-            t.feed(
-                baud_core::BytePos::ZERO,
-                baud_core::ReadLen::from_index(bytes.len()),
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes.as_bytes()),
+                baud_domain::BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
             );
             let mut derive = crate::title::Derive::new();
             let got = derive.title(t.working_directory(), &hosts, None);
@@ -26708,10 +26748,10 @@ mod link_pointer_tests {
         let mut owned = baud_core::Owned::new(&ws);
         let mut t = Term::new(owned.storage(), &ws);
         let bytes = b"\x1b]22;crosshair\x1b\\\x1b]8;;https://h.example/\x1b\\web\x1b]8;;\x1b\\";
-        t.write_at(baud_core::BytePos::ZERO, bytes);
-        t.feed(
-            baud_core::BytePos::ZERO,
-            baud_core::ReadLen::from_index(bytes.len()),
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            baud_domain::BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
         );
         let mut h = Hover::default();
         let at = Some((Row::ZERO, Col::ZERO));
@@ -27317,7 +27357,7 @@ mod carried_tests {
     fn a_ghost_in_flight_moves_with_a_carried_cursor_on_macos() {
         use crate::carried::tests::{Line, view};
         use baud_core::{Owned, Term};
-        use baud_domain::{BytePos, Col, ReadLen, Row, WinSize};
+        use baud_domain::{BytePos, Col, Row, WinSize};
         let ws = WinSize {
             ws_col: 40,
             ws_row: 12,
@@ -27336,8 +27376,11 @@ mod carried_tests {
         let mut owned = Owned::new(&ws);
         let mut t = Term::new(owned.storage(), &ws);
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         let mut chase = crate::trail::Chase::new(CursorTrail::Ghost.style());
         let (mut trail, mut last): (Option<TrailState>, _) = (None, None);
@@ -27443,7 +27486,7 @@ mod gate_tests {
     use crate::config::{LaunchSplash, SystemMotion};
     use crate::splash::{Owes, Splash};
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen, Row, WinSize};
+    use baud_domain::{BytePos, Row, WinSize};
     use baud_present_macos::InFlight;
     use std::time::Duration;
 
@@ -27552,8 +27595,11 @@ mod gate_tests {
                     Trigger::Tick
                 }
                 Event::Read => {
-                    term.write_at(BytePos::ZERO, &bytes);
-                    term.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+                    let _ = term.feed_slot(
+                        &mut <[u8]>::to_vec(&bytes),
+                        BytePos::ZERO,
+                        baud_domain::HostTime::ZERO,
+                    );
                     pending = Pending::Dirty;
                     Trigger::Wake
                 }

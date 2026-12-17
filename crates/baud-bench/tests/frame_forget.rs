@@ -10,7 +10,7 @@
 //! none, the arm's control.
 
 use baud_core::{Owned, Screen, Term};
-use baud_domain::{BytePos, ReadLen, WinSize};
+use baud_domain::{BytePos, WinSize};
 
 /// The bench's source with every comment line left out, so a name in a
 /// doc is not a call.
@@ -104,8 +104,11 @@ fn erasures(name: &str) -> (usize, usize) {
     let mut t = Term::new(owned.storage(), &ws);
     let (mut runs, mut overflowed) = (0, 0);
     for chunk in data.chunks(4096) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let rec = t.take_record();
         for screen in [Screen::Normal, Screen::Alternate] {
             match rec.erased(screen) {

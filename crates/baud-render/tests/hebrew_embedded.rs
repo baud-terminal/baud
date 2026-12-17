@@ -24,7 +24,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Codepoint, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Codepoint, Col, Cols, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Damage, FaceRole, FaceStyle, PxSize, Renderer, Stack, Theme};
 use support::*;
@@ -218,8 +218,11 @@ fn painted(faces: &[Face<'_>], roles: &[FaceRole], bytes: &[u8]) -> Vec<u32> {
     let mut owned = Owned::new(&WS2);
     let mut t = Term::new(owned.storage(), &WS2);
     let mut c = Canvas::for_renderer(&r);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     paint(&mut r, &mut t, &mut c, Damage::Full);
     c.pixels
 }
@@ -357,8 +360,11 @@ fn painted_marked(
     let mut owned = Owned::new(&WS5);
     let mut t = Term::new(owned.storage(), &WS5);
     let mut c = Canvas::for_renderer(&r);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.marks_dropped, 0, "the core keeps every point");
     paint(&mut r, &mut t, &mut c, Damage::Full);
     let (rows, cols) = (usize::from(WS5.ws_row), usize::from(WS5.ws_col));
@@ -580,8 +586,11 @@ fn painted_at(faces: &[Face<'_>], roles: &[FaceRole], bytes: &[u8], px: f32) -> 
     let mut t = Term::new(owned.storage(), &WS2);
     let mut c = Canvas::for_renderer(&r);
     let bytes = [&b"\x1b[?25l"[..], bytes].concat();
-    t.write_at(BytePos::ZERO, &bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     paint(&mut r, &mut t, &mut c, Damage::Full);
     c.pixels
 }

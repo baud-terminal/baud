@@ -11,7 +11,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Damage, FaceRole, FaceStyle, PxSize, Renderer, Stack, Theme};
 
@@ -81,8 +81,11 @@ fn painted(
     let mut t = Term::new(owned.storage(), &WS);
     let mut c = support::Canvas::for_renderer(&r);
     let feed = |t: &mut Term<'_>, b: &[u8]| {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     let damage = match before {
         Some(b) => {

@@ -144,8 +144,11 @@ fn both_charset_selectors_are_honoured() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     let feed = |t: &mut Term, bytes: &[u8]| {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     feed(&mut t, b"\x1b%@");
     feed(&mut t, b"\x1b%G");
@@ -253,8 +256,11 @@ fn state_after(bytes: &[u8], size: usize) -> (Vec<PackedCell>, (Row, Col), usize
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     for chunk in bytes.chunks(size) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     (
         support::screen(&t),
@@ -587,14 +593,20 @@ fn after_cuts_from(setup: &[u8], bytes: &[u8], cuts: &[usize]) -> (Vec<u32>, (Ro
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     if !setup.is_empty() {
-        t.write_at(BytePos::ZERO, setup);
-        t.feed(BytePos::ZERO, ReadLen::from_index(setup.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(setup),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let mut at = 0;
     for &end in cuts.iter().chain([bytes.len()].iter()) {
         let chunk = &bytes[at..end];
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         at = end;
     }
     let row = &t.viewport()[..40];
@@ -623,8 +635,11 @@ fn marks_after(bytes: &[u8], cuts: &[usize]) -> (usize, Vec<Vec<u32>>) {
     let mut at = 0;
     for &end in cuts.iter().chain([bytes.len()].iter()) {
         let chunk = &bytes[at..end];
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         at = end;
     }
     let marks = (0..12)

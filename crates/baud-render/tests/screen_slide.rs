@@ -11,7 +11,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, Col, Cols, ImageBudget, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Col, Cols, ImageBudget, Row, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::{
     Blend, CURSOR_GUIDE, CursorPhase, Damage, GuideLook, Offsets, PxSize, Renderer, SLIDE_S,
@@ -26,8 +26,11 @@ const WS: WinSize = WinSize {
 };
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn px(p: Px) -> usize {

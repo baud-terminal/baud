@@ -5,7 +5,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Codepoint, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Codepoint, Cols, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::{Blend, Damage, Kind, PxSize, Renderer, Stack, Target, Theme};
 use support::font;
@@ -24,8 +24,11 @@ fn an_emoji(face: &Face<'_>) -> u32 {
 }
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 #[test]

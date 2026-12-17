@@ -32,7 +32,7 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::{Config, TestRunner};
 
-use crate::{BytePos, Owned, ReadLen, Resized, Term, WinSize};
+use crate::{BytePos, Owned, Resized, Term, WinSize};
 
 /// The screen a program starts at, and the room it may resize into.
 const START: WinSize = WinSize {
@@ -222,8 +222,11 @@ fn drive(p: &Program, mut seen: impl FnMut(&Term<'_>, &str)) {
 
 /// `bytes` as one read.
 fn read(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// **After every operation the fence is the cursor line's write fence**:

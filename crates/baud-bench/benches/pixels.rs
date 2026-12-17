@@ -32,9 +32,7 @@
 //! five faces after it on macOS.
 
 use baud_core::{Owned, Term};
-use baud_domain::{
-    AmbiguousWidth, BytePos, Chan, Cols, ImageBudget, ReadLen, Rows, Vs16Width, WinSize,
-};
+use baud_domain::{AmbiguousWidth, BytePos, Chan, Cols, ImageBudget, Rows, Vs16Width, WinSize};
 use baud_font::Face;
 use baud_render::{Backdrop, Blend, Damage, FaceRole, PxSize, Renderer, Stack, Target, Theme};
 use std::io::Write as _;
@@ -114,8 +112,11 @@ fn main() {
     t.set_backing_scale(baud_domain::BackingScale::of(f64::from(scale)));
     t.set_vs16_width(Vs16Width::Two);
     t.set_ambiguous_width(AmbiguousWidth::Narrow);
-    t.write_at(BytePos::ZERO, &data);
-    t.feed(BytePos::ZERO, ReadLen::from_index(data.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&data),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     r.fit(&t);
     r.place_marks(
         &t,

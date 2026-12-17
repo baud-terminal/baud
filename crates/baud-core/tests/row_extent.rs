@@ -33,8 +33,11 @@ fn feed(t: &mut Term, bytes: &[u8], chunk: usize) {
     let mut i = 0;
     while i < bytes.len() {
         let n = chunk.min(READ_CHUNK).min(bytes.len() - i);
-        t.write_at(BytePos::ZERO, &bytes[i..i + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes[i..i + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         i += n;
     }
 }
@@ -235,8 +238,11 @@ fn feed_checking(name: &str, t: &mut Term, bytes: &[u8], chunk: usize) {
     let mut i = 0;
     while i < bytes.len() {
         let n = chunk.min(READ_CHUNK).min(bytes.len() - i);
-        t.write_at(BytePos::ZERO, &bytes[i..i + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes[i..i + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         i += n;
         let (_, rows) = t.geometry();
         for y in 0..rows.index() {

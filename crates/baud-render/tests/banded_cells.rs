@@ -7,9 +7,7 @@
 mod support;
 
 use baud_core::{BandRows, BandSlots, Owned, Provision, Term};
-use baud_domain::{
-    BytePos, CacheGeometry, Cols, Depth, PackedCell, ReadLen, RowExtent, Rows, WinSize,
-};
+use baud_domain::{BytePos, CacheGeometry, Cols, Depth, PackedCell, RowExtent, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::cell_frame::{CellInputs, CellParts, build_with};
 use baud_render::screens::{SETS, Screens, SetIx};
@@ -26,8 +24,11 @@ const WS: WinSize = WinSize {
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for c in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, c);
-        t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(c),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

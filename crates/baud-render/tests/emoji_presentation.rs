@@ -13,7 +13,7 @@ mod support;
 
 use baud_core::{Owned, Term};
 use baud_domain::Codepoint;
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::{Face, FaceIndex};
 use baud_render::{
     Blend, Damage, EmojiDefault, FaceStyle, Presentation, PxSize, Renderer, Stack, Theme,
@@ -114,8 +114,11 @@ fn coloured(text: &str, mode: EmojiDefault) -> usize {
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
     let bytes = format!("{text}\x1b[?25l");
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut c = support::Canvas::for_renderer(&r);
     support::paint(&mut r, &mut t, &mut c, Damage::Full);
     c.pixels
@@ -177,8 +180,11 @@ fn changing_the_default_redraws_in_the_new_mode() {
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
     let bytes = b"\xe2\x9a\xa1\x1b[?25l";
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut switched = make();
     let mut c = support::Canvas::for_renderer(&switched);
     support::paint(&mut switched, &mut t, &mut c, Damage::Full);
@@ -231,8 +237,11 @@ fn the_cell_paths_map_follows_a_change_of_default() {
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
     let bytes = "⚡".as_bytes();
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut backing = GlyphMap::backing();
     let mut map = GlyphMap::over(&mut backing);
     let mut styles = vec![Resolved::default(); t.styles().one().len()];

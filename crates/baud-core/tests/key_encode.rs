@@ -76,8 +76,11 @@ fn press(code: KeyCode, mods: Modifiers, app: bool) -> Vec<u8> {
     if app {
         // DECCKM set: cursor keys go application.
         let b = b"\x1b[?1h";
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
     }
     assert!(t.key(KeyEvent::press(code, mods)), "the key was encoded");
@@ -611,8 +614,11 @@ fn line_feed_new_line_mode_makes_return_send_crlf() {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, b"\x1b[20h");
-    t.feed(BytePos::ZERO, ReadLen::from_index((b"\x1b[20h").len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[20h"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     t.clear_reply();
 
     assert!(t.key(KeyEvent::press(KeyCode::Enter, Modifiers::NONE)));
@@ -620,8 +626,11 @@ fn line_feed_new_line_mode_makes_return_send_crlf() {
 }
 
 fn feed(t: &mut Term, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// **After `S8C1T` a key sends its C1 introducer as one byte, as a reply
@@ -953,8 +962,11 @@ fn keypad_press(k: KeypadKey, app: bool) -> Vec<u8> {
     if app {
         // DECKPAM. Not DECCKM: the keypad has its own mode, and conflating
         // them is how the cursor keys' introducer leaks into the keypad's.
-        t.write_at(BytePos::ZERO, b"\x1b=");
-        t.feed(BytePos::ZERO, ReadLen::from_index((b"\x1b=").len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"\x1b="),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
         assert_eq!(t.keypad(), KeypadMode::Application);
     }

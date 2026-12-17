@@ -32,8 +32,11 @@ fn run(data: &[u8], chunk: usize, budget: ImageBudget, f: impl FnOnce(&Term)) {
     let mut at = 0;
     while at < data.len() {
         let n = chunk.min(data.len() - at);
-        t.write_at(BytePos::ZERO, &data[at..at + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&data[at..at + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         at += n;
     }
     f(&t);
@@ -333,8 +336,11 @@ fn run_split(data: &[u8], at: usize, budget: ImageBudget, f: impl FnOnce(&Term))
     let mut owned = Owned::new(&ws).with_images(budget);
     let mut t = Term::new(owned.storage(), &ws);
     for part in [&data[..at], &data[at..]] {
-        t.write_at(BytePos::ZERO, part);
-        t.feed(BytePos::ZERO, ReadLen::from_index(part.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(part),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     f(&t);
 }
@@ -587,8 +593,11 @@ fn under_utf8_a_gr_byte_in_a_sixel_body_is_not_read_as_gl() {
 
 /// Feed `d` to `t` in one read.
 fn one(t: &mut Term, d: &[u8]) {
-    t.write_at(BytePos::ZERO, d);
-    t.feed(BytePos::ZERO, ReadLen::from_index(d.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(d),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 #[test]
@@ -729,8 +738,11 @@ fn an_unprovisioned_store_refuses_and_counts() {
     let ws = support::CORPUS;
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
-    t.write_at(BytePos::ZERO, SWIRL);
-    t.feed(BytePos::ZERO, ReadLen::from_index(SWIRL.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(SWIRL),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.images().placements().count(), 0, "nothing is placed");
     assert_eq!(
         t.images().images_refused,
@@ -865,8 +877,11 @@ fn an_image_past_65535_pixels_either_way_is_refused_whole() {
 const TINY: &[u8] = b"\x1bP0;1;0q#0;2;100;0;0~\x1b\\";
 
 fn feed(t: &mut Term, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// The line at the top of the live window in the image numbering, as a
@@ -944,8 +959,11 @@ fn text_after_a_sixel_is_not_consumed() {
     let mut t = Term::new(owned.storage(), &ws);
     let mut bytes = SWIRL.to_vec();
     bytes.extend_from_slice(b"AFTER");
-    t.write_at(BytePos::ZERO, &bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 
     let row = t.row(Row::from_index(0)).expect("a row on the grid");
     let text: String = row
@@ -978,8 +996,11 @@ fn advanced(data: &[u8], chunk: usize, cell_h: u16, f: impl FnOnce(&Term)) {
     let mut at = 0;
     while at < data.len() {
         let n = chunk.min(data.len() - at);
-        t.write_at(BytePos::ZERO, &data[at..at + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&data[at..at + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         at += n;
     }
     f(&t);

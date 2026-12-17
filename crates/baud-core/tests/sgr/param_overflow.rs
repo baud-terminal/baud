@@ -28,8 +28,11 @@ fn feed_in_chunks(bytes: &[u8], chunk: usize) -> Attrs {
     let mut i = 0;
     while i < bytes.len() {
         let n = chunk.min(bytes.len() - i);
-        t.write_at(BytePos::ZERO, &bytes[i..i + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes[i..i + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         i += n;
     }
     let cell = t.viewport()[0];
@@ -166,8 +169,11 @@ fn reply_for(bytes: &[u8], chunk: usize) -> Vec<u8> {
     let mut i = 0;
     while i < bytes.len() {
         let n = chunk.min(bytes.len() - i);
-        t.write_at(BytePos::ZERO, &bytes[i..i + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes[i..i + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         i += n;
     }
     t.reply().to_vec()

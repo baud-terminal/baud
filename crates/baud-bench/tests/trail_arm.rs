@@ -9,7 +9,7 @@
 
 use baud_bench::trail;
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::effect::Effect;
 use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Target, Theme};
@@ -58,8 +58,11 @@ fn every_effect_on_the_fixed_jump_draws_the_same_frame_each_time() {
     for i in 0..WS.ws_row - 1 {
         text.extend_from_slice(format!("{i:>4}  drwxr-xr-x  baud  staff  src\r\n").as_bytes());
     }
-    t.write_at(BytePos::ZERO, &text);
-    t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&text),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     r.set_trail(None);
     let off = draw(&mut r, &mut t);
     assert!(off.iter().any(|&p| p != off[0]), "the screen drew its text");

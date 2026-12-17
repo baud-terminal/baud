@@ -5,9 +5,7 @@
 //! them, and what a read's record leaves unsaid of what the read did.
 #![allow(dead_code)]
 use baud_core::*;
-use baud_domain::{
-    BytePos, CacheGeometry, Depth, LineIdx, PackedCell, ReadLen, Row, Rows, WinSize,
-};
+use baud_domain::{BytePos, CacheGeometry, Depth, LineIdx, PackedCell, Row, Rows, WinSize};
 use std::collections::BTreeMap;
 
 pub const WS: WinSize = WinSize {
@@ -22,8 +20,11 @@ pub fn with<R>(f: impl FnOnce(&mut Term<'_>) -> R) -> R {
     let mut owned = Owned::with_history(&WS, &CacheGeometry::UNKNOWN, Depth::of(6));
     let mut t = Term::new(owned.storage(), &WS);
     let marked = marked_lines();
-    t.write_at(BytePos::ZERO, &marked);
-    t.feed(BytePos::ZERO, ReadLen::from_index(marked.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&marked),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let _ = t.take_record();
     f(&mut t)
 }
@@ -183,8 +184,11 @@ pub fn named(rec: &ReadRecord, screen: Screen, line: LineIdx) -> bool {
 /// unsaid of what the read did to both screens.
 pub fn checked(t: &mut Term<'_>, bytes: &[u8]) -> (ReadRecord, Unsaid) {
     let before = both(t);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let rec = t.take_record();
     let unsaid = unsaid(&rec, &before, &both(t));
     (rec, unsaid)

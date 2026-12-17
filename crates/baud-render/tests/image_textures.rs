@@ -6,7 +6,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, ImageBudget, ImagePx, ReadLen, Rows};
+use baud_domain::{BytePos, ImageBudget, ImagePx, Rows};
 use baud_font::Face;
 use baud_render::{ImageTextures, Renderer};
 use support::{WS, font, renderer};
@@ -18,8 +18,11 @@ const GREEN: [u8; 4] = [40, 200, 40, 255];
 const BLUE: [u8; 4] = [40, 40, 200, 255];
 
 fn feed(t: &mut Term, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// `data` in base64, padded.

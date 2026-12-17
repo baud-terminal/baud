@@ -57,8 +57,11 @@ fn printed_in(pieces: &[&[u8]]) -> (String, Vec<PackedCell>, (Row, Col), usize) 
     let mut t = Term::new(s.storage(), &WS);
     t.set_printer(PrinterPort::Ready);
     for piece in pieces {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let screen = support::screen(&t);
     let cursor = t.cursor();
@@ -362,8 +365,11 @@ fn a_prompt_walking_down_takes_its_area_with_it() {
         t.set_printer(PrinterPort::Ready);
         t.set_prompt_at_bottom(PromptAtBottom::On);
         for piece in pieces {
-            t.write_at(BytePos::ZERO, piece);
-            t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(piece),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         support::feed(&mut t, b"\x1b[i");
         let job = t
@@ -492,8 +498,11 @@ fn ssa_and_esa_change_nothing_on_screen_at_every_read_size() {
             let mut t = Term::new(s.storage(), &WS);
             t.set_printer(PrinterPort::Ready);
             for piece in [&with[..at], &with[at..]] {
-                t.write_at(BytePos::ZERO, piece);
-                t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(piece),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
             support::feed(&mut t, b"\x1b[i");
             let job = t
@@ -643,8 +652,11 @@ fn printed_narrowed(pieces: &[&[u8]]) -> String {
         "the control: a tail lies past the edge"
     );
     for piece in pieces {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     support::feed(&mut t, b"\x1b[i");
     let jobs: Vec<String> = t

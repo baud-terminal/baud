@@ -16,7 +16,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Codepoint, GlyphId, ReadLen, Rows};
+use baud_domain::{BytePos, Codepoint, GlyphId, Rows};
 use baud_font::Face;
 use baud_render::{
     CellSpan, ClusterGlyph, Damage, FaceStyle, GlyphMap, GlyphSource, Instance, Overlay, Renderer,
@@ -577,8 +577,11 @@ fn both_paths(faces: &[Face<'_>], text: &str) -> (Vec<Instance>, Vec<Instance>) 
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let bytes = format!("\x1b[?25l{text}").into_bytes();
-    t.write_at(BytePos::ZERO, &bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut backing = GlyphMap::backing();
     let mut map = GlyphMap::over(&mut backing);
     let mut styles = vec![Resolved::default(); t.styles().one().len()];
@@ -671,8 +674,11 @@ fn overlay_unmapped(faces: &[Face<'_>], text: &str) -> u64 {
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let bytes = format!("\x1b[?25l{text}").into_bytes();
-    t.write_at(BytePos::ZERO, &bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut backing = GlyphMap::backing();
     let mut map = GlyphMap::over(&mut backing);
     let mut styles = vec![Resolved::default(); t.styles().one().len()];

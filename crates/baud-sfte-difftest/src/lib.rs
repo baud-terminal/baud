@@ -219,8 +219,11 @@ impl<'a> Ours<'a> {
         }
     }
     pub fn feed(&mut self, chunk: &[u8]) {
-        self.t.write_at(BytePos::ZERO, chunk);
-        self.t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = self.t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     pub fn screen(&mut self) -> Screen {
         let mut cells = Vec::with_capacity(rows() * cols());

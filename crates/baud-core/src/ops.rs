@@ -4477,7 +4477,7 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
 
     // ---- modes ----------------------------------------------------------
 
-    /// `at` is where the sequence's final byte is in the arena, which a `?25l`
+    /// `at` is where the sequence's final byte is in the bytes being parsed, which a `?25l`
     /// looks back from (`placed.rs`).
     pub(crate) fn apply_private_modes(
         &mut self,
@@ -5234,7 +5234,7 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
                     .resources
                     .apply(Resource::AltScreenAllowed, change);
             }
-            // The rest are read where they act: `?1010` by `Term::feed`,
+            // The rest are read where they act: `?1010` by `Term::feed_slot`,
             // `?1045` by `BS` at the left margin and by the `CUB` arm,
             // `?1040` by the watch on a selection's lines and by the
             // embedder, and `?1011`, `?1041`, `?2001`, `?2005` and `?2006`
@@ -6285,7 +6285,7 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
 
     /// **The alternate screen up, in a read through the identity, with a
     /// region that turns its index holds the rest of the read**
-    /// ([`crate::term::Cold::region_turns_index`]), which `Term::feed` feeds
+    /// ([`crate::term::Cold::region_turns_index`]), which `Term::feed_slot` feeds
     /// again as a read of its own, through the screen's index when the
     /// store lent one. Called once the screen comes up and once a region is
     /// set, so a region move rotates or copies by the same rule whichever
@@ -6304,8 +6304,8 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
     }
 
     /// **A change of the eighth-bit strip holds the rest of the read**, for
-    /// `Term::feed` to strip as the state now says and parse at once: a
-    /// strip `Term::feed` makes once a read would otherwise reach the bytes
+    /// `Term::feed_slot` to strip as the state now says and parse at once: a
+    /// strip `Term::feed_slot` makes once a read would otherwise reach the bytes
     /// after DECSCL, `ESC <`, `RIS` or `ESC % @` in the same read with the
     /// state before them. `was` is [`Cold::strips`] before the control.
     pub(crate) fn restrip_from(&mut self, was: Strip, node: &mut crate::graph::Node) {

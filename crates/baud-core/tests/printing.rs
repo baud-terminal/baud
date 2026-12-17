@@ -107,8 +107,11 @@ fn a_held_dsr_15_is_answered_from_the_printer_the_embedder_finds() {
     let mut t = Term::new(s.storage(), &WS);
     t.set_printer_hold(PrinterHold::On);
     let bytes = b"\x1b[?15nab\x1b[?15n";
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.reply(), b"", "nothing until the embedder looks");
     assert_eq!(t.printer_asked(), PrinterAsked::Owed);
     let rest = t.take_held().expect("the read stopped at the question");
@@ -118,7 +121,11 @@ fn a_held_dsr_15_is_answered_from_the_printer_the_embedder_finds() {
     assert_eq!(t.printer_asked(), PrinterAsked::No);
     assert_eq!(t.reply(), b"\x1b[?10n");
     t.clear_reply();
-    t.feed(rest.at, rest.len);
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        rest.at,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.reply(), b"", "the second waits too");
     assert_eq!(t.printer_asked(), PrinterAsked::Owed, "stopped again");
     assert_eq!(t.take_held().map_or(0, |r| r.len.index()), 0);

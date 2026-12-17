@@ -29,7 +29,7 @@
 //! frame is the renderer's.
 
 use baud_core::{Owned, PackedCell, Resized, Term, Zone};
-use baud_domain::{Back, BytePos, ReadLen, Row, WinSize};
+use baud_domain::{Back, BytePos, Row, WinSize};
 use std::time::{Duration, Instant};
 
 /// One step: the size in force, and the bytes that arrived at it.
@@ -313,8 +313,11 @@ fn cost(path: &str, steps: &[Step], reps: usize) {
             assert_eq!(r, Resized::Ok, "{path}: a step was clamped by the storage");
             let before = t.amplification().1;
             let b = Instant::now();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             feed += b.elapsed();
             cells = cells.plus(t.amplification().1 - before);
         }
@@ -406,8 +409,11 @@ fn cost(path: &str, steps: &[Step], reps: usize) {
     for (ws, bytes) in steps {
         let r = t.resize(ws);
         assert_eq!(r, Resized::Ok, "{path}: the control clamped a step");
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let (c, r) = t.geometry();
     let narrow = WinSize {
@@ -423,8 +429,11 @@ fn cost(path: &str, steps: &[Step], reps: usize) {
     // `A` mark that did nothing at all would leave the prompt arm
     // reading the same number.
     let mut one = |mark: &[u8], to: &WinSize, want: Zone| -> u128 {
-        t.write_at(BytePos::ZERO, mark);
-        t.feed(BytePos::ZERO, ReadLen::from_index(mark.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(mark),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(t.zone(), want, "{path}: the control's zone");
         let a = Instant::now();
         let got = t.resize(to);
@@ -554,8 +563,11 @@ fn main() {
         };
         if !head.is_empty() {
             let (h0, s0) = (t.scrollback().len(), t.hidden().index());
-            t.write_at(BytePos::ZERO, head);
-            t.feed(BytePos::ZERO, ReadLen::from_index(head.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(head),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             if mark.is_some() {
                 println!(
                     "  mark: prompt {:>3}  cursor {:?}  hist {h0}->{}  hidden {s0}->{}  erases {}",
@@ -569,8 +581,11 @@ fn main() {
             }
         }
         if !tail.is_empty() {
-            t.write_at(BytePos::ZERO, tail);
-            t.feed(BytePos::ZERO, ReadLen::from_index(tail.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(tail),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         let on = copies(&t, sig.as_deref());
         println!(

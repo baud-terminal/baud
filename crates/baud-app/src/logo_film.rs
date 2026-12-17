@@ -37,7 +37,7 @@
 
 use crate::caret::{Blinks, Caret, Cycle, Gate, NonBlinking};
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Cols, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::det::Det;
 use baud_render::effect::{Effect, Ignition, Live, Seed, Vfx};
@@ -505,8 +505,11 @@ pub(crate) fn on_stage<T>(theme: Theme, film: impl FnOnce(&mut Frame<'_, '_, '_>
     let mut owned = Owned::new(&WS);
     let mut term = Term::new(owned.storage(), &WS);
     let hide = b"\x1b[?25l";
-    term.write_at(BytePos::ZERO, hide);
-    term.feed(BytePos::ZERO, ReadLen::from_index(hide.len()));
+    let _ = term.feed_slot(
+        &mut <[u8]>::to_vec(hide),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     r.set_splash(Some(SplashLook {
         phase: SplashPhase::Hold,
     }));

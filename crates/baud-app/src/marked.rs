@@ -250,7 +250,7 @@ mod tests {
         );
     }
     use super::*;
-    use baud_core::{BytePos, Owned, ReadLen, WinSize};
+    use baud_core::{BytePos, Owned, WinSize};
     use baud_domain::Rows;
 
     const WS: WinSize = WinSize {
@@ -259,8 +259,11 @@ mod tests {
     };
 
     fn feed(t: &mut Term<'_>, b: &[u8]) {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// **A composition is drawn at the cursor, and only on the live

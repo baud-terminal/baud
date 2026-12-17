@@ -158,7 +158,7 @@ mod tests {
     /// hidden cursor changes no pixel and plans none.
     #[test]
     fn the_planned_cursor_is_the_cell_the_renderer_draws() {
-        use baud_core::{BytePos, ReadLen};
+        use baud_core::BytePos;
         use baud_domain::{Codepoint, Col, Row};
         use baud_render::{Composition, CursorPhase, Stack, Target, Theme};
         let ws = WinSize {
@@ -219,8 +219,11 @@ mod tests {
             let mut store = Owned::new(&ws);
             let mut t = Term::new(store.storage(), &ws);
             let bytes = [b"\x1b[1 q".as_slice(), bytes].concat();
-            t.write_at(BytePos::ZERO, &bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let composed = match composing {
                 true => crate::marked::composition(&t, &kana, &[], baud_render::Caret::End),
                 false => None,

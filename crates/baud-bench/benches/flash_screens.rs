@@ -79,7 +79,7 @@ mod caret {
 }
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, CacheGeometry, Chan, Col, Cols, HostTime, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, CacheGeometry, Chan, Col, Cols, HostTime, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::effect::Effect;
 use baud_render::{
@@ -157,8 +157,11 @@ fn steps(root: &str, path: &str, size: Option<WinSize>) -> Vec<(WinSize, Vec<u8>
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for chunk in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

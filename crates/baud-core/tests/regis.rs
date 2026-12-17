@@ -73,8 +73,11 @@ fn a_body_split_anywhere_answers_the_same() {
     for cut in 0..=body.len() {
         let got = support::with_corpus(|t| {
             for part in [&body[..cut], &body[cut..]] {
-                t.write_at(BytePos::ZERO, part);
-                t.feed(BytePos::ZERO, ReadLen::from_index(part.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(part),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
             t.reply().to_vec()
         });

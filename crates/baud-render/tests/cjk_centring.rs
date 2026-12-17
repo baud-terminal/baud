@@ -12,7 +12,7 @@ mod support;
 
 use baud_core::{Owned, Term};
 use baud_domain::Codepoint;
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::{Bounds, Face, FaceIndex, Scale};
 use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Theme};
 use support::font;
@@ -49,8 +49,11 @@ fn offsets(faces: &[Face<'_>], made: f32, px: f32) -> Vec<f64> {
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let bytes = format!("{WIDE}\x1b[3;1H");
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut canvas = support::Canvas::for_renderer(&r);
     support::paint(&mut r, &mut t, &mut canvas, Damage::Full);
 

@@ -46,8 +46,9 @@
 //! (`[x26, #0x820]` for `#0x8a0`, an `adrp` base) at three sites.
 //!
 //! **Default function: `ingest2::one_read`**, the read the counter gate
-//! counts: `write_at` and `Term::feed`, which an x86-64 build inlines into
-//! it. `--fn ingest2::timed` reads the harness's timed loop around it, and
+//! counts: the copy into the read's slot and `Term::feed_slot`, which an
+//! x86-64 build inlines into it. `--fn ingest2::timed` reads the harness's
+//! timed loop around it, and
 //! `--fn ingest2::main` a harness from before that loop was outlined, where
 //! the whole of `main` differs whenever the setup does, so it cannot
 //! isolate the loop.

@@ -6,7 +6,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, Codepoint, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Codepoint, Col, Cols, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{
     Argb, Blend, Damage, Field, Highlight, Hints, HoverPaint, LineStyle, LinkHover, LinkLine,
@@ -21,8 +21,11 @@ const WS: WinSize = WinSize {
 };
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn paint(r: &mut Renderer<'_, '_>, t: &mut Term<'_>, px: &mut [u32], damage: Damage) {
@@ -353,7 +356,7 @@ fn checksum(t: &mut Term<'_>) -> Vec<u8> {
 /// It is an overlay of the frame's copy, and the core's cells never hold it.
 /// The control: the same text written as cells moves the answer, so the
 /// checksum can see that row. Perturbation: write the words through
-/// `Term::feed`, which the checksum then reads.
+/// `Term::feed_slot`, which the checksum then reads.
 #[test]
 fn decrqcra_answers_the_same_with_a_message_up() {
     let mono = font("JetBrainsMono-Regular.ttf");

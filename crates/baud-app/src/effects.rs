@@ -578,10 +578,10 @@ mod tests {
         let mut owned = baud_core::Owned::new(&ws);
         let mut t = Term::new(owned.storage(), &ws);
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(baud_domain::BytePos::ZERO, b);
-            t.feed(
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
                 baud_domain::BytePos::ZERO,
-                baud_domain::ReadLen::from_index(b.len()),
+                baud_domain::HostTime::ZERO,
             );
         };
         feed(&mut t, setup);
@@ -717,10 +717,10 @@ mod tests {
         );
         let mut t = Term::new(owned.storage(), &ws);
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(baud_domain::BytePos::ZERO, b);
-            t.feed(
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
                 baud_domain::BytePos::ZERO,
-                baud_domain::ReadLen::from_index(b.len()),
+                baud_domain::HostTime::ZERO,
             );
         };
         feed(&mut t, setup);
@@ -808,10 +808,10 @@ mod tests {
         let mut owned = baud_core::Owned::new(&ws);
         let mut t = baud_core::Term::new(owned.storage(), &ws);
         let feed = |t: &mut baud_core::Term<'_>, b: &[u8]| {
-            t.write_at(baud_domain::BytePos::ZERO, b);
-            t.feed(
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
                 baud_domain::BytePos::ZERO,
-                baud_domain::ReadLen::from_index(b.len()),
+                baud_domain::HostTime::ZERO,
             );
         };
         assert_eq!(
@@ -913,10 +913,10 @@ mod tests {
         let mut t = baud_core::Term::new(owned.storage(), &ws);
         let b =
             b"\x1b]1337;SetUserVar=host=Ym94\x07\x1b]1337;SetBadgeFormat=b24gXCh1c2VyLmhvc3Qp\x07";
-        t.write_at(baud_domain::BytePos::ZERO, b);
-        t.feed(
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
             baud_domain::BytePos::ZERO,
-            baud_domain::ReadLen::from_index(b.len()),
+            baud_domain::HostTime::ZERO,
         );
         let look = badge_look(&t, BadgeShown::On, &Session::default(), &|| None, PAGE, 1.0)
             .expect("a badge");
@@ -955,10 +955,10 @@ mod tests {
             baud_core::Owned::new(&ws),
         )));
         let mut t = baud_core::Term::new(owned.storage(), &ws);
-        t.write_at(baud_domain::BytePos::ZERO, bytes);
-        t.feed(
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
             baud_domain::BytePos::ZERO,
-            baud_domain::ReadLen::from_index(bytes.len()),
+            baud_domain::HostTime::ZERO,
         );
         t
     }

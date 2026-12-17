@@ -50,7 +50,7 @@
 
 use crate::common::{Bar, Cover, Rounding, Tie, Ties, assert_frame_covered};
 use baud_core::Term;
-use baud_domain::{BytePos, ReadLen, Row, RowExtent, Rows, WinSize};
+use baud_domain::{BytePos, Row, RowExtent, Rows, WinSize};
 use baud_font::Px as FontPx;
 use baud_present_vulkan::cells::{CellDraw, CellDrawn, CellMemory, CellSizes, Finish, MapSide};
 use baud_present_vulkan::chrome::Chrome;
@@ -81,8 +81,11 @@ pub fn jetbrains_mono() -> Vec<u8> {
 
 /// `bytes` written into the terminal's input and parsed.
 pub fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// **A renderer over `stack`** at 14 pixels, blending as the platform's

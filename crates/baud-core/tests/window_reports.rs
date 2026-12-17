@@ -277,8 +277,11 @@ fn dragged() -> WindowFacts {
 
 /// Feed `bytes` as one read, at the start of the buffer.
 fn read(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// **Under `WindowHold::On` a `CSI 13 t` stops the read and is answered
@@ -310,7 +313,11 @@ fn a_held_window_report_is_answered_from_the_window_read_at_the_question() {
             b"\x1b[3;300;65516t",
             "the facts handed over, not the window at the question"
         );
-        t.feed(rest.at, rest.len);
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"\x1b[13tab\x1b[6n"),
+            rest.at,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(t.reply(), b"\x1b[3;300;65516t\x1b[1;3R");
     });
 }
@@ -420,7 +427,11 @@ fn a_printer_hold_and_a_window_hold_in_one_read_answer_in_byte_order() {
     let rest = t.take_held().expect("stopped at the DSR");
     assert_eq!((rest.at.index(), rest.len.index()), (6, 9));
     t.set_printer(PrinterPort::Ready);
-    t.feed(rest.at, rest.len);
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[?15n\x1b[13t\x1b[6n"),
+        rest.at,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.reply(), b"\x1b[?10n");
     assert_eq!(
         t.window_asked(),
@@ -429,7 +440,11 @@ fn a_printer_hold_and_a_window_hold_in_one_read_answer_in_byte_order() {
     let rest = t.take_held().expect("stopped at the window report");
     assert_eq!((rest.at.index(), rest.len.index()), (11, 4));
     t.answer_window(dragged());
-    t.feed(rest.at, rest.len);
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[?15n\x1b[13t\x1b[6n"),
+        rest.at,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.reply(), b"\x1b[?10n\x1b[3;300;65516t\x1b[1;1R");
     assert!(t.take_held().is_none());
     // The other order, driven as an embedder does: answer what is owed,
@@ -443,7 +458,11 @@ fn a_printer_hold_and_a_window_hold_in_one_read_answer_in_byte_order() {
         if t.window_asked() != WindowAsked::No {
             t.answer_window(dragged());
         }
-        t.feed(rest.at, rest.len);
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"\x1b[13t\x1b[?15n\x1b[6n"),
+            rest.at,
+            baud_domain::HostTime::ZERO,
+        );
     }
     assert_eq!(t.reply(), b"\x1b[3;300;65516t\x1b[?10n\x1b[1;1R");
 }

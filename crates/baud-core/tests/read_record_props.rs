@@ -35,7 +35,7 @@
 mod record_check;
 
 use baud_core::*;
-use baud_domain::{BytePos, InputEncoding, LineIdx, ReadLen, Rows};
+use baud_domain::{BytePos, InputEncoding, LineIdx, Rows};
 use proptest::prelude::*;
 use record_check::*;
 
@@ -177,8 +177,13 @@ fn reads(bytes: &[u8], cuts: &[usize]) -> Vec<Vec<u8>> {
 
 /// One byte, fed alone where it stands in its read.
 fn feed_byte(t: &mut Term<'_>, at: usize, b: u8) {
-    t.write_at(BytePos::from_index(at), &[b]);
-    t.feed(BytePos::from_index(at), ReadLen::ONE);
+    let mut slot = vec![0u8; at + 1];
+    slot[at] = b;
+    let _ = t.feed_slot(
+        &mut slot,
+        BytePos::from_index(at),
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// Each read's record, the read fed whole, with what it leaves unsaid.
@@ -253,8 +258,7 @@ proptest! {
                         let before = t.semantic_marks;
                         match bytewise {
                             false => {
-                                t.write_at(BytePos::ZERO, r);
-                                t.feed(BytePos::ZERO, ReadLen::from_index(r.len()));
+                                let _ = t.feed_slot(&mut <[u8]>::to_vec(r), BytePos::ZERO, baud_domain::HostTime::ZERO);
                             }
                             true => r.iter().enumerate().for_each(|(i, &b)| feed_byte(t, i, b)),
                         }

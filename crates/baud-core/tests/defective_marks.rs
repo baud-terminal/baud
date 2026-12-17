@@ -25,8 +25,11 @@ fn fed<R>(bytes: &[u8], size: usize, f: impl FnOnce(&Term<'_>) -> R) -> R {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     for part in bytes.chunks(size) {
-        t.write_at(BytePos::ZERO, part);
-        t.feed(BytePos::ZERO, ReadLen::from_index(part.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(part),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     f(&t)
 }
@@ -235,8 +238,11 @@ fn a_defective_mark_is_summed_and_printed_as_the_mark() {
     let mut t = Term::new(s.storage(), &ws);
     t.set_printer(PrinterPort::Ready);
     for bytes in ["\x1b[16#ya\x00\u{301}", "\x1b[7;1;1;1;1;2*y", "\x1b[?1i"] {
-        t.write_at(BytePos::ZERO, bytes.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let want = format!("\x1bP7!~{:04X}\x1b\\", (0x61u16 + 0x301).wrapping_neg());
     assert_eq!(String::from_utf8_lossy(t.reply()), want, "the sum");

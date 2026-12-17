@@ -8,7 +8,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{
     Argb, Blend, FaceRole, FaceStyle, Floor, PxSize, Renderer, Resolved, Shapes, Stack, Theme,
@@ -47,8 +47,11 @@ fn first_cell(bytes: &[u8]) -> Resolved {
     .unwrap();
     let mut s = Owned::new(&WS);
     let mut t = Term::new(s.storage(), &WS);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut table = vec![Resolved::default(); t.styles().one().len()];
     r.resolve_styles_into(&t, &mut table);
     let cell = t.row(Row::from_index(0)).expect("a row")[0];

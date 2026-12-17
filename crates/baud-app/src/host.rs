@@ -1077,8 +1077,11 @@ mod tests {
     }
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// **A font reload gives the last fonts back**: their file's mapping
@@ -3150,7 +3153,7 @@ mod tests {
     }
 
     /// Feed `bytes` the way the pump does, a `READ_CHUNK` read at a time:
-    /// a body past the 1 MiB read arena cannot be written in one.
+    /// one read at most what a `read(2)` returns.
     fn pump(t: &mut Term<'_>, bytes: &[u8]) {
         for read in bytes.chunks(baud_core::READ_CHUNK) {
             feed(t, read);

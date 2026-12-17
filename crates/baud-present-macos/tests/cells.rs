@@ -17,7 +17,7 @@ use baud_domain::CacheGeometry;
 use baud_domain::themefile::CellPaint;
 use baud_domain::{
     Animated, BytePos, Chan, Codepoint, Col, Cols, Depth, HostTime, ImageAlpha, ImageBudget,
-    ImageMotion, ImagePx, PackedCell, Pixel, ReadLen, Row, RowRot, Rows, WinSize,
+    ImageMotion, ImagePx, PackedCell, Pixel, Row, RowRot, Rows, WinSize,
 };
 use baud_font::{Face, Px};
 use baud_present_macos::journal::SetIx;
@@ -75,8 +75,11 @@ const SWIRL: &[u8] = include_bytes!(concat!(
 ));
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// A screen with every rule the cell path implements on it, and none it

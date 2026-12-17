@@ -81,8 +81,11 @@ fn feed_cut(t: &mut Term<'_>, bytes: &[u8], cuts: &[usize]) -> Vec<u8> {
         if read.is_empty() {
             continue;
         }
-        t.write_at(BytePos::ZERO, read);
-        t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(read),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}
         replies.extend_from_slice(t.reply());
         t.clear_reply();

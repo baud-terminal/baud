@@ -78,8 +78,11 @@ fn mouse_state(bytes: &[u8]) -> (MouseTracking, Vec<u8>) {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &support::CORPUS);
     for chunk in [bytes, &b"\x1b[?1006$p"[..]] {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index((chunk).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     (t.mouse_tracking(), t.reply().to_vec())
 }
@@ -116,8 +119,11 @@ fn a_shrink_after_scrolling_does_not_panic() {
     // 50 rows: 49 newlines reach the last row, the remainder scroll, so this
     // leaves the rotation at 41 -- comfortably past the ten rows below.
     let payload: Vec<u8> = (0..90).flat_map(|_| b"X\r\n".to_vec()).collect();
-    t.write_at(BytePos::ZERO, &payload);
-    t.feed(BytePos::ZERO, ReadLen::from_index(payload.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&payload),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 
     assert_eq!(
         t.resize(&WinSize {
@@ -211,8 +217,11 @@ fn a_cursor_saved_before_a_resize_is_clamped_on_restore() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &support::CORPUS);
     let feed = |t: &mut Term, b: &[u8]| {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     feed(&mut t, b"\x1b[99999;99999H\x1b7");
     assert_eq!(t.cursor().0.index(), 49, "saved from the last row of fifty");
@@ -241,8 +250,11 @@ fn save_and_restore_round_trips_when_the_grid_has_not_changed() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &support::CORPUS);
     let feed = |t: &mut Term, b: &[u8]| {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     feed(&mut t, b"\x1b[10;20H\x1b7\x1b[1;1H");
     assert_eq!((t.cursor().0.index(), t.cursor().1.index()), (0, 0));
@@ -268,8 +280,11 @@ fn a_resize_on_the_alternate_screen_reshapes_the_primary_too() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &support::CORPUS);
     let feed = |t: &mut Term, b: &[u8]| {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     // Scroll the primary so the rotation is non-zero, numbering the lines so
     // a displaced row is visible, then mark the last row.
@@ -332,8 +347,11 @@ fn the_alt_screen_restore_clamps_like_decrc() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &support::CORPUS);
     let feed = |t: &mut Term, b: &[u8]| {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     // Park the cursor on row 49, enter the alt screen (which saves it), then
     // shrink to a single row and come back.
@@ -489,8 +507,11 @@ fn a_shrink_after_scrolling_the_alternate_screen_does_not_panic() {
     // `rot`. 90 lines against 50 rows leaves it at 41, past the ten below.
     let mut payload: Vec<u8> = b"\x1b[?1049h".to_vec();
     payload.extend((0..90).flat_map(|_| b"X\r\n".to_vec()));
-    t.write_at(BytePos::ZERO, &payload);
-    t.feed(BytePos::ZERO, ReadLen::from_index(payload.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&payload),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 
     assert_eq!(
         t.resize(&WinSize {
@@ -705,8 +726,11 @@ fn landed(bytes: &[u8]) -> (String, Option<(usize, usize)>) {
         let mut t = Term::new(s.storage(), &SMALL);
         let mut reply = Vec::new();
         for piece in pieces {
-            t.write_at(BytePos::ZERO, piece);
-            t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(piece),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             reply.extend_from_slice(t.reply());
             t.clear_reply();
         }

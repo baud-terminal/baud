@@ -33,8 +33,11 @@ fn fed<R>(mark: SubstituteMark, bytes: &[u8], size: usize, f: impl FnOnce(&Term<
     let mut t = Term::new(s.storage(), &ws);
     t.set_substitute_mark(mark);
     for part in bytes.chunks(size) {
-        t.write_at(BytePos::ZERO, part);
-        t.feed(BytePos::ZERO, ReadLen::from_index(part.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(part),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     f(&t)
 }

@@ -29,8 +29,11 @@ fn visible(bytes: &[u8]) -> bool {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     t.cursor_visible()
 }
 
@@ -171,8 +174,11 @@ fn a_full_style_table_makes_cells_report_the_wrong_colour() {
     let mut i = 0;
     while i < b.len() {
         let k = READ_CHUNK.min(b.len() - i);
-        t.write_at(BytePos::ZERO, &b[i..i + k]);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b[i..i + k]).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&b[i..i + k]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         i += k;
     }
 
@@ -241,8 +247,11 @@ fn the_sixteen_colour_palette_does_not_collide() {
     let mut i = 0;
     while i < b.len() {
         let k = READ_CHUNK.min(b.len() - i);
-        t.write_at(BytePos::ZERO, &b[i..i + k]);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b[i..i + k]).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&b[i..i + k]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         i += k;
     }
 
@@ -303,8 +312,11 @@ fn renditions_that_differ_still_differ_after_a_write() {
     let mut i = 0;
     while i < b.len() {
         let k = READ_CHUNK.min(b.len() - i);
-        t.write_at(BytePos::ZERO, &b[i..i + k]);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b[i..i + k]).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&b[i..i + k]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         i += k;
     }
 

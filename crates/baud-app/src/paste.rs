@@ -252,7 +252,7 @@ pub fn bytes(text: &str, form: Form) -> Vec<u8> {
 mod tests {
     use super::*;
     use baud_core::Owned;
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     #[test]
     fn a_paste_is_bracketed_when_asked_and_its_line_endings_are_typed_otherwise() {
@@ -420,8 +420,11 @@ mod tests {
             }
         );
         let b = b"\x1b[?2004h\x1b[?2006h\x1b[?2005h\x1b%@";
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(
             form(&t, || readline::Quote(0x16), tty),
             Form {

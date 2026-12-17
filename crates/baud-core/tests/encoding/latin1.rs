@@ -205,8 +205,11 @@ fn detection_does_not_switch_the_terminal() {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, b"caf\xff");
-    t.feed(BytePos::ZERO, ReadLen::from_index((b"caf\xff").len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"caf\xff"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     // Still UTF-8: the 0xFF is a decode error, not a hint.
     assert_eq!(
         t.reply().len(),
@@ -257,10 +260,10 @@ fn eight_bit_osc_and_dcs_work_in_latin1() {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, b"\x1b%@\x9d0;hi\x07");
-    t.feed(
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b%@\x9d0;hi\x07"),
         BytePos::ZERO,
-        ReadLen::from_index((b"\x1b%@\x9d0;hi\x07").len()),
+        baud_domain::HostTime::ZERO,
     );
     assert_eq!(t.title(), b"hi", "8-bit OSC set the title");
     assert_eq!(t.cursor().1.index(), 0, "and printed nothing");
@@ -286,8 +289,11 @@ fn after_reads(bytes: &[u8], size: usize) -> (Vec<PackedCell>, (Row, Col), usize
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     for chunk in bytes.chunks(size) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     (support::screen(&t), t.cursor(), t.unsupported)
 }
@@ -368,8 +374,11 @@ fn fed<R>(bytes: &[u8], size: usize, f: impl FnOnce(&Term<'_>) -> R) -> R {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     for chunk in bytes.chunks(size) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     f(&t)
 }
@@ -583,8 +592,11 @@ fn fed_split<R>(bytes: &[u8], at: usize, f: impl FnOnce(&Term<'_>) -> R) -> R {
     let mut t = Term::new(s.storage(), &ws);
     let (head, rest) = bytes.split_at(at);
     for chunk in [head, rest] {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     f(&t)
 }
@@ -1066,8 +1078,11 @@ fn after_reset(program: &[u8], size: usize) -> (InputEncoding, Option<u32>, (Row
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     for chunk in program.chunks(size) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let first = t.viewport()[0].content.as_codepoint().map(|c| c.value());
     let at = t.cursor();

@@ -130,8 +130,11 @@ fn every_write_to_the_rendition_table_is_logged() {
                 let mut far = Reader::new(t);
                 let mut fed = 0usize;
                 for (i, piece) in bytes.chunks(chunk).enumerate() {
-                    t.write_at(BytePos::ZERO, piece);
-                    t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+                    let _ = t.feed_slot(
+                        &mut <[u8]>::to_vec(piece),
+                        BytePos::ZERO,
+                        baud_domain::HostTime::ZERO,
+                    );
                     close.catch_up(t);
                     assert!(
                         close.copy == t.styles().one().slots(),

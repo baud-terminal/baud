@@ -11,12 +11,15 @@
 //! paragraph's end, is at level 1 by N1-N2).
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Col, PackedCell, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, PackedCell, Row, Rows, WinSize};
 use baud_render::{Reorder, Scrolled, Selection, Span, WordWrap};
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// The shell's prompt mark: what makes the text above it finished.

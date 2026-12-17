@@ -24,7 +24,7 @@ use baud_core::*;
 use baud_domain::{
     Back, ByteLen, BytePos, CacheGeometry, ClusterSlot, ColorWord, Content, Depth, FreezeCounts,
     FrozenBook, FrozenBudget, FrozenBuf, FrozenGen, ImageSlot, PackedCell, PastEdge, PlacementId,
-    PlacementSlot, Reach, ReadLen, Row, Rows, StyleId, StyleWord,
+    PlacementSlot, Reach, Row, Rows, StyleId, StyleWord,
 };
 
 /// Every buffer a `Storage` borrows, lent by hand, at a chosen table size and
@@ -222,8 +222,11 @@ fn feed(t: &mut Term<'_>, bytes: &[u8]) {
 
 fn feed_by(t: &mut Term<'_>, bytes: &[u8], read: usize) {
     for piece in bytes.chunks(read) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
     }
 }
@@ -481,8 +484,11 @@ fn a_full_pool_refuses_and_recolours_nothing() {
     assert!(read_bytes.len() <= READ_CHUNK, "{} bytes", read_bytes.len());
     for t in [&mut s, &mut b] {
         feed(t, &flood(0, 100, 40));
-        t.write_at(BytePos::ZERO, &read_bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(read_bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&read_bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
     }
     let (rs, rb) = (read(&s), read(&b));

@@ -11,7 +11,7 @@ mod support;
 use baud_core::{Owned, Term};
 use baud_domain::{
     BytePos, Chan, Codepoint, Col, Cols, HostTime, ImageAlpha, ImageBudget, ImageMotion, ImagePx,
-    Pixel, ReadLen, Row, Rows,
+    Pixel, Row, Rows,
 };
 use baud_font::{Face, Px};
 use baud_render::counters::{self, Counter, Site};
@@ -30,8 +30,11 @@ const SWIRL: &[u8] = include_bytes!(concat!(
 ));
 
 fn feed(t: &mut Term, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// How many pixels in the 64x48 rect at the top-left differ from the theme

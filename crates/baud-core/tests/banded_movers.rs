@@ -5,7 +5,7 @@
 //! and of four, and every line is read against a single table's.
 
 use baud_core::*;
-use baud_domain::{BandRepairs, BytePos, Content, ReadLen, Row, Rows, StyleWord};
+use baud_domain::{BandRepairs, BytePos, Content, Row, Rows, StyleWord};
 
 const WS: WinSize = WinSize {
     ws_col: 40,
@@ -19,8 +19,11 @@ const BIG: WinSize = WinSize {
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for piece in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
     }
 }

@@ -160,8 +160,11 @@ fn a_link_survives_a_wrap() {
     let ws = support::CORPUS;
     let mut st = Owned::new(&ws);
     let mut t = Term::new(st.storage(), &ws);
-    t.write_at(BytePos::ZERO, &v);
-    t.feed(BytePos::ZERO, ReadLen::from_index(v.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&v),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let w = t.stride().index();
     let wrapped = t.viewport()[w];
     assert!(
@@ -881,8 +884,11 @@ fn hyperlinks_are_chunk_invariant() {
         let mut i = 0;
         while i < seq.len() {
             let n = chunk.min(seq.len() - i);
-            t.write_at(BytePos::ZERO, &seq[i..i + n]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&seq[i..i + n]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             i += n;
         }
         assert_eq!(support::screen(&t), whole, "differed at chunk {chunk}");

@@ -30,8 +30,11 @@ fn pressed(setup: &[u8], e: KeyEvent) -> Vec<u8> {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, setup);
-    t.feed(BytePos::ZERO, ReadLen::from_index(setup.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(setup),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     // The set/push sequence writes nothing to the reply, so what remains is the
     // key's own bytes.
     assert!(t.reply().is_empty(), "negotiation must not write a reply");

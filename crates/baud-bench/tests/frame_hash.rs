@@ -10,7 +10,7 @@
 
 use baud_bench::PixelHash;
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Target, Theme};
 
@@ -36,8 +36,11 @@ fn rep(faces: &[Face<'_>], theme: &Theme, data: &[u8], pixels: &mut Vec<u32>) ->
     let mut t = Term::new(owned.storage(), &WS);
     let mut frames = Vec::new();
     for chunk in data.chunks(4096) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut target = Target::new(pixels, w, w, h).expect("a target");
         let seal = t.seal_writes();
         r.render(&t, seal, &mut target, Damage::Incremental);

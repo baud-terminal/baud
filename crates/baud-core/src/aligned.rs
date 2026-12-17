@@ -480,7 +480,7 @@ mod tests {
 
     use baud_domain::ModeBit;
 
-    use crate::{BytePos, Owned, ReadLen, Term, WinSize};
+    use crate::{BytePos, Owned, Term, WinSize};
 
     const WS: WinSize = WinSize {
         ws_row: 4,
@@ -492,8 +492,11 @@ mod tests {
     fn open_after(bytes: &[u8]) -> [bool; 3] {
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         [
             t.store.strs.aligned.open.is_some(),
             t.cold.modes.is_set(ModeBit::Aligning),
@@ -545,8 +548,11 @@ mod tests {
         };
         let mut owned = Owned::new(&big);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(t.resize(&to), crate::Resized::Ok);
         [
             t.store.strs.aligned.open.is_some(),

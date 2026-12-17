@@ -833,7 +833,7 @@ mod tests {
         );
     }
     use baud_core::Owned;
-    use baud_domain::{BytePos, FrameNo, ImageBudget, KittyId, ReadLen, WinSize};
+    use baud_domain::{BytePos, FrameNo, ImageBudget, KittyId, WinSize};
 
     const WS: WinSize = WinSize {
         ws_row: 10,
@@ -845,8 +845,11 @@ mod tests {
     };
 
     fn feed(t: &mut Term<'_>, b: &[u8]) {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     fn rect(r: Row, c: Col, _: CursorStyle) -> Rect {
@@ -2207,8 +2210,11 @@ mod tests {
                 .collect();
             let t0 = Instant::now();
             let feed = |t: &mut Term<'_>, b: &[u8]| {
-                t.write_at(BytePos::ZERO, b);
-                t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(b),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             };
             // The driver: its read, its ride, its frame.
             let fx = core::cell::RefCell::new(Timed::new(

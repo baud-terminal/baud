@@ -506,8 +506,11 @@ fn a_never_saved_restore_does_not_depend_on_where_the_reads_fell() {
         let mut owned = Owned::new(&support::CORPUS);
         let mut t = Term::new(owned.storage(), &support::CORPUS);
         for piece in pieces {
-            t.write_at(BytePos::ZERO, piece);
-            t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(piece),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         let answers: Vec<u16> = [25, 1051, 1052, 1006, 1015]
             .iter()

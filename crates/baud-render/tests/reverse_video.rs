@@ -22,7 +22,7 @@ mod support;
 
 use baud_core::{Owned, Term};
 use baud_domain::themefile::{CellPaint, kitty};
-use baud_domain::{BytePos, Chan, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Col, Cols, Row, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::{
     AppBg, Argb, Backdrop, Blend, Damage, Floor, Hover, Kind, Look, PxSize, Renderer, Scroll,
@@ -73,8 +73,11 @@ fn renderer<'f>(faces: &'f [Face<'f>], ws: &WinSize) -> Renderer<'f, 'f> {
 }
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// One full frame of `bytes` on a fresh terminal, handed to `f`.

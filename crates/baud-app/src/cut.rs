@@ -334,8 +334,11 @@ mod tests {
             let mut owned = Owned::new(&ws);
             let mut t = Term::new(owned.storage(), &ws);
             let bytes = [set, b"\r"].concat();
-            t.write_at(BytePos::ZERO, &bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let eol = Eol {
                 at: BytePos::ZERO,
                 blanks: ReadLen::from_index(19),

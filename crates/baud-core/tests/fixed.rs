@@ -46,7 +46,7 @@ fn every_table_has_a_fixed_size() {
     // `u16` StyleId's NSTYLE_MAX.
     assert_eq!(NSTYLE, 1024);
     assert_eq!(NSTYLE_MAX, 1 << 16);
-    // The arena a `read(2)` lands in, and the read that fills it.
+    // The arena the echo is parsed in, and what one `read(2)` returns.
     assert_eq!(ARENA, 1 << 20);
     assert_eq!(READ_CHUNK, 4096);
 }

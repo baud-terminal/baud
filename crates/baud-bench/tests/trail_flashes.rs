@@ -20,7 +20,7 @@
 
 use baud_bench::flash::{Census, Outcome, Rate, Report, Scale, Transitions};
 use baud_core::{CursorStyle, Owned, Term};
-use baud_domain::{BytePos, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, Cols, Row, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::effect::{Effect, Ignition, Seed, Vfx};
 use baud_render::{
@@ -92,8 +92,11 @@ fn count(theme: &Theme, kind: Kind, bytes: &[u8]) -> (Report, usize) {
     }
     text.extend_from_slice(b"\x1b[?25l");
     text.extend_from_slice(bytes);
-    t.write_at(BytePos::ZERO, &text);
-    t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&text),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let (w, h) = r.pixel_size();
     let mut px = vec![0u32; usize::try_from(w.value() * h.value()).unwrap()];
     {

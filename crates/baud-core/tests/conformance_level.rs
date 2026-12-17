@@ -196,8 +196,11 @@ fn the_announcers_designate_at_level_three_and_above() {
 /// Feed `bytes` in reads of `n`, as a pty would split them.
 fn feed_in(t: &mut Term<'_>, bytes: &[u8], n: usize) {
     for chunk in bytes.chunks(n) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

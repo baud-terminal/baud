@@ -462,8 +462,16 @@ fn main() {
     }
     eprintln!("ambiguous width: {:?}", t.ambiguous_width());
 
+    // **The slot a read lands in, made once here and lent to each read**
+    // ([`one_read`], the function the counter gate counts), so its allocation
+    // and its zero fill are no read's.
+    let chunk: usize = std::env::var("CHUNK")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(READ_CHUNK);
+    let mut slot = vec![0u8; chunk];
     let quiet = baud_bench::warm::quiet_begin(baud_bench::warm::Load::Cores);
-    let (fed, per_rep) = timed(&mut t, &data, reps);
+    let (fed, per_rep) = timed(&mut t, &data, &mut slot, reps);
     // A run whose own cores were shared voids: it prints no rate.
     if quiet.end().is_err() {
         std::process::exit(1);
@@ -587,6 +595,10 @@ fn main() {
     }
 }
 
+/// **What a timed run gives back**: the bytes fed, and each rep's seconds
+/// and bytes.
+type Timed = (usize, Vec<(f64, usize)>);
+
 /// The timed loop: `reps` passes over `data`, `READ_CHUNK` at a time, each
 /// chunk handed to [`one_read`].
 ///
@@ -602,7 +614,7 @@ fn main() {
 /// `cargo xtask loop-head --fn ingest2::timed` compares this function
 /// between two binaries, and with no `--fn` the parse's, [`one_read`].
 #[inline(never)]
-fn timed(t: &mut Term<'_>, data: &[u8], reps: usize) -> (usize, Vec<(f64, usize)>) {
+fn timed(t: &mut Term<'_>, data: &[u8], slot: &mut [u8], reps: usize) -> Timed {
     let mut fed = 0usize;
     let mut per_rep = Vec::with_capacity(reps);
     for _ in 0..reps {
@@ -619,6 +631,7 @@ fn timed(t: &mut Term<'_>, data: &[u8], reps: usize) -> (usize, Vec<(f64, usize)
             let n = chunk.min(data.len() - at);
             one_read(
                 std::hint::black_box(&mut *t),
+                std::hint::black_box(&mut slot[..n]),
                 std::hint::black_box(&data[at..at + n]),
             );
             at += n;
@@ -630,30 +643,34 @@ fn timed(t: &mut Term<'_>, data: &[u8], reps: usize) -> (usize, Vec<(f64, usize)
 }
 
 /// One read handed to the core, as the app's read path hands it: the bytes
-/// written where a read lands, then parsed.
+/// copied into the slot a read lands in, then parsed there.
 ///
 /// **The function the counter gate counts** (`[gate.ingest]` in
 /// `tools/perf-budgets.toml`), summed over a rep's reads. Out of line, and
-/// `timed` passes both arguments through `black_box`, so nothing of the
+/// `timed` passes its arguments through `black_box`, so nothing of the
 /// harness around it -- the loop, the clock, the chunk size's lookup, any
 /// value it keeps -- is counted or compiled into it. What the harness hands
 /// it, the bytes and where each read ends, is still what it parses.
 ///
-/// **The chunk is written into the arena and then parsed, which is what a
-/// `read(2)` does.** Parsing the recording in place instead -- placed once,
-/// never re-copied -- was tried and is *slower*: 509-518 against 517-525,
-/// because 327 KB exceeds a 128 KB L1 and every block takes misses, where a
-/// real read leaves its 4096 bytes hot. The copy is not a cost baud pays in
-/// production, but it reproduces the cache state baud parses in, and the
-/// faster number is the one that models nothing.
+/// **The chunk is copied into the slot and then parsed there, as the app's
+/// read path copies each read into `Pace`'s slot.** Parsing the recording in
+/// place instead -- placed once, never re-copied -- was tried and is
+/// *slower*: 509-518 against 517-525, because 327 KB exceeds a 128 KB L1 and
+/// every block takes misses, where a real read leaves its 4096 bytes hot. The
+/// copy is the pty-to-grid hop's one copy, which the app still pays a byte a
+/// byte in, and it reproduces the cache state baud parses in: the faster
+/// number is the one that models nothing.
 ///
-/// The parse itself is zero-copy either way: `feed` borrows the arena and
-/// `put_ascii_run` blits straight out of it.
+/// The parse itself is zero-copy either way: `Term::feed_slot` parses the
+/// slot where it lies and `put_ascii_run` blits straight out of it.
 #[inline(never)]
-fn one_read(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
+fn one_read(t: &mut Term<'_>, slot: &mut [u8], bytes: &[u8]) {
+    slot.copy_from_slice(bytes);
+    // The harness alone copies each read into the slot and feeds none of it.
+    #[cfg(feature = "harness-only")]
+    let _ = t;
     #[cfg(not(feature = "harness-only"))]
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(slot, BytePos::ZERO, baud_domain::HostTime::ZERO);
 }
 
 /// **The arm this binary is built as is the scan `baud-core` runs, or it

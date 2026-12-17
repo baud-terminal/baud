@@ -8,7 +8,7 @@
 //! read at 1.19:1 and its links (bold cyan) at 1.09:1.
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, ReadLen, Row, WinSize};
+use baud_domain::{BytePos, Chan, Row, WinSize};
 use baud_render::{Argb, MODUS_OPERANDI, Theme, Video, dark_palette, light_palette, xterm_palette};
 
 fn lin(c: Chan) -> f64 {
@@ -107,8 +107,11 @@ fn captured_listings_read_at_six_to_one_under_the_light_theme() {
     };
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, &rec);
-    t.feed(BytePos::ZERO, ReadLen::from_index(rec.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&rec),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let worst = |theme: &Theme| {
         let mut n = 0;
         let mut worst = f64::MAX;

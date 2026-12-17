@@ -14,7 +14,7 @@ mod support;
 
 use baud_core::{ColorWord, Owned, Term};
 use baud_domain::themefile::{CellPaint, kitty};
-use baud_domain::{BytePos, Chan, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Col, Cols, Row, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::{
     Argb, Blend, Damage, Hover, Look, PxSize, Renderer, Resolved, Scroll, Scroller, Stack, Theme,
@@ -56,8 +56,11 @@ fn renderer<'f>(faces: &'f [Face<'f>], ws: &WinSize) -> Renderer<'f, 'f> {
 }
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// A screen with a default cell, a coloured one, palette 0 and 7, and a

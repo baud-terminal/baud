@@ -312,8 +312,7 @@ pub struct FolderEvent {
 /// let mut owned = baud_core::Owned::new(&ws);
 /// let mut t = baud_core::Term::new(owned.storage(), &ws);
 /// let bytes = b"\x1b]133;C;cmdline=ssh\\ h\x07";
-/// t.write_at(BytePos::ZERO, bytes);
-/// t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+/// t.feed_slot(&mut bytes.to_vec(), BytePos::ZERO, baud_domain::HostTime::ZERO);
 /// let m = t.take_record().marks().iter().next().expect("the C");
 /// let end = bytes.len() - 1;
 /// let back = MarkBack::Within(MarkLen::between(BytePos::ZERO, m.at()));
@@ -564,6 +563,11 @@ pub enum Renumbered {
 }
 
 /// **What one read did**, from [`crate::Term::take_record`].
+///
+/// **Its positions are compared, and none indexes a slot**: a
+/// [`FolderEvent`]'s or a [`MarkEvent`]'s place is a number in the read's
+/// numbering, kept past the slot's return, and only weighed against the
+/// bounds of the part that fed it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ReadRecord {
     start: At,

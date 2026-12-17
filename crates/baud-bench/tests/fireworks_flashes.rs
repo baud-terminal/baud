@@ -28,7 +28,7 @@
 
 use baud_bench::flash::{Census, Outcome, Rate, Report, Scale};
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::effect::Seed;
 use baud_render::fireworks::{self, BAUD, Form, HOLD, ITERM2, Look, ORIGINS, Show};
@@ -147,8 +147,11 @@ fn count_run(
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
     let hide = b"\x1b[?25l";
-    t.write_at(BytePos::ZERO, hide);
-    t.feed(BytePos::ZERO, ReadLen::from_index(hide.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(hide),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let (w, h) = r.pixel_size();
     let side = |p: Px| f32::from(u16::try_from(p.value()).unwrap());
     let at = Pt {

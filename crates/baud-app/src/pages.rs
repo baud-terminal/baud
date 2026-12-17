@@ -99,7 +99,7 @@ fn give_back(pages: &mut [u8]) -> PagesBack {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use baud_core::{BytePos, Owned, ReadLen, Term, WinSize};
+    use baud_core::{BytePos, Owned, Term, WinSize};
     use baud_domain::{Chan, DecodeBudget, DecodeProgress, ImageBudget, ImagePx, KittyId};
 
     /// A read, as the drivers' are at most.
@@ -109,8 +109,11 @@ pub(crate) mod tests {
     /// finish any deferred decode.
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
         for chunk in bytes.chunks(READ) {
-            t.write_at(BytePos::ZERO, chunk);
-            t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(chunk),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             t.clear_reply();
         }
         while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}

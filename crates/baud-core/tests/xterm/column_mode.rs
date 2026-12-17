@@ -47,8 +47,11 @@ fn text_of(cells: &[PackedCell]) -> String {
 }
 
 fn feed(t: &mut Term<'_>, b: &[u8]) {
-    t.write_at(BytePos::ZERO, b);
-    t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// What a test reads back: the screen's text, the cursor, the width, the
@@ -121,8 +124,8 @@ fn honour_into(t: &mut Term<'_>, program: &[u8], cuts: &[usize]) {
     for &to in cuts.iter().chain(core::iter::once(&program.len())) {
         let chunk = &program[from..to];
         from = to;
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let mut slot = chunk.to_vec();
+        let _ = t.feed_slot(&mut slot, BytePos::ZERO, baud_domain::HostTime::ZERO);
         while let Some(rest) = t.take_held() {
             let rows = t.geometry().1;
             let cols = t.requested_width().expect("a held read asked").ws_col();
@@ -131,7 +134,7 @@ fn honour_into(t: &mut Term<'_>, program: &[u8], cuts: &[usize]) {
                 ws_col: cols,
             };
             assert_eq!(t.resize_page(&ws), Resized::Ok, "the room is provisioned");
-            t.feed(rest.at, rest.len);
+            let _ = t.feed_slot(&mut slot, rest.at, baud_domain::HostTime::ZERO);
         }
     }
     let (bytes, _) = t.amplification();
@@ -670,7 +673,7 @@ fn decscpp_answer_tells_no_line() {
     let answer = t.resize_page_with(&ws, &mut |r| told.push(r));
     assert_eq!(answer, (Resized::Ok, Following::Followed));
     assert!(told.is_empty(), "{told:?}");
-    t.feed(rest.at, rest.len);
+    let _ = t.feed_slot(&mut program.to_vec(), rest.at, baud_domain::HostTime::ZERO);
     assert_eq!(t.geometry().0, Cols::of_index(132));
 }
 
@@ -753,7 +756,7 @@ fn ncsm_deccolm_answer_tells_no_line() {
             ws_col: 132,
         };
         let answer = t.resize_page_with(&ws, &mut |r| told.push(r));
-        t.feed(rest.at, rest.len);
+        let _ = t.feed_slot(&mut program.to_vec(), rest.at, baud_domain::HostTime::ZERO);
         let row = |y| text_of(t.row(Row::from_index(y)).expect("a row on the grid"));
         let page = [row(22), row(23)];
         (answer.0, told.len(), page, t.geometry().0)
@@ -831,7 +834,11 @@ fn a_held_reads_tail_ends_at_the_request() {
     t.set_width_hold(WidthHold::On);
     feed(&mut t, b"\x1b[1;1H\x1b[132$|\x1b[?25l\x1b[5;5H");
     let rest = t.take_held().expect("held");
-    t.feed(rest.at, rest.len);
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[1;1H\x1b[132$|\x1b[?25l\x1b[5;5H"),
+        rest.at,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.placed_cursor(), None);
     feed(&mut t, b"\x1b[?25h\x1b[3;3H");
     feed(&mut t, b"\x1b[?25l");
@@ -872,8 +879,11 @@ fn resumed(hold: WidthHold, start: WinSize, program: &[u8], cuts: &[usize]) -> R
     for &to in cuts.iter().chain(core::iter::once(&program.len())) {
         let chunk = &program[from..to];
         from = to;
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         while let Some(rest) = t.take_held() {
             assert!(
                 holds.len() < 8,
@@ -885,7 +895,11 @@ fn resumed(hold: WidthHold, start: WinSize, program: &[u8], cuts: &[usize]) -> R
             };
             assert_eq!(t.resize_page(&ws), Resized::Ok, "the room is provisioned");
             holds.push(t.geometry().0);
-            t.feed(rest.at, rest.len);
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(chunk),
+                rest.at,
+                baud_domain::HostTime::ZERO,
+            );
         }
     }
     let (r, c) = t.cursor();
@@ -1075,8 +1089,11 @@ fn ris_asks_for_the_width_before_the_first_request() {
             let chunk = &program[from..i];
             from = i + 1;
             let before = t.width_requests();
-            t.write_at(BytePos::ZERO, chunk);
-            t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(chunk),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             // As the macOS app does: a held read is resized at the
             // request, and any other request after the read.
             while let Some(rest) = t.take_held() {
@@ -1085,7 +1102,11 @@ fn ris_asks_for_the_width_before_the_first_request() {
                     ws_col: t.requested_width().expect("asked").ws_col(),
                 };
                 assert_eq!(t.resize(&ws), Resized::Ok);
-                t.feed(rest.at, rest.len);
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(chunk),
+                    rest.at,
+                    baud_domain::HostTime::ZERO,
+                );
             }
             if t.width_requests() != before {
                 let ws = WinSize {

@@ -46,8 +46,11 @@ fn the_designator_is_consumed_not_printed() {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, b"ab\x1b=cd");
-    t.feed(BytePos::ZERO, ReadLen::from_index((b"ab\x1b=cd").len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"ab\x1b=cd"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.keypad(), KeypadMode::Application);
     assert_eq!(t.cursor().1.index(), 4, "abcd is four columns, not five");
 }
@@ -70,8 +73,11 @@ fn keypad_mode_is_chunk_invariant() {
         let mut i = 0;
         while i < seq.len() {
             let n = chunk.min(seq.len() - i);
-            t.write_at(BytePos::ZERO, &seq[i..i + n]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&seq[i..i + n]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             i += n;
         }
         assert_eq!(t.keypad(), KeypadMode::Numeric, "at chunk {chunk}");
@@ -257,8 +263,11 @@ fn xtversion_is_chunk_invariant() {
         let mut i = 0;
         while i < seq.len() {
             let n = chunk.min(seq.len() - i);
-            t.write_at(BytePos::ZERO, &seq[i..i + n]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&seq[i..i + n]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             i += n;
         }
         assert_eq!(t.reply(), &whole[..], "differed at chunk {chunk}");

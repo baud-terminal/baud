@@ -33,8 +33,11 @@ fn term(f: impl FnOnce(&mut Term<'_>)) {
 
 /// One read: what it answered and the bytes it held.
 fn read(t: &mut Term<'_>, bytes: &[u8]) -> (Vec<u8>, Option<Vec<u8>>) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let rest = t
         .take_held()
         .map(|r| bytes[r.at.index()..r.at.index() + r.len.index()].to_vec());

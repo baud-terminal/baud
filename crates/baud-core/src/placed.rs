@@ -43,7 +43,7 @@
 //! seven times in helix's capture and seventeen in vim's.
 //!
 //! **A read boundary is what the tail is for.** The move and the hide can
-//! arrive in two reads, or be cut by one, and the arena holds only the read
+//! arrive in two reads, or be cut by one, and the slot holds only the read
 //! being parsed. So the stream's last bytes before it are kept, one short copy
 //! a read, and the look-back reads through them -- the same answer at any read
 //! size, which the tests hold at one byte. The window is [`TAIL`] bytes ending
@@ -115,7 +115,7 @@ pub(crate) struct Placement {
     /// The stream's last bytes before the read being parsed, as many as a
     /// look-back can reach: `NUL` before the first, which none matches.
     tail: [StreamByte; TAIL - 1],
-    /// Where the read being parsed starts in the arena.
+    /// Where the read being parsed starts in its slot.
     read: BytePos,
 }
 
@@ -144,7 +144,7 @@ impl Placement {
     }
 
     /// The byte `k` before the one at `at` in the stream: from the read in
-    /// the arena, or before it, from the tail -- and nothing past [`TAIL`]
+    /// its slot, or before it, from the tail -- and nothing past [`TAIL`]
     /// bytes, even where the read holds more, so the window is the stream's
     /// and not the read's.
     fn back(&self, arena: &[u8], at: BytePos, k: ReadLen) -> Option<StreamByte> {

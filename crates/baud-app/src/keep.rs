@@ -713,7 +713,7 @@ pub(crate) fn snap_live(term: &mut Term<'_>) -> bool {
 #[cfg(test)]
 mod highlight_tests {
     use baud_core::{CellAt, MouseButton, MouseEvent, MouseKind, MouseMods, Owned, Term};
-    use baud_domain::{BytePos, Col, ReadLen, Row, Rows, WinSize};
+    use baud_domain::{BytePos, Col, Row, Rows, WinSize};
     use baud_render::{Highlight, Region, Scrolled};
 
     const WS: WinSize = WinSize {
@@ -722,8 +722,11 @@ mod highlight_tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// A cell by column and row, zero-based.
@@ -873,7 +876,7 @@ mod highlight_tests {
 mod counts_tests {
     use super::{Counts, Numbered};
     use baud_core::{Owned, Screen, Term};
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     const WS: WinSize = WinSize {
         ws_col: 20,
@@ -881,8 +884,11 @@ mod counts_tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// **A numbering that clamps the primary's count at the session's
@@ -938,12 +944,15 @@ mod reselect_tests {
     use super::{Before, Carry, Counts, followed, kept_across_resize_owing, stale_in_moved_rows};
     use crate::find::Finding;
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, Codepoint, ReadLen, Row, Rows, WinSize};
+    use baud_domain::{BytePos, Codepoint, Row, Rows, WinSize};
     use baud_render::Scrolled;
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// **A re-cut inside the turn re-selects the find's match after the

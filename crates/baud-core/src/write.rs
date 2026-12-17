@@ -764,7 +764,7 @@ pub(crate) fn act<M: crate::bands::BandMode>(
         // **Each byte is read as the graph read it.** Under ISO 8859-1 the
         // graph reads a GR byte in a sequence as its 7-bit byte (`graph::one`,
         // `[[source: williams]]` 462), so `BF` is named `Marker` as `?` is and
-        // `A1` `Inter` as `!` is, and these arms read the arena:
+        // `A1` `Inter` as `!` is, and these arms read the read's bytes:
         // `Marker::from_private` names `BC-BF` beside `3C-3F`, and `Inter`
         // stores the 7-bit byte, the one path a GR intermediate takes, since
         // `fast_esc` and `fast_csi` collect only `20-2F`, so `Csi`'s readers

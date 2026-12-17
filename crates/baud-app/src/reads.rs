@@ -99,6 +99,9 @@ pub fn feed_parts<'r, T: Part>(
 /// verdict when its bytes are fed, not under the read that released it
 /// ([`paced`]'s `took`).
 pub struct Pace<T = ()> {
+    /// **The slot a read is parsed in**, refilled for each read and never
+    /// zeroed again.
+    slot: Vec<u8>,
     held: std::collections::VecDeque<(Vec<u8>, T)>,
     /// **The bytes `held` holds, all its reads together**, kept as each
     /// read is held and as the reads are taken to be fed.
@@ -244,6 +247,7 @@ pub const HELD_MAX: usize = 4 << 20;
 impl<T: Copy> Pace<T> {
     pub fn new() -> Pace<T> {
         Pace {
+            slot: Vec::new(),
             held: std::collections::VecDeque::new(),
             held_len: ReadLen::ZERO,
             until: None,
@@ -818,7 +822,8 @@ fn paced_one<T: Part>(
         pace.keep(bytes, tag);
         return Fed::Nothing;
     }
-    term.write_at(BytePos::ZERO, bytes);
+    pace.slot.clear();
+    pace.slot.extend_from_slice(bytes);
     // The tag of the part last fed, without its record: a stop that
     // changes nothing of it, a reply hold's or a `?46` one's, pushes no
     // tag of its own unless the core did something in the part (`quiet`).
@@ -875,7 +880,7 @@ fn paced_one<T: Part>(
         let logging = term.log_mode();
         let pen = crate::paths::Pen::of(term);
         let images = crate::vouch::ImagesAt::of(term);
-        term.feed(r.at, ReadLen::from_index(stop - r.at.index()));
+        let _ = term.feed_slot(&mut pace.slot[..stop], r.at, baud_domain::HostTime::ZERO);
         owed(term, sink);
         let held = term.take_held();
         let fed_to = held.map_or(stop, |n| n.at.index());
@@ -1333,10 +1338,16 @@ mod tests {
             if hold {
                 hold_replies(&mut t);
             }
-            t.write_at(BytePos::ZERO, rich);
-            t.feed(BytePos::ZERO, ReadLen::from_index(rich.len()));
-            t.write_at(BytePos::ZERO, query);
-            t.feed(BytePos::ZERO, ReadLen::from_index(query.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(rich),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(query),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let one = t.reply().to_vec();
             t.clear_reply();
             let mut child = Vec::new();
@@ -1374,8 +1385,11 @@ mod tests {
         let mut s = Owned::new(&WS);
         let mut t = Term::new(s.storage(), &WS);
         hold_replies(&mut t);
-        t.write_at(BytePos::ZERO, rich);
-        t.feed(BytePos::ZERO, ReadLen::from_index(rich.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(rich),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut child = Vec::new();
         let took = feed_parts(
             &mut t,
@@ -1451,8 +1465,11 @@ mod tests {
         let mut t = Term::new(s.storage(), &WS);
         t.set_logging(baud_core::Logging::On);
         let setup = b"\x1b[2;5r\x1b[3H";
-        t.write_at(BytePos::ZERO, setup);
-        t.feed(BytePos::ZERO, ReadLen::from_index(setup.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(setup),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let _ = t.take_record();
         let took = feed_parts(
             &mut t,
@@ -1500,8 +1517,11 @@ mod tests {
         let mut t = Term::new(s.storage(), &WS);
         t.set_default_palette(&[(0x12, 0x34, 0x56); 256]);
         let earlier = b"\x1b[5n".repeat(57);
-        t.write_at(BytePos::ZERO, &earlier);
-        t.feed(BytePos::ZERO, ReadLen::from_index(earlier.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&earlier),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(t.reply().len(), 228, "the answers are pending");
         let before = t.reply_counts().overflows;
         let read = b"\x1b]4;1;?\x07\x1b]4;2;?\x1b\\";
@@ -2802,8 +2822,11 @@ mod tests {
             let mut t = Term::new(s.storage(), &WS);
             t.set_notice_support(Some(support));
             let posts = b"\x1b]99;i=a;one\x1b\\\x1b]99;i=b;two\x1b\\";
-            t.write_at(BytePos::ZERO, posts);
-            t.feed(BytePos::ZERO, ReadLen::from_index(posts.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(posts),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let a = t.notices().next().expect("one").token;
             t.clear_notices();
             t.set_notice_hold(baud_core::NoticeHold::On);
@@ -3059,8 +3082,11 @@ mod tests {
         assert_eq!(pace.idle(&t), Idle::Yes, "a fresh pace");
         // A reply queued between calls: owed, and handed on by a call
         // with no read.
-        t.write_at(BytePos::ZERO, b"\x1b[5n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(4));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"\x1b[5n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(pace.idle(&t), Idle::No, "a reply owed");
         let mut out = Vec::new();
         let now = Instant::now();
@@ -3159,8 +3185,11 @@ mod tests {
         let mut s = Owned::new(&WS);
         let mut t = Term::new(s.storage(), &WS);
         let read = b"\x1b[5n".repeat(63);
-        t.write_at(BytePos::ZERO, &read);
-        t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&read),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(t.reply().len(), 252, "the answers are pending");
         let before = t.reply_counts().overflows;
         let mut child = Vec::new();

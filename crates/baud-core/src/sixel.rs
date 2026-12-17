@@ -191,7 +191,7 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
         // reached, which the fill may pass.
         //
         // **The pictures already stored take what a shared body redefined
-        // at the read's end** (`SixelStream::recolour`, in `Term::feed`),
+        // at the read's end** (`SixelStream::recolour`, in `Term::feed_slot`),
         // once for every body of the read.
         let Some((id, w, h)) = self.strs.sixel.finish_deferring(self.images) else {
             return;

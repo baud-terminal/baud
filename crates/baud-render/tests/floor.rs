@@ -10,7 +10,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, Col, Cols, ReadLen, Row, Rows, StyleWord, WinSize};
+use baud_domain::{BytePos, Chan, Col, Cols, Row, Rows, StyleWord, WinSize};
 use baud_font::Face;
 use baud_render::{
     Argb, Backdrop, Blend, BlinkPhases, BlockCursor, Floor, Hilite, Line, Pictured, Pictures,
@@ -67,8 +67,11 @@ fn cells(theme: Theme, sgrs: &[String]) -> Vec<(String, StyleWord, (Argb, Argb),
         bytes.extend_from_slice(format!("\x1b[0;{sgr}mX").as_bytes());
     }
     assert!(sgrs.len() < usize::from(WS.ws_col) * usize::from(WS.ws_row));
-    t.write_at(BytePos::ZERO, &bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut table = vec![Resolved::default(); t.styles().one().len()];
     r.resolve_styles_into(&t, &mut table);
     let mut out = Vec::new();
@@ -300,8 +303,11 @@ fn replayed(theme: Theme, bytes: &[u8]) -> Vec<((Argb, Argb), Resolved)> {
     .unwrap();
     let mut s = Owned::new(&WS);
     let mut t = Term::new(s.storage(), &WS);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut table = vec![Resolved::default(); t.styles().one().len()];
     r.resolve_styles_into(&t, &mut table);
     let mut out = Vec::new();
@@ -364,8 +370,11 @@ fn black_text_on_a_black_page_set_by_osc_11_is_lifted() {
     let mut s = Owned::new(&WS);
     let mut t = Term::new(s.storage(), &WS);
     let bytes = b"\x1b]11;rgb:00/00/00\x07\x1b[30mX";
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut table = vec![Resolved::default(); t.styles().one().len()];
     r.resolve_styles_into(&t, &mut table);
     let slot = table[t.row(Row::from_index(0)).expect("a row on the grid")[0]
@@ -526,8 +535,11 @@ fn text_the_dim_makes_unreadable_on_herdrs_themes_is_lifted() {
     let (mut below, mut below3, mut lifted, mut asked_set) = (0usize, 0usize, 0usize, 0usize);
     let mut beyond = 0usize;
     for chunk in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut table = vec![Resolved::default(); t.styles().one().len()];
         r.resolve_styles_into(&t, &mut table);
         for y in 0..usize::from(WS.ws_row) {
@@ -1000,8 +1012,11 @@ fn box_drawing_is_drawn_as_asked_and_block_elements_are_floored() {
         for g in glyphs {
             bytes.extend(format!("{g} ").into_bytes());
         }
-        t.write_at(BytePos::ZERO, &bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut frames = Vec::new();
         for floor in [Floor::DEFAULT, Floor::Off] {
             r.set_theme(Theme {
@@ -1072,8 +1087,11 @@ fn a_bar_cursor_on_a_line_takes_the_floored_colour() {
             let mut s = Owned::new(&WS);
             let mut t = Term::new(s.storage(), &WS);
             let bytes = format!("\x1b[38;2;21;22;27m{g}\x1b[1;1H{shape}\x1b[?25h").into_bytes();
-            t.write_at(BytePos::ZERO, &bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let mut canvas = support::Canvas::for_renderer(&r);
             support::paint(&mut r, &mut t, &mut canvas, baud_render::Damage::Full);
             // The cursor's own pixels: a bar's column 0 on the cell's top
@@ -1243,8 +1261,11 @@ fn every_capture_moves_only_text_the_dim_made_unreadable() {
         let mut t = Term::new(s.storage(), &WS);
         let (mut moved, mut lines, mut glass_lines) = (0, 0, 0);
         for chunk in bytes.chunks(support::CHUNK) {
-            t.write_at(BytePos::ZERO, chunk);
-            t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(chunk),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let mut table = vec![Resolved::default(); t.styles().one().len()];
             r.resolve_styles_into(&t, &mut table);
             let mut pictures = Pictures::new();

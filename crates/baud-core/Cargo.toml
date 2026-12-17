@@ -80,8 +80,9 @@ alloc = ["baud-domain/alloc"]
 # Histograms of how often each bulk path is *entered*, which is the question
 # a throughput number cannot answer.
 diag = []
-# The bytes `Term::write_at` copies into the arena, counted once a read and
-# read through `Term::copied`; off, the field and its add do not exist.
+# The bytes `Term::write_at` copies into the arena for the echo, counted once
+# a call and read through `Term::copied`; a slot fed with `Term::feed_slot`
+# adds none. Off, the field and its add do not exist.
 copy-counts = []
 ceiling-no-write = []
 # The single-character decode stubbed: with `ceiling-no-write` it brackets

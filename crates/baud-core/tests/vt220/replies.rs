@@ -103,8 +103,11 @@ fn cpr_round_trips_through_cup() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     let feed = |t: &mut Term, b: &[u8]| {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     feed(&mut t, b"\x1b[9;40H\x1b[6n");
     let report = t.reply().to_vec();
@@ -163,8 +166,11 @@ fn clear_reply_empties_the_buffer() {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, b"\x1b[5n");
-    t.feed(BytePos::ZERO, ReadLen::from_index((b"\x1b[5n").len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[5n"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 
     assert_eq!(t.reply(), b"\x1b[0n");
     t.clear_reply();
@@ -351,8 +357,11 @@ fn cpr_round_trips_from_a_full_line() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     let feed = |t: &mut Term, b: &[u8]| {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     feed(&mut t, &full);
     feed(&mut t, b"\x1b[6n");

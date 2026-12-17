@@ -232,9 +232,7 @@ mod heap {
 mod checks {
     use crate::heap::{self, Heap};
     use baud_core::{Owned, Term};
-    use baud_domain::{
-        BytePos, Col, Cols, ImageBudget, PackedCell, ReadLen, Row, Rows, WinSize, Wrap,
-    };
+    use baud_domain::{BytePos, Col, Cols, ImageBudget, PackedCell, Row, Rows, WinSize, Wrap};
     use baud_font::{Face, Px};
     use baud_present_macos::journal::{SetIx, Wheel};
     use baud_present_macos::screens::{Built, Screens};
@@ -299,8 +297,11 @@ mod checks {
     ));
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// A theme that finds pictures drawn in text: the app's dimmed

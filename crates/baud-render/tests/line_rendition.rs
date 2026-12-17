@@ -8,7 +8,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Codepoint, Col, ReadLen, Row};
+use baud_domain::{BytePos, Codepoint, Col, Row};
 use baud_font::Face;
 use baud_render::{Caret, Composition, Damage, Measure, Renderer, Resolved, StyleStamp};
 use support::*;
@@ -16,8 +16,11 @@ use support::*;
 fn draw(r: &mut Renderer<'_, '_>, bytes: &[u8]) -> Canvas {
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut c = Canvas::for_renderer(r);
     paint(r, &mut t, &mut c, Damage::Full);
     c
@@ -163,8 +166,11 @@ fn a_rendition_change_repaints_its_row() {
         "\x1b[4;1H\x1b#4ab",
         "\x1b[2J",
     ] {
-        t.write_at(BytePos::ZERO, step.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(step.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(step.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         paint(&mut inc, &mut t, &mut a, Damage::Incremental);
         paint(&mut full, &mut t, &mut b, Damage::Full);
         assert!(a.pixels == b.pixels, "{step:?}: incremental against full");
@@ -229,8 +235,11 @@ fn a_selection_on_a_sized_line_copies_its_characters() {
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let bytes = b"\x1b[2;1H\x1b#6hello world\x1b[3;1Hhello world";
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let view = t.viewport();
     let pick = |y: usize, x: usize| {
         let row = Row::from_index(y);
@@ -300,8 +309,11 @@ fn an_encircled_ring_is_drawn_at_the_line_s_size() {
 
 /// Feeds `bytes` to `t`.
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// The cell path's walk of the sized lines over `t`'s window, as a frame

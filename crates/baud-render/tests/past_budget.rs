@@ -30,7 +30,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Codepoint, Cols, GlyphId, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Codepoint, Cols, GlyphId, Rows, WinSize};
 use baud_font::var::{Fixed, Variation};
 use baud_font::{Face, Phase, Scale, Tag};
 use baud_render::{
@@ -429,8 +429,11 @@ fn painted(text: &str) -> (Vec<u32>, usize) {
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
     let bytes = format!("{text}\x1b[?25l");
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut c = support::Canvas::for_renderer(&r);
     support::paint(&mut r, &mut t, &mut c, Damage::Full);
     let bg = c.pixels[c.pixels.len() - 1];

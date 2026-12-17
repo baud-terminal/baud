@@ -126,8 +126,11 @@ fn the_blink_rates_are_the_same_at_every_read_size() {
         let mut s = Owned::new(&ws);
         let mut t = Term::new(s.storage(), &ws);
         for r in reads {
-            t.write_at(BytePos::ZERO, r);
-            t.feed(BytePos::ZERO, ReadLen::from_index(r.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(r),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         (support::screen(&t), t.reply().to_vec())
     };

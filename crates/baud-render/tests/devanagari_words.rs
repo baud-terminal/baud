@@ -10,7 +10,7 @@
 //! nothing fetched, on the face the default stack draws Hindi from.
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, Cols, Row, Rows, WinSize};
 use baud_font::var::{Fixed, Variation};
 use baud_font::{Face, Tag};
 use baud_render::{
@@ -79,8 +79,11 @@ impl<'f, 'a> Scene<'f, 'a> {
         let mut owned = Owned::new(&self.ws);
         let mut t = Term::new(owned.storage(), &self.ws);
         setup(&mut t);
-        t.write_at(BytePos::ZERO, bytes.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let (w, h) = self.r.pixel_size();
         let n = usize::try_from(w.value() * h.value()).unwrap();
         let mut px = vec![0u32; n];
