@@ -164,6 +164,9 @@ in
     pkgs.git-cliff
     # A history rewrite runs from the shell as well.
     pkgs.git-filter-repo
+    # `test:signatures` reads each commit's signature with gpg itself
+    # (`cargo xtask signatures`).
+    pkgs.gnupg
     # The `warm` process watches the tree through watchexec
     # (`tools/scripts/warm.sh watch`).
     pkgs.watchexec
@@ -718,6 +721,17 @@ in
       after = [ "test:fmt" ];
     };
 
+    # **Every commit the tree adds to development carries a good signature**
+    # (`crates/xtask/src/signatures.rs`): in the merge queue's tree, the
+    # candidate's commits and the queue's merge; in an issue's tree, its
+    # branch's. It reads `development..HEAD` with the shell's gpg and the
+    # keyring of the user it runs as. It builds only xtask, so a plain edge
+    # from fmt, as changelog has.
+    "test:signatures" = {
+      exec = failed "signatures" "cargo xtask signatures";
+      after = [ "test:fmt" ];
+    };
+
     # A `path` dependency that leaves the repository builds on the machine it
     # was written on and nowhere else. Two have already shipped here and both
     # were green -- one by never being built, one by not being a workspace
@@ -762,6 +776,7 @@ in
         "test:sources@completed"
         "test:no-python@completed"
         "test:changelog@completed"
+        "test:signatures@completed"
         "test:clippy@completed"
         "test:check@completed"
         "test:unit@completed"
@@ -828,5 +843,5 @@ in
   # gate alone (`devenv tasks run test:features`, or the by-hand
   # `test:feature-suites`, schedules the chain before it), and that gate's
   # failure exits 0.
-  enterTest = lib.mkForce "devenv tasks run test:gpu-pause test:fmt test:sources test:no-python test:changelog test:clippy test:check test:unit test:bare test:linux test:macos test:audit test:features test:paths test:publish test:perf-gate test:clean-tree";
+  enterTest = lib.mkForce "devenv tasks run test:gpu-pause test:fmt test:sources test:no-python test:changelog test:signatures test:clippy test:check test:unit test:bare test:linux test:macos test:audit test:features test:paths test:publish test:perf-gate test:clean-tree";
 }

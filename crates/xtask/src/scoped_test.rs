@@ -3,7 +3,8 @@
 //! them; this runs each, and exits 1 when any fails, 3 when the scope names
 //! every gate (the caller then runs `devenv test`), 0 otherwise.
 //!
-//! Every run: formatting, sources, no Python, paths and the changelog,
+//! Every run: formatting, sources, no Python, paths, the changelog and the
+//! signatures of the commits `<from>..<to>` adds,
 //! which build nothing. A tree a try already ran clean (`tried`) stops
 //! there when the scope names nothing after it, and runs what it names
 //! otherwise; a `left-out` line runs nothing. Then, as the scope names
@@ -214,6 +215,11 @@ pub fn run(
         out,
         "changelog",
         &Cmd::new(&["cargo", "xtask", "changelog"]),
+    )?;
+    s.step(
+        out,
+        "signatures",
+        &Cmd::new(&["cargo", "xtask", "signatures", *from, *to]),
     )?;
     if tried && !GATES.iter().any(|g| plan.has(g)) {
         return s.end(

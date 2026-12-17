@@ -22,7 +22,7 @@ use xtask::third_party::{self, Mode, Outcome};
 use xtask::{
     changelog, citations, code_map, credits, feature_arms, feature_suites, features,
     features_since, fnv, forbidden, loop_head, no_python, paths, pdf_search, pmc, scoped_test,
-    test_scope, text, vt_table,
+    signatures, test_scope, text, vt_table,
 };
 
 fn main() -> ExitCode {
@@ -115,6 +115,25 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
             let (report, ok) = changelog::check(&log, &cliff)?.report();
             print!("{report}");
             Ok(ExitCode::from(u8::from(!ok)))
+        }
+        ["signatures", rest @ ..] if matches!(rest.len(), 0 | 2) => {
+            let (base, tip) = match rest {
+                [base, tip] => (*base, *tip),
+                _ => (signatures::BASE, "HEAD"),
+            };
+            let range = signatures::Range {
+                base,
+                tip,
+                boundary: signatures::SIGNED_FROM,
+            };
+            let o = signatures::run(
+                &repo()?,
+                signatures::GPG,
+                range,
+                &mut stdout,
+                &mut io::stderr().lock(),
+            )?;
+            Ok(outcome(o))
         }
         ["fnv1a", src, lib, sdig, ldig] => {
             let digest = |p: &str| {
@@ -289,7 +308,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
         _ => {
             eprintln!(
                 "usage: cargo xtask audit | impl-audit <file> | scan-audit [limit] \
-                 | changelog [<context>] | features [--check] | features-since <rev>|--explain \
+                 | changelog [<context>] | signatures [<base> <tip>] | features [--check] | features-since <rev>|--explain \
                  | feature-arms [--since <rev>] | feature-suites | scoped-test <from> <to> \
                  | fnv1a <src> <lib> <sdig> <ldig> \
                  | sources | no-python | citations [--check|--merge <tsv>...] \

@@ -81,7 +81,7 @@
 //!   run every gate.
 //!
 //! The gates that build nothing (formatting, sources, paths, the
-//! changelog, no Python) are the runner's to run every time. A file that no
+//! changelog, no Python, signatures) are the runner's to run every time. A file that no
 //! member holds and no source names is read by no test and adds nothing.
 //! Documentation is a `.md` file or anything under `docs/assets/readme/`.
 

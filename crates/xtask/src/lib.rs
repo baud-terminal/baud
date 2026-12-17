@@ -8,6 +8,8 @@
 //! - `scan-audit [limit]`: the ingest path's scan loops.
 //! - `changelog [<context>]`: every commit reaches the changelog: the whole
 //!   history through git-cliff, or the log on stdin against a context file.
+//! - `signatures [<base> <tip>]`: every commit `<tip>` adds to `<base>`,
+//!   `development..HEAD` when none is named, carries a good signature.
 //! - `fnv1a <src> <lib> <sdig> <ldig>`: the Metal library's digests
 //!   (`tools/scripts/build-metallib.sh`).
 //! - `features [--check]`: docs/guide/features.md, written from
@@ -94,6 +96,7 @@ pub mod repo;
 pub mod scan_audit;
 pub mod scoped_test;
 pub mod sha256;
+pub mod signatures;
 pub mod sources;
 pub mod tarball;
 pub mod test_scope;
