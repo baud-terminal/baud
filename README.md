@@ -81,7 +81,9 @@ their binary under a memory bound, [`tools/scripts/bounded`](tools/scripts/bound
 kills a runaway before the machine has to choose what else to kill, at the size
 [`tools/budgets.toml`](tools/budgets.toml) holds. On Linux, `cargo nextest run` inside
 the user's `runs.slice` is the exception: its test binaries are bounded together, by
-the slice, and not one by one; outside it nextest is refused. A harness
+the slice, and not one by one; outside it, where the user has a `runs.slice`, nextest
+is refused, and with none each test runs under the per-process `ulimit -v` the script
+falls back to. A harness
 that starts cargo or a test binary itself, such as a mutation run in a copied
 tree the runner cannot reach, calls `tools/scripts/bounded --timeout SECS -- COMMAND...`,
 because a timeout on cargo alone leaves the test binary under it running.

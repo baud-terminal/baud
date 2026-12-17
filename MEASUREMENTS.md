@@ -4749,9 +4749,11 @@ the medians differ by 0.31 ms.
 nextest run`, 5 and 3. One message each time, nothing left. The outer's status is 113. The inner's
 is what cargo says, 113 from `cargo test` and 100 from nextest, and the helper passes that on: a
 cargo-shaped parent's 101, under a helper at 4 GiB and an inner at 1, comes back as 101. A kill by
-the outer or its clock leaves no inner watcher or sentinel. On Linux not run, read only: the inner
-`systemd-run --scope` moves the test binary out of the outer's scope, so the outer's cgroup does not
-sum it, and on the fallback an inner `ulimit -v` above the outer's is refused.
+the outer or its clock leaves no inner watcher or sentinel. On Linux not run, read only, and on code
+that has changed since: under `cargo test` the inner `systemd-run --scope` moves the test binary out of
+the outer's scope, so the outer's cgroup does not sum it; under `cargo nextest run` inside runs.slice
+the test binary now gets no scope, stays in the outer's, and is summed; on the fallback an inner
+`ulimit -v` above the outer's is refused.
 
 **Copies of the tree.** A published crate carries neither `scripts/` nor `.cargo/`, and `cargo xtask
 publish --size --verify` stays green: 13 crates. The flake's `src = ./.` holds the file once it is

@@ -66,8 +66,8 @@ watchfile=$state/warm.watch.pid
 token="BAUD_WARM_BUILD=$root"
 
 # The gate's time bound, nextest's 20 periods of 60 s (.config/nextest.toml);
-# a cold build takes about 11 minutes. The memory bound is the gate's too:
-# bounded reads tools/budgets.toml's when nothing replaces it.
+# a cold build takes about 11 minutes. The memory bound is tools/budgets.toml's,
+# which bounded reads when nothing replaces it.
 timeout=1200
 
 usage() {
