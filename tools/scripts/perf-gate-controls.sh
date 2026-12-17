@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # **The counter gate's controls**: `bash tools/scripts/perf-gate-controls.sh
-# [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [old <rev>]`, all but `old` when none is
+# [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [old <rev>]`,
+# all but `old` when none is
 # named. Each shows one thing the gate (`tools/scripts/perf-gate.sh`) must do,
 # against a baseline it sets itself:
 #
@@ -27,6 +28,10 @@
 #     A/A and the control, through a stand-in for valgrind that sleeps a
 #     second, loads nothing, and counts how many run at once: under
 #     `PERF_GATE_JOBS=4`, never more than four, and more than one.
+#   * `fresh`: turn.cat read on a baud-wayland source with a line planted,
+#     then on the base with the clock (`date`) standing in the second the
+#     planted unit's compile began, just after it: baud-wayland, which no
+#     build script reruns, is compiled again.
 #   * `old <rev>`: the gate as it is at <rev>, baseline set and then run on
 #     the `layout` bench, to show what that gate reads of a layout move.
 #
@@ -54,29 +59,33 @@ controls=()
 old=""
 while [ $# -gt 0 ]; do
   case "$1" in
-  aa | rise | layout | missing | crash | spread | jobs) controls+=("$1") ;;
+  aa | rise | layout | missing | crash | spread | jobs | fresh) controls+=("$1") ;;
   old)
     [ $# -ge 2 ] || {
-      echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [old <rev>]' >&2
+      echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [old <rev>]' >&2
       exit 2
     }
     old=$2
     shift
     ;;
   *)
-    echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [old <rev>]' >&2
+    echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [old <rev>]' >&2
     exit 2
     ;;
   esac
   shift
 done
-[ "${#controls[@]}" -gt 0 ] || [ -n "$old" ] || controls=(aa rise layout missing crash spread jobs)
+[ "${#controls[@]}" -gt 0 ] || [ -n "$old" ] || controls=(aa rise layout missing crash spread jobs fresh)
 want() {
   local c
   for c in "${controls[@]}"; do [ "$c" = "$1" ] && return 0; done
   return 1
 }
 
+# The gate's place in the main checkout, where every tree's gate builds.
+common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
+checkout=${common%/.git}
+shared=$checkout/target/perf-gate
 place=$root/target/perf-gate-controls
 mkdir -p "$place/logs"
 exec 8>"$place/lock"
@@ -167,7 +176,12 @@ verdict() {
   fi
 }
 
-if [ "${#controls[@]}" -gt 0 ]; then
+# The base every control but `fresh` reads against.
+based=0
+for c in "${controls[@]}"; do
+  [ "$c" = fresh ] || based=1
+done
+if [ "$based" -eq 1 ]; then
   s=$(gate "$src" "$scratch/base.log" --update --reason "controls: the base")
   [ "$s" -eq 0 ] || {
     cat "$scratch/base.log"
@@ -310,6 +324,49 @@ if want crash; then
     verdict crash ok "the gate failed, the abort named on $named of $all ingest entries, each log kept with valgrind's report"
   else
     verdict crash no "exit $s, the abort named on $named of $all ingest entries, $held kept logs hold valgrind's report"
+  fi
+fi
+
+if want fresh; then
+  unit=crates/baud-wayland/src/lib.rs
+  cp "$src/$unit" "$scratch/unit.base"
+  printf '\n// planted\n' >>"$src/$unit"
+  gate "$src" "$scratch/fresh-plant.log" --only turn.cat >/dev/null
+  cp "$scratch/unit.base" "$src/$unit"
+  # compiled: when the newest of baud-wayland's units in the gate's cargo
+  # target began its compile, as seconds with a fraction.
+  compiled() { find "$shared/cargo" -path '*/build/baud-wayland/*/fingerprint/invoked.timestamp' -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1; }
+  at=$(compiled)
+  d=$scratch/fresh
+  mkdir -p "$d"
+  if [ -n "$at" ]; then
+    sec=${at%.*}
+    frac=${at#*.}000000000
+    ns=$((10#${frac:0:9} + 1))
+    if [ "$ns" -gt 999999999 ]; then
+      sec=$((sec + 1))
+      ns=0
+    fi
+    real=$(command -v date)
+    # The clock the next run reads: the compile's second, a nanosecond after it.
+    cat >"$d/date" <<WRAP
+#!/bin/sh
+case "\$1" in
++%s) echo $sec ;;
++%s.%N) printf '%s.%09d\n' $sec $ns ;;
+*) exec $real "\$@" ;;
+esac
+WRAP
+    chmod +x "$d/date"
+    PATH="$d:$PATH" gate "$src" "$scratch/fresh.log" --only turn.cat >/dev/null
+  fi
+  after=$(compiled)
+  if [ -z "$at" ]; then
+    verdict fresh no "no invoked.timestamp of baud-wayland under $shared/cargo"
+  elif awk -v a="$after" -v b="$at" 'BEGIN { exit !(a > b) }'; then
+    verdict fresh ok "baud-wayland compiled again ($at, then $after), read with the clock in the second its compile began"
+  else
+    verdict fresh no "baud-wayland not compiled again ($at, then $after), read with the clock in the second its compile began"
   fi
 fi
 

@@ -313,8 +313,7 @@ fi
 # counts with it: MEASUREMENTS.md, "The counter gate's build path", has what
 # was read across these paths. So the tree's files (tracked, and new ones git
 # does not ignore) are copied to the main checkout's `target/perf-gate/src`,
-# and the benches are built there, with `target/perf-gate/cargo` kept between
-# runs.
+# and the benches are built there, into `target/perf-gate/cargo`.
 # The baselines are read at that place, so every tree's figures, the merge
 # queue's among them, are like for like with them.
 #
@@ -328,16 +327,11 @@ fi
 # this script exits, and a copy a killed run left is removed before the next
 # one copies.
 #
-# **A file's time is when the place first held its content.** cargo tells
-# what to rebuild by its sources' times, and the trees that share the place
-# hold one file at other times. So `target/perf-gate/built` keeps each
-# file's hash and that time: a file whose hash it holds keeps its time, so
-# a run from another tree rebuilds only what differs, and any other takes
-# the run's start. Only this gate builds into `target/perf-gate/cargo`; a
-# gate that keeps each tree's file times builds into
-# `target/perf-gate/target`. Built into another cargo target, the binaries
-# read every figure the same (MEASUREMENTS.md, "The counter gate's build
-# path").
+# **Every run builds from empty.** The cargo target, `target/perf-gate/cargo`,
+# is removed with the copy, so no binary a run measures was built by another
+# run, from another tree or from a source since changed. The registry's
+# crates are built again too: MEASUREMENTS.md, "The counter gate's build
+# path", has what that costs a run.
 #
 # **One run holds the place at a time.** A run from any tree waits for the
 # one before it to exit, so neither replaces the other's tree or binaries
@@ -368,29 +362,13 @@ if ! flock -n 9; then
   flock 9
 fi
 echo "perf-gate: building at $tree/src"
-rm -rf "$tree/src"
+rm -rf "$tree/src" "$tree/cargo"
 trap 'rm -rf "$work" "$tree/src"' EXIT
 mkdir -p "$tree/src"
 git -C "$root" ls-files -z --cached --others --exclude-standard |
   tar --null -C "$root" -T - -cf - | tar -C "$tree/src" -xf -
-start=$(date +%s)
-(cd "$tree/src" && find . -type f -print0 | xargs -0 -r sha256sum) >"$work/hashes"
-# sha256sum starts the line of a name it escapes with a backslash.
-if ! awk 'substr($0, 1, 1) == "\\" || index($0, "\t") { exit 1 }' "$work/hashes"; then
-  echo "perf-gate: FAIL: a file name in the tree holds a tab, a newline or a backslash"
-  exit 1
-fi
-touch "$tree/built"
-awk -F'\t' -v OFS='\t' -v start="$start" '
-  FILENAME == ARGV[1] { hash[$3] = $1; at[$3] = $2; next }
-  { h = substr($0, 1, 64); p = substr($0, 67); print h, (hash[p] == h ? at[p] : start), p }' \
-  "$tree/built" "$work/hashes" >"$work/built"
-cp "$work/built" "$tree/built"
-cut -f2 "$work/built" | sort -u | while read -r t; do
-  awk -F'\t' -v t="$t" '$2 == t { print $3 }' "$work/built" |
-    (cd "$tree/src" && xargs -d '\n' -r touch -m -d "@$t" --)
-done
 
+building=$SECONDS
 # Each bench a gate names, built once a set of features and copied out, so an
 # entry runs the binary its own features built: `<bench>` with none,
 # `<bench>@<features>` with some. ingest2 always, which the control runs on,
@@ -453,6 +431,7 @@ for k in ingest2 frame@gate-count $(for p in $paths; do benchkey "$p"; done); do
   cp "$bin" "$tree/bins/$k"
   binof[$k]=$tree/bins/$k
 done
+echo "perf-gate: the builds took $((SECONDS - building)) s"
 rustc_now=$(rustc -V)
 rustc_set=$(awk -F'"' '/^rustc *=/ { print $2 }' "$budgets")
 if [ -n "$rustc_set" ] && [ "$rustc_set" != "$rustc_now" ]; then

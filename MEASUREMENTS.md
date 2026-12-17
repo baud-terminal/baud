@@ -5935,10 +5935,11 @@ or `cells_written` differing between arms. None did.
 
 ## The counter gate's build path, Linux x86_64, 2026-12-16
 
-Taken on the AMD Ryzen Threadripper 9980X, NixOS, Linux 7.3.7 for every run
-from the host's boot at 2026-12-16 18:00Z (`uptime -s`): the like-for-like
-reads of f28db1186 and every run of 2026-12-17. Row B's read and the image
-reads may come before it, and their kernel is not recorded.
+Taken on the AMD Ryzen Threadripper 9980X, NixOS, Linux 7.3.7: every read
+below ended after the host's boot at 2026-12-16 18:00:05Z (`uptime -s`), by
+its log's time. The first table's A at 20:17:58Z and B at 20:53:16Z; the
+image table's A at 2026-12-17 00:14:06Z and B after 21:02:28Z; the last
+table's runs on 2026-12-17.
 
 The counter gate (`tools/scripts/perf-gate.sh`) builds its benches in the
 path of the recordings they read, and the path's name, as well as its
@@ -6019,3 +6020,12 @@ line can differ between two runs.
 | cells.cat-1-incremental-cells | 268090809 | 268073417 | -0.006% | 341143 | 340557 | -0.172% | 211569 | 210858 | -0.336% |
 | cells.yes-1-1-incremental-cells | 136694319 | 136691123 | -0.002% | 170640 | 170223 | -0.244% | 91481 | 90976 | -0.552% |
 | cells.yes-3-1-incremental-cells | 47058876 | 47057808 | -0.002% | 62175 | 61982 | -0.310% | 33156 | 32966 | -0.573% |
+
+**A run built from empty.** Every gate run removes its cargo target and
+builds from empty, so no unit a run measures was built by another run.
+One full run of development e41e2ee19 with this gate, under `team run`,
+took 297 s for its builds from empty, against 269 s for one run with the
+cargo target kept; its scope's `memory.peak` was 1,529,671,680 bytes. The
+two runs both passed. Their frame and cells figures differ from each other
+as A and B above do: cells.yes-1-1-incremental's `Ir` is 136,691,123 warm
+and 136,694,319 from empty.
