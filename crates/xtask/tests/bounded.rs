@@ -108,6 +108,8 @@ fn as_the_role() {
         "run-with-hog" => run_with_hog(),
         #[cfg(target_os = "linux")]
         "starts-in-turn" => starts_in_turn(),
+        #[cfg(target_os = "linux")]
+        "hog-says-its-cgroup" => hog_saying_its_cgroup(),
         other => panic!("no role {other}"),
     };
     std::process::exit(code);
@@ -437,6 +439,14 @@ fn says_its_cgroup() -> i32 {
         publish("memory.max", max.trim());
     }
     0
+}
+
+/// A hog that first says its cgroup, published as `cgroup`, so that a test can
+/// name the scope the kernel's kill ends.
+#[cfg(target_os = "linux")]
+fn hog_saying_its_cgroup() -> i32 {
+    publish_own_cgroup();
+    hog(false)
 }
 
 /// This binary in `role` under the script as cargo's runner, in this role's
@@ -1051,6 +1061,117 @@ fn has_runs_slice() -> bool {
         .args(["--user", "cat", "runs.slice"])
         .output()
         .is_ok_and(|o| o.status.success())
+}
+
+/// A systemd unit a test's start made, reset on drop where it was left failed,
+/// so that a failing run of the test leaves no failed unit of its own.
+#[cfg(target_os = "linux")]
+struct OwnUnit(String);
+
+#[cfg(target_os = "linux")]
+impl OwnUnit {
+    /// The unit's load and active states, as `systemctl show` says them.
+    fn states(&self) -> String {
+        let out = Command::new("systemctl")
+            .args(["--user", "show", "--property=LoadState,ActiveState"])
+            .arg(&self.0)
+            .output()
+            .expect("systemctl");
+        let text = String::from_utf8_lossy(&out.stdout);
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// The manager no longer has the unit loaded, within a limit a loaded
+    /// machine meets; its states at the limit if it still has.
+    fn unloaded(&self) -> Result<(), String> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let states = self.states();
+            if states.contains("LoadState=not-found") {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(states);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for OwnUnit {
+    fn drop(&mut self) {
+        let _ = Command::new("systemctl")
+            .args(["--user", "reset-failed"])
+            .arg(&self.0)
+            .output();
+    }
+}
+
+/// **A scope killed at its bound leaves no unit loaded.** Outside a run, the
+/// runner starts a binary in a scope of its own, and the helper its command.
+/// The kernel's kill at the bound fails that scope, and a failed unit stays
+/// loaded, the user's manager reading degraded, until it is reset; so each
+/// scope is collected, and goes once it ends, failed or not.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_scope_killed_at_its_bound_leaves_no_unit_loaded() {
+    if !has_runs_slice() {
+        eprintln!("skipped: no user runs.slice here");
+        return;
+    }
+    /// A start that makes a scope, and how its status reads after the kill.
+    struct Shape {
+        name: &'static str,
+        start: Command,
+        killed: fn(&ExitStatus) -> bool,
+    }
+    let _one = one_hog_at_a_time();
+    let own = scope_of(&fs::read_to_string("/proc/self/cgroup").expect("this cgroup"));
+    let shapes = [
+        Shape {
+            name: "the runner",
+            start: runner(),
+            killed: |s| s.signal() == Some(SIGKILL),
+        },
+        Shape {
+            name: "the helper",
+            start: helper(60, 1024),
+            killed: |s| s.code() == Some(128 + SIGKILL),
+        },
+    ];
+    let mut left = Vec::new();
+    for Shape {
+        name: shape,
+        start,
+        killed,
+    } in shapes
+    {
+        let scratch = Scratch::new();
+        let command = in_role(start, "hog-says-its-cgroup", &scratch);
+        let ended = Running::start(command, &scratch).end(LIMIT);
+        let cgroup = fs::read_to_string(scratch.0.join("cgroup")).expect("the hog ran");
+        let unit = OwnUnit(scope_of(&cgroup).expect("the hog's scope"));
+        assert_ne!(
+            Some(&unit.0),
+            own.as_ref(),
+            "{shape}: this test's own scope"
+        );
+        assert!(
+            killed(&ended.status),
+            "{shape}: {:?} {}",
+            ended.status,
+            ended.err_text()
+        );
+        assert!(
+            scratch.touched() < HOG_CAP,
+            "{shape}: the hog reached its cap"
+        );
+        if let Err(states) = unit.unloaded() {
+            left.push(format!("{shape}: {} {states}", unit.0));
+        }
+    }
+    assert!(left.is_empty(), "loaded after the kill: {left:?}");
 }
 
 /// `bounded --run --` over this binary in `role`, at a bound of 1 GiB, a run
