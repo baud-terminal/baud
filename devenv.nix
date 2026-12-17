@@ -181,7 +181,7 @@ in
   # macOS ships it at /bin/dash; a Linux host may have none.
   # valgrind, for the deterministic counter gate (`tools/scripts/perf-gate.sh`, run
   # by `test:perf-gate`), which counts instructions and simulated cache
-  # misses in the benches' timed loops through callgrind; nixpkgs marks it
+  # misses in the function each gate names through callgrind; nixpkgs marks it
   # broken on aarch64-darwin, and the gate runs on x86-64 Linux.
   ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.dash pkgs.valgrind ];
 
@@ -676,8 +676,9 @@ in
     };
 
     # **The deterministic counter gate**: callgrind's instruction and
-    # simulated cache-miss counts in `ingest2`'s timed loop, one rep of each
-    # recording `tools/perf-budgets.toml` names, against the baselines there,
+    # simulated cache-miss counts in the function each gate names (ingest's
+    # is `ingest2::one_read`, a read at a time), one rep of each recording
+    # `tools/perf-budgets.toml` names, against the baselines there,
     # with an A/A per input and a wrong-name control (`tools/scripts/perf-gate.sh`
     # says what fails and what warns). The baselines are x86_64 Linux's, so
     # on any other host, a Mac with no valgrind among them, the task says it
