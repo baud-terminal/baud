@@ -660,9 +660,9 @@ fn a_composition_that_changed_composes_no_veil() {
         Rows::of_index(ROWS),
         |r, _| {
             r.set_link(bar());
-            r.set_composition(Some(composition("ni")));
+            r.set_composition(Some(&composition("ni")));
         },
-        |r, _| r.set_composition(Some(composition("nih"))),
+        |r, _| r.set_composition(Some(&composition("nih"))),
         b"",
         Counted::Kept,
     );

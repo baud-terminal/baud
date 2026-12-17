@@ -1476,7 +1476,6 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
                 d.pending = Pending::Dirty;
                 d.frame_for = FrameFor::Moment;
             }
-            // A blink flip moves no cell word, so row damage cannot see it.
             crate::timed::Owes::Full => {
                 d.damage = Damage::Full;
                 d.pending = Pending::Dirty;
@@ -3472,7 +3471,9 @@ impl Driver {
         let rows_moved = notice.rows() != self.notice.rows();
         self.renderer.set_notice(notice.codepoints());
         self.notice = notice;
-        self.damage = Damage::Full;
+        if rows_moved {
+            self.damage = Damage::Full;
+        }
         self.pending = Pending::Dirty;
         if let (true, Some((w, h))) = (rows_moved, self.configured) {
             self.configure(w, h);
@@ -4721,7 +4722,7 @@ impl Driver {
         let m = self.renderer.metrics();
         let rect = frame.ime.map(|r| plan::ime_px(r, m.cell_w, m.cell_h));
         self.renderer
-            .set_composition(self.plan_text.preedit.clone());
+            .set_composition(self.plan_text.preedit.as_ref());
         // In the surface's points, "surface local coordinates": the grid
         // begins at the frame's origin past the exit-status strip, and the
         // frame's pixels are the scale's a point (`surface.rs`).
@@ -5795,6 +5796,35 @@ mod tests {
             .find(concat!("d.", "present();"))
             .expect("the loop's present");
         assert!(built < drawn, "the driver is built before it presents");
+    }
+
+    /// **A change of the notice's text on the same rows leaves the frame's
+    /// damage incremental**: the renderer names the notice's rows, so
+    /// `show_notice` sets `Damage::Full` only when the notice's rows
+    /// changed, which a reconfigure draws whole. Read off this file's code,
+    /// its tests left out. The planted control: the same body with the
+    /// assignment unguarded fails the check.
+    #[test]
+    fn a_notice_text_change_with_the_same_rows_is_incremental() {
+        let src = include_str!("linux.rs");
+        let code = src
+            .rsplit_once(concat!("#[cfg(test)]\n", "mod tests {"))
+            .map_or(src, |(c, _)| c);
+        let (_, from) = code
+            .split_once(concat!("fn show_", "notice("))
+            .expect("show_notice");
+        let (body, _) = from.split_once("\n    }\n").expect("its end");
+        let full = concat!("self.damage = ", "Damage::Full;");
+        let guarded = format!("        if rows_moved {{\n            {full}\n        }}");
+        let incremental = |body: &str| {
+            let top = body.lines().any(|l| l == format!("        {full}"));
+            !top && body.contains(&guarded)
+        };
+        assert!(incremental(body), "show_notice: {body}");
+        assert!(
+            !incremental(&body.replacen(&guarded, &format!("        {full}"), 1)),
+            "the planted control: unguarded"
+        );
     }
 
     /// **The keystroke instrument costs nothing when it is off**: every

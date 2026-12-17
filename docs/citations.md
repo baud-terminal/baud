@@ -908,7 +908,7 @@ NSTextInputClient -- the protocol an IME-capable view implements. Apple Inc., 20
 - **URL:** <https://developer.apple.com/tutorials/data/documentation/appkit/nstextinputclient.json>
 - **sha256:** `5e1a152a57647c8f9c4d76816b9213b28f0ce0a6d2df4d0245a1ff50e26159cd` (53622 bytes)
 - **Copy:** not committed; cited by URL and sha256
-- **Cited in:** `crates/baud-app/src/app.rs`, `crates/baud-render/tests/composition.rs`
+- **Cited in:** `crates/baud-app/src/app.rs`, `crates/baud-render/src/overlay.rs`, `crates/baud-render/tests/composition.rs`
 
 <a id="apple-nstextinputclient-setmarkedtext"></a>
 ### apple-nstextinputclient-setmarkedtext

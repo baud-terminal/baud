@@ -417,7 +417,7 @@ impl Arms<'_, '_> {
         // reordered.
         // The composition, on the live view, laid out as written: set
         // before the layout, as the app sets it.
-        self.renderer.set_composition(self.composition.clone());
+        self.renderer.set_composition(self.composition.as_ref());
         let joins_seen = self.renderer.joins_seen();
         // One write generation closed a frame, before anything reads, as
         // the app's frame closes it.
@@ -439,7 +439,7 @@ impl Arms<'_, '_> {
         self.renderer
             .splash_yields_to(t, self.slide.unwrap_or(Px::of(0)));
         self.renderer.set_fireworks(&self.fireworks);
-        self.renderer.set_composition(self.composition.clone());
+        self.renderer.set_composition(self.composition.as_ref());
         self.renderer.set_find(t, self.find.clone());
         self.renderer.set_link(self.link.clone());
         let lines = core::mem::take(&mut self.lines);

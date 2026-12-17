@@ -112,8 +112,8 @@ pub(crate) enum Owes {
     Nothing,
     /// A frame, its rows as damage says.
     Frame,
-    /// A frame repainted whole: a blink flip moves no cell word, so row
-    /// damage cannot see it, as on macOS.
+    /// A frame repainted whole: a ReGIS page's blinking pixels repainted
+    /// or an animated picture's next frame, which no row's damage names.
     Full,
 }
 
@@ -391,15 +391,16 @@ impl Timed {
     }
 
     /// **What a turn of the loop at `now` owes**: a whole frame when a
-    /// blink rate on screen flipped or a ReGIS page's blinking pixels were
-    /// repainted, a frame while a trail, the fade or the thumb moves or a
-    /// dwell ran out, else nothing.
+    /// ReGIS page's blinking pixels were repainted or an animated picture
+    /// stepped, a frame when a blink rate on screen flipped -- the renderer
+    /// names the rows that blink at it -- or while a trail, the fade or the
+    /// thumb moves or a dwell ran out, else nothing.
     pub(crate) fn turn(&mut self, now: Instant, term: &mut Term<'_>) -> Owes {
         let phase = crate::effects::text_blink(self.clock.secs(now), self.motion);
         let mut owes = Owes::Nothing;
         if phase != self.blink {
             if self.seen.flips(self.blink, phase) {
-                owes = Owes::Full;
+                owes = Owes::Frame;
             }
             self.blink = phase;
         }
@@ -1130,11 +1131,11 @@ mod tests {
         assert_eq!(back.origins[0], Pt { x: 45.0, y: 110.0 }, "three rows down");
     }
 
-    /// **Blinking text on screen wakes the wait at each flip and repaints
-    /// whole there, and only there.** Slow-only text wakes at the slow
+    /// **Blinking text on screen wakes the wait at each flip and owes a
+    /// frame there, and only there.** Slow-only text wakes at the slow
     /// flips, 400 ms apart, not at the rapid ones. Perturbation: answer
-    /// `Owes::Frame` on a flip -- row damage would leave the cells as they
-    /// were, and the flip's assertion fails.
+    /// `Owes::Nothing` on a flip -- the cells stay as they were, and the
+    /// flip's assertion fails.
     #[test]
     fn blinking_text_wakes_at_its_own_flips_and_repaints_whole() {
         let t0 = Instant::now();
@@ -1158,7 +1159,7 @@ mod tests {
             fx.turn(t0 + Duration::from_millis(200), &mut t),
             Owes::Nothing
         );
-        assert_eq!(fx.turn(wake, &mut t), Owes::Full, "the slow flip");
+        assert_eq!(fx.turn(wake, &mut t), Owes::Frame, "the slow flip");
         assert_eq!(fx.turn(wake, &mut t), Owes::Nothing, "once");
         // Every later wake, through the clock's round trip to an instant
         // and back, finds its flip done: none is a wake for nothing.
@@ -1167,9 +1168,45 @@ mod tests {
         for n in 0..3000 {
             let next = fx.deadline(now).expect("the next");
             assert!(next > now, "{n}");
-            assert_eq!(fx.turn(next, &mut t), Owes::Full, "flip {n} at {next:?}");
+            assert_eq!(fx.turn(next, &mut t), Owes::Frame, "flip {n} at {next:?}");
             now = next;
         }
+    }
+
+    /// **A blink flip owes a frame, its rows, not the whole window**: the
+    /// renderer names the rows whose cells blink at the rate that flipped.
+    /// Slow SGR 5 text and no image: the flip owes `Owes::Frame`. The same
+    /// text beside an animated picture whose next frame is due at the flip:
+    /// the image frame owes `Owes::Full`, and the turn owes that.
+    #[test]
+    fn a_blink_flip_owes_rows_not_the_whole_window() {
+        let t0 = Instant::now();
+        let off = TrailPick::Named(CursorTrail::Off);
+        let mut s = Owned::new(&WS);
+        let mut t = Term::new(s.storage(), &WS);
+        feed(&mut t, b"\x1b[5mslow\x1b[m");
+        let mut fx = Timed::new(t0, off, ScreenTransition::Off);
+        let _ = fx.plan(t0, &t, rect, CELL, widths());
+        fx.drawn(Blinking::SLOW, RegisBlink::Off);
+        let wake = fx.deadline(t0).expect("a slow flip ahead");
+        assert_eq!(fx.turn(wake, &mut t), Owes::Frame, "the flip alone");
+
+        let mut s = Owned::new(&WS).with_images(ImageBudget::of(4 << 20));
+        let mut t = Term::new(s.storage(), &WS);
+        feed(&mut t, b"\x1b[5mslow\x1b[m");
+        feed(&mut t, b"\x1b_Ga=T,f=24,s=1,v=1,i=1,q=2;AAAA\x1b\\");
+        feed(&mut t, b"\x1b_Ga=f,f=24,s=1,v=1,i=1,z=100,q=2;////\x1b\\");
+        feed(
+            &mut t,
+            b"\x1b_Ga=a,i=1,r=1,z=100\x1b\\\x1b_Ga=a,i=1,s=3\x1b\\",
+        );
+        let mut fx = Timed::new(t0, off, ScreenTransition::Off);
+        let _ = fx.plan(t0, &t, rect, CELL, widths());
+        fx.drawn(Blinking::SLOW, RegisBlink::Off);
+        assert_eq!(fx.turn(t0, &mut t), Owes::Nothing, "stamped, not yet due");
+        let frame = fx.frame_deadline(t0, &t).expect("the second frame ahead");
+        assert!(frame <= wake, "the image frame is due by the flip");
+        assert_eq!(fx.turn(wake, &mut t), Owes::Full, "the flip and the frame");
     }
 
     /// **A kitty animation wakes the wait at each frame's gap and repaints
@@ -2387,7 +2424,9 @@ mod tests {
     }
 
     /// **At half rate a turn owed for anything else is drawn at once**: a
-    /// blink flip owes the whole frame on the turn the trail would skip.
+    /// blink flip owes its frame on the turn the trail would skip. The turn
+    /// before the flip is a paced one, drawn, so the flip's turn is the one
+    /// the pacer skips; the turn after it is skipped.
     #[test]
     fn a_turn_owed_for_more_than_the_trail_is_never_skipped() {
         let t0 = Instant::now();
@@ -2404,8 +2443,15 @@ mod tests {
             crate::pacer::Cold::No,
         );
         let flip = fx.deadline(dwell).expect("the blink flips");
-        let turns: Vec<Owes> = (0..3).map(|k| fx.turn(flip + PERIOD * k, &mut t)).collect();
-        assert_eq!(turns[0], Owes::Full, "the flip, drawn at once: {turns:?}");
+        let turns: Vec<Owes> = [flip - PERIOD, flip, flip + PERIOD]
+            .into_iter()
+            .map(|at| fx.turn(at, &mut t))
+            .collect();
+        assert_eq!(
+            turns,
+            [Owes::Frame, Owes::Frame, Owes::Nothing],
+            "a paced turn drawn, the flip drawn on the turn it would skip, the next skipped"
+        );
     }
 
     /// **With no period known no turn is skipped**, however slow a frame.

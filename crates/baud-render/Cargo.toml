@@ -42,6 +42,9 @@ baud-tablegen = { workspace = true }
 # leaving them out. Without the defaults, so a test build without them
 # stays without them.
 baud-render = { path = ".", default-features = false, features = ["counters"] }
+# `src/renderer.rs`'s `row_work` tests: the merge of what a frame does
+# with a row, checked as a semilattice over generated values.
+proptest = "1"
 
 [features]
 # **`baud-core`'s NEON scan, on**, as the core's own default build has it,

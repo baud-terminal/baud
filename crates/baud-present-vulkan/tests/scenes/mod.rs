@@ -426,7 +426,7 @@ impl<'g, 'f, 'a> Arms<'g, 'f, 'a> {
         let r = &mut self.renderer;
         r.fit(t);
         r.set_highlight(self.highlight.map(|h| h.span()));
-        r.set_composition(self.composition.clone());
+        r.set_composition(self.composition.as_ref());
         let seal = t.seal_writes();
         r.set_images(t, self.back);
         r.splash_yields_to(t, FontPx::of(0));
