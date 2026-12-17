@@ -33,6 +33,8 @@ review_model = "claude-opus-5-5"
 # ready, judge: the merge queue. Fast-forward only: a head that does not hold development's tip is refused (rebase
 #   onto development and pass the gate again). The judge runs baud's whole gate (`devenv test`: every enterTest task,
 #   each naming itself when it fails) in the queue's merge tree, at 16 jobs and nice 19, with the PATH team runs with.
-#   `team run` starts it only once runs.slice has room for its need, 32G: MEASUREMENTS.md, "The gate's memory".
+#   `team run` starts it only once runs.slice has room for its need, 32G: MEASUREMENTS.md, "The gate's memory". It
+#   starts through devenv.nix's `judge-run`, under a name no earlier run had: team learns a name's need from its earlier
+#   runs' own scopes, and the suite runs in a scope beside the judge's, so a learned need would leave the suite out.
 ready = "git merge-base --is-ancestor development {head}"
-judge = "team run --name judge --needs 32G -- devenv shell -- queue-judge --tree {tree} --out {out} --path {path} -- env CARGO_BUILD_JOBS=16 NEXTEST_TEST_THREADS=16 nice -n 19 devenv test"
+judge = "devenv shell -- judge-run --needs 32G -- queue-judge --tree {tree} --out {out} --path {path} -- env CARGO_BUILD_JOBS=16 NEXTEST_TEST_THREADS=16 nice -n 19 devenv test"

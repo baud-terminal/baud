@@ -244,6 +244,18 @@ in
     bash "$DEVENV_ROOT/tools/scripts/warm.sh" resume
   '';
 
+  # **The merge queue's judge, under a name no other run has.**
+  # `.ai/teams/issue.toml`'s `judge` is `judge-run --needs 32G -- queue-judge
+  # ...`: this starts `team run` with those words, named `judge-`, its pid
+  # and the second it began. team admits a run at the lesser of its
+  # `--needs` and what it learned from earlier runs of the same name, and
+  # what it learns is the peak of the judge's own scope, while the suite
+  # runs in a scope beside it (`tools/scripts/bounded --run`). A name with no
+  # earlier run is admitted at its `--needs`.
+  scripts.judge-run.exec = ''
+    exec team run --name "judge-$$-$EPOCHSECONDS" "$@"
+  '';
+
   # Development scripts
   #
   # **No `--all-features`.** It turned on every ceiling and probe arm at once,

@@ -5,7 +5,7 @@
 //! changed the tree, so a gate that reformats what it checks cannot pass an
 //! unformatted commit. The Ir gate is one of those tasks, and what else the
 //! machine runs does not fail it. The judge starts only once the machine's
-//! runs have room for the gate's memory.
+//! runs have room for the gate's memory, under a name no other run has.
 
 use std::fs;
 use std::path::Path;
@@ -334,11 +334,12 @@ fn the_judge_is_built_from_the_pinned_source_alone() {
 }
 
 /// **The judge starts only once the host's runs have room for its memory**:
-/// `.ai/teams/issue.toml`'s `judge` runs the whole gate through `team run`,
-/// which holds it while runs.slice would pass its memory line, and names
+/// `.ai/teams/issue.toml`'s `judge` runs the whole gate through
+/// `judge-run`, which starts `team run` under a name of its own, and names
 /// the gate's need, 32G, whose basis is MEASUREMENTS.md's "The gate's
-/// memory". Perturbation: run the judge bare, or name another need -- this
-/// names it.
+/// memory". `team run` holds the judge while runs.slice would pass its
+/// memory line. Perturbation: run the judge bare, start `team run` under a
+/// fixed name, or name another need -- this names it.
 #[test]
 fn the_judge_starts_once_the_runs_have_room_for_its_memory() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -349,23 +350,114 @@ fn the_judge_starts_once_the_runs_have_room_for_its_memory() {
         .expect("issue.toml names a judge");
     let words: Vec<&str> = judge.trim_end_matches('"').split_whitespace().collect();
     assert_eq!(
-        words.get(..11),
+        words.get(..8),
         Some(
             [
-                "team",
-                "run",
-                "--name",
-                "judge",
-                "--needs",
-                "32G",
-                "--",
                 "devenv",
                 "shell",
+                "--",
+                "judge-run",
+                "--needs",
+                "32G",
                 "--",
                 "queue-judge",
             ]
             .as_slice()
         ),
         "{judge}"
+    );
+}
+
+/// The text of devenv.nix's script `name`, between its `exec = ''` and the
+/// `'';` that closes it; none when devenv.nix defines no such script.
+#[cfg(target_os = "linux")]
+fn script<'a>(nix: &'a str, name: &str) -> Option<&'a str> {
+    let open = format!("\n  scripts.{name}.exec = ''\n");
+    let at = nix.find(&open)? + open.len();
+    let rest = &nix[at..];
+    Some(&rest[..rest.find("\n  '';")?])
+}
+
+/// **Each judge runs under a name `team run` has never learned**: team
+/// admits a run at the lesser of its `--needs` and what it learned from
+/// earlier runs of the same name, which is the peak of the judge's own
+/// scope. The suite runs in a scope beside that one, so a repeated name
+/// would be admitted below the gate's 32G. `judge-run` starts `team run`
+/// under `judge-`, its pid and the second it began, and passes its own
+/// words on after the name. Perturbation: a fixed name, or one without the
+/// pid or the second -- this names it.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_judge_runs_under_a_name_team_has_never_learned() {
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let nix = devenv();
+    let body = script(&nix, "judge-run");
+    assert!(
+        body.is_some(),
+        "devenv.nix has no judge-run script, so the judge starts under issue.toml's fixed name"
+    );
+    let body = body.unwrap_or_default();
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("queue-gate-judge-run-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("a scratch directory");
+    // A stand-in for team: its pid and its words, one a line.
+    let team = dir.join("team");
+    fs::write(
+        &team,
+        "#!/bin/sh\necho $$ >\"${0%/*}/team.pid\"\nprintf '%s\\n' \"$@\" >\"${0%/*}/team.args\"\n",
+    )
+    .expect("the stand-in");
+    let made = Command::new("chmod")
+        .arg("+x")
+        .arg(&team)
+        .status()
+        .expect("chmod");
+    assert!(made.success());
+    let path = format!(
+        "{}:{}",
+        dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let now = || {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("after the epoch")
+            .as_secs()
+    };
+    let before = now();
+    let ran = Command::new("bash")
+        .args([
+            "-c",
+            body,
+            "judge-run",
+            "--needs",
+            "32G",
+            "--",
+            "queue-judge",
+        ])
+        .env("PATH", &path)
+        .status()
+        .expect("bash runs the script");
+    let after = now();
+    assert!(ran.success(), "judge-run: {ran}");
+    let pid = fs::read_to_string(dir.join("team.pid")).expect("team ran");
+    let args = fs::read_to_string(dir.join("team.args")).expect("team ran");
+    let _ = fs::remove_dir_all(&dir);
+    let words: Vec<&str> = args.lines().collect();
+    let name = words.get(2).copied().unwrap_or_default();
+    let second = name
+        .strip_prefix(&format!("judge-{}-", pid.trim()))
+        .and_then(|s| s.parse::<u64>().ok());
+    assert!(
+        second.is_some_and(|s| (before..=after).contains(&s)),
+        "the judge's name is not its pid and the second it began ({}, {before}..={after}): {words:?}",
+        pid.trim()
+    );
+    assert_eq!(
+        words,
+        ["run", "--name", name, "--needs", "32G", "--", "queue-judge"]
     );
 }
