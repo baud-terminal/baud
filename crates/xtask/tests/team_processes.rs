@@ -89,16 +89,14 @@ fn the_queue_the_review_and_the_view_run_in_the_main_checkout_alone() {
     );
 }
 
-/// **The shell carries no team of its own**: devenv.nix and every module it
-/// names build no team. The judge's module (`nix/judge.nix`) alone builds a
-/// package from a source or takes one from the untracked
-/// `devenv.local.nix`, none names nixpkgs' or an input's team, and
-/// devenv.yaml takes no team input, so `team` in the shell is the one the
-/// user's login profile installs. A team the shell built would come first
-/// on its PATH and stay at the revision devenv's evaluation cache holds.
-/// Perturbation: build a package from a source in devenv.nix or any module
-/// it names other than the judge's, give one of them an option for a
-/// source, or take team as an input in devenv.yaml -- this names it.
+/// **The shell carries no team of its own**: `team` in the shell is the
+/// one the user's login profile installs. A team the shell built would come
+/// first on its PATH and stay at the revision devenv's evaluation cache
+/// holds. This names the ways team's package reaches the shell: `pkgs.team`
+/// or `inputs.team` in devenv.nix or any module it names; a `callPackage`,
+/// a `package.nix` or a path-typed option in any of them but the judge's
+/// (`nix/judge.nix`); and team as an input in devenv.yaml. Perturbation:
+/// add any of those -- this names it.
 #[test]
 fn the_shell_carries_no_team_of_its_own() {
     let devenv = read("devenv.nix");
@@ -134,7 +132,7 @@ fn the_shell_carries_no_team_of_its_own() {
         for built in ["callPackage", "package.nix", "types.path"] {
             assert!(
                 !text.contains(built),
-                "{module} builds a package from a source ({built:?}); the judge's module alone does"
+                "{module} builds a package from a source or takes one ({built:?}); the judge's module alone does"
             );
         }
     }
