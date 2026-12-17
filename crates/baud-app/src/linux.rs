@@ -109,7 +109,7 @@ use crate::config::Config;
 use crate::host::{FIRST_PRESENT, cell_px, describe, host_geometry, startup_first, startup_mark};
 use crate::pty::{Outbox, Pty, Ready, wait};
 use baud_core::{Focus, Owned, PointerHides, Resized, Term};
-use baud_domain::{Cols, DecodeProgress, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, DecodeProgress, ReadLen, Rows, WinSize};
 use baud_font::Px;
 use baud_present_wayland::{
     Board, BufferScale, Changed, Copied, Event, PointerEvent, Presented, Shaped, Window,
@@ -1332,7 +1332,8 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
             // (`pty::TurnReads`): each read lands after the last in the
             // buffer the driver keeps, zeroed once, and the turn's reads go
             // through one sniff and one feed, so the work a feed does is
-            // done once for all of them.
+            // done once for all of them. The lights are shown one read of
+            // them (`ShownRead`), never the turn's bytes together.
             // The keystroke instrument's echo is stamped at the first read,
             // and the clock read for it only while the instrument holds a
             // keystroke's record open.
@@ -1344,13 +1345,14 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
             };
             let mut buf = std::mem::take(&mut d.read_buf);
             let reader = d.pty.reader();
+            let mut shown = ShownRead::default();
             let mut reads =
                 crate::pty::TurnReads::new(&mut buf, |b: &mut [u8]| reader.read(b, &mut stamp));
-            let got = reads
-                .by_ref()
-                .fold(ReadLen::ZERO, |n, read| n.plus(ReadLen::of(read)));
+            for read in reads.by_ref() {
+                shown.took(read);
+            }
             let ended = reads.ended();
-            let bytes = &buf[..got.index()];
+            let bytes = &buf[..shown.turn().index()];
             // A wake that found nothing to read feeds nothing: the paced and
             // released reads are `feed_released`'s, below, every turn.
             if !bytes.is_empty() {
@@ -1376,7 +1378,7 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
                     d.latency.echoed([at]);
                 }
                 let began = d.seat.cursor_on(&d.term);
-                let took = d.feed(bytes, (writers, linked));
+                let took = d.feed_turn(bytes, (writers, linked), shown);
                 d.latency.fed(crate::pty::host_now);
                 let ended = d.seat.cursor_on(&d.term);
                 // Filed under the reads this feed fed, a held one's own when
@@ -1696,6 +1698,80 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
     d.quit_log();
 }
 
+/// **The one read of a turn the lights are shown for**, taken as the reads
+/// go by: the first at the platform's ceiling, else the last that brought
+/// anything, kept as its place in the turn's bytes, which the turn feeds as
+/// one. HS is the sign of a read the tty filled, so it judges that read
+/// alone: a turn of short reads holds no read at the ceiling, however many
+/// bytes they bring together.
+#[derive(Clone, Copy)]
+struct ShownRead {
+    /// Where the turn's reads so far end in its bytes.
+    end: BytePos,
+    /// Where the read kept begins.
+    at: BytePos,
+    /// How long the read kept is.
+    len: ReadLen,
+    /// Whether the read kept is at the ceiling, so no later read replaces it.
+    kept: Kept,
+}
+
+/// The read [`ShownRead`] keeps, by the ceiling.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Kept {
+    /// None yet, or one below the ceiling.
+    #[default]
+    Short,
+    /// One at the ceiling.
+    Full,
+}
+
+/// A turn before its first read: nothing kept.
+impl Default for ShownRead {
+    fn default() -> ShownRead {
+        ShownRead {
+            end: BytePos::ZERO,
+            at: BytePos::ZERO,
+            len: ReadLen::ZERO,
+            kept: Kept::Short,
+        }
+    }
+}
+
+impl ShownRead {
+    /// **One read's bytes, shown whole**: a feed of one read, or of none.
+    fn whole(bytes: &[u8]) -> ShownRead {
+        let mut shown = ShownRead::default();
+        shown.took(bytes);
+        shown
+    }
+
+    /// One read of the turn, in the order it was taken, each after the last
+    /// in the turn's bytes.
+    fn took(&mut self, read: &[u8]) {
+        let len = ReadLen::of(read);
+        if !len.is_zero() && self.kept == Kept::Short {
+            self.at = self.end;
+            self.len = len;
+            self.kept = match baud_render::lights::full(read) {
+                true => Kept::Full,
+                false => Kept::Short,
+            };
+        }
+        self.end = self.end.advance_read(len);
+    }
+
+    /// The turn's bytes, as long as its reads together.
+    fn turn(self) -> ReadLen {
+        ReadLen::from_index(self.end.index())
+    }
+
+    /// The read the lights are shown for, in `turn`, the turn's bytes.
+    fn read(self, turn: &[u8]) -> &[u8] {
+        &turn[self.at.index()..self.at.index() + self.len.index()]
+    }
+}
+
 impl Driver {
     /// **The log finished before the process ends**: the writer drops its
     /// end of a socket pair once everything before it is written and the
@@ -1898,10 +1974,17 @@ impl Driver {
         crate::caret::blinks(self.term.cursor_style(), self.focus, shown.then_some(()))
     }
 
-    /// **One read's worth of the child's output into the core**, `tag` what
+    /// **One read's worth of the child's output into the core**, as
+    /// [`Driver::feed_turn`] feeds a turn's, the lights shown it whole.
+    fn feed(&mut self, bytes: &[u8], tag: Taken) -> Vec<Taken> {
+        self.feed_turn(bytes, tag, ShownRead::whole(bytes))
+    }
+
+    /// **A turn's worth of the child's output into the core**, `tag` what
     /// it was taken with, and the reads fed -- held ones when their bytes go
     /// on (`reads::paced`), each with its own tag, for the caller to file.
-    fn feed(&mut self, bytes: &[u8], tag: Taken) -> Vec<Taken> {
+    /// The lights are shown `shown`'s read of `bytes`.
+    fn feed_turn(&mut self, bytes: &[u8], tag: Taken, shown: ShownRead) -> Vec<Taken> {
         if bytes.is_empty() && !self.pace.due(Instant::now()) && !self.pace.released(&self.term) {
             return Vec::new();
         }
@@ -1997,7 +2080,8 @@ impl Driver {
         self.print_next();
         // RD and HS for the read, AA for a reply it brought.
         let now = self.timed.clock.host(Instant::now());
-        self.lights.read(bytes, now);
+        let seen = shown.read(bytes);
+        self.lights.read(seen, now);
         if answered == Answered::Yes {
             self.lights.answered(now);
         }
@@ -6458,5 +6542,58 @@ mod tests {
             "if let Some(n) = d.window.frame_notice() {\n",
             "            crate::info!(\"{n}\");"
         )));
+    }
+
+    /// **A turn of short reads leaves HS dark**: two reads of 3000 bytes
+    /// in one turn, 6000 together, light RD and leave HS dark, since
+    /// neither read is at the tty's ceiling of 4095. A read at the ceiling
+    /// lights HS wherever it falls in the turn. The turn's reads are cut
+    /// from one buffer, as the reader fills them, and fed as one; the
+    /// driver shows the lights the read `ShownRead` keeps of them.
+    /// Perturbation: show the lights the turn's bytes together, and the
+    /// short turn lights HS.
+    #[test]
+    fn a_turn_of_short_reads_leaves_hs_dark() {
+        use baud_render::lights::LINUX_CEILING;
+        use baud_render::{Glow, Led, Light, Pace};
+        let lights = |reads: &[usize]| {
+            let buf = vec![b'x'; reads.iter().sum()];
+            let mut rest = buf.as_slice();
+            let mut shown = ShownRead::default();
+            for &n in reads {
+                let (read, tail) = rest.split_at(n);
+                shown.took(read);
+                rest = tail;
+            }
+            assert_eq!(shown.turn(), ReadLen::of(&buf), "the turn's bytes");
+            let now = baud_domain::HostTime::ZERO;
+            let mut l = crate::own_line::LineLights::new();
+            l.read(shown.read(&buf), now);
+            let (lit, _) = l.step(now, Pace::Full, Glow::Full).expect("a frame owed");
+            (*lit.get(Led::Rd), *lit.get(Led::Hs))
+        };
+        assert_eq!(lights(&[3000, 3000]), (Light::Lit, Light::Dark));
+        for reads in [
+            [LINUX_CEILING, 3000, 3000],
+            [3000, LINUX_CEILING, 3000],
+            [3000, 3000, LINUX_CEILING],
+        ] {
+            assert_eq!(lights(&reads), (Light::Lit, Light::Lit), "{reads:?}");
+        }
+        const SRC: &str = include_str!("linux.rs");
+        let (product, _) = SRC
+            .rsplit_once(concat!("#[cfg(test)]\n", "mod tests {"))
+            .expect("the test module");
+        for want in [
+            "for read in reads.by_ref() {\n                shown.took(read);\n            }",
+            "let bytes = &buf[..shown.turn().index()];",
+            "let took = d.feed_turn(bytes, (writers, linked), shown);",
+            concat!(
+                "let seen = shown.read(bytes);\n        self.lights",
+                ".read(seen, now);"
+            ),
+        ] {
+            assert_eq!(product.matches(want).count(), 1, "{want}");
+        }
     }
 }

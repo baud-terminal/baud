@@ -838,8 +838,8 @@ mod tests {
         const SRC: &str = include_str!("linux.rs");
         // Spelled apart, so this test's own text is not what it finds.
         const FEED_FN: &str = concat!(
-            "    fn feed(&mut self, ",
-            "bytes: &[u8], tag: Taken) -> Vec<Taken> {"
+            "    fn feed_turn(&mut self, ",
+            "bytes: &[u8], tag: Taken, shown: ShownRead) -> Vec<Taken> {"
         );
         const FEED: &str = concat!("crate::reads::", "paced(");
         const POLL: &str = concat!("clips.poll(", "t, osc52)");

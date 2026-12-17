@@ -917,8 +917,8 @@ mod tests {
         let feed = body(
             LINUX,
             concat!(
-                "    fn feed(&mut self, ",
-                "bytes: &[u8], tag: Taken) -> Vec<Taken> {"
+                "    fn feed_turn(&mut self, ",
+                "bytes: &[u8], tag: Taken, shown: ShownRead) -> Vec<Taken> {"
             ),
             "    ",
         );

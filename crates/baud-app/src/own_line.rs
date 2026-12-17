@@ -297,7 +297,7 @@ mod tests {
     fn the_linux_driver_feeds_schedules_and_lays_out_the_line() {
         const SRC: &str = include_str!("linux.rs");
         for want in [
-            "self.lights.read(bytes, now);",
+            "self.lights.read(seen, now);",
             "self.lights.answered(now);",
             "self.lights.wrote(wrote, now);",
             "self.lights.states(front, &self.term, &self.outbox, now);",

@@ -1385,7 +1385,7 @@ fn a_kitty_query_read_on_a_wake_is_answered_on_that_wake() {
         .map(|(b, _)| b)
         .expect("the Linux loop");
     let fed = turn
-        .find("d.feed(bytes, (writers, linked));")
+        .find("d.feed_turn(bytes, (writers, linked), shown);")
         .expect("the Linux feed");
     let flushed = turn.find("d.flush_reply();").expect("the Linux flush");
     assert!(fed < flushed, "the Linux flush after the feed");

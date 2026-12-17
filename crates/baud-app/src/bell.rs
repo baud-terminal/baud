@@ -1042,7 +1042,7 @@ mod tests {
         "#;
         assert_eq!(bare(body), bare(RING), "the ring is this, and only this");
         let feed = src
-            .split_once("fn feed(&mut self, bytes: &[u8], tag: Taken) -> Vec<Taken> {")
+            .split_once("fn feed_turn(&mut self, bytes: &[u8], tag: Taken, shown: ShownRead) -> Vec<Taken> {")
             .map(|(_, rest)| rest)
             .expect("the feed");
         let read = feed.find("crate::reads::paced(").expect("the read");
