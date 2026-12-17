@@ -305,12 +305,13 @@ __bounded_linux() {
   # A cgroup sums the tree and does not count an untouched reservation, and
   # with no swap a limit ends a runaway instead of slowing it down. The kernel's
   # kill reads as SIGKILL, status 137, so this path has no distinct code for the
-  # bound; `systemctl --user status` holds the cause.
+  # bound; the journal holds the cause. That kill fails the scope, and
+  # `--collect` unloads it all the same, so no failed unit is left behind.
   if systemctl --user cat runs.slice >/dev/null 2>&1; then
     if ((__bounded_timeout == 0)) && [[ -n ${NEXTEST_RUN_ID-} ]]; then
       __bounded_refuse "nextest starts a binary for each test, and outside a run each would be a systemd unit of its own: start it as tools/scripts/bounded --run -- cargo nextest run ..."
     fi
-    local -a __bounded_scope=(--user --scope --quiet --slice=runs.slice
+    local -a __bounded_scope=(--user --scope --quiet --collect --slice=runs.slice
       -p "MemoryMax=${__bounded_mib}M" -p MemorySwapMax=0 -p OOMPolicy=kill)
     # systemd-run expands `$VAR` in the command line and writes `$$` as `$`,
     # so `bash -c 'echo $$'` would print a dollar sign: the command is
