@@ -533,18 +533,19 @@ fn step() -> impl proptest::strategy::Strategy<Value = Step> {
 /// texts, caret places and edits to the row under it, each step's frame
 /// the same as a fresh renderer's of the same screen, pixel for pixel and
 /// record for record, and each step whose text is no longer than the
-/// warm-up's set and drawn with no allocation.
+/// warm-up's set and drawn with no allocation. The cases come from a fixed
+/// seed, so every run draws the same ones and a failure replays.
 #[test]
 fn incremental_composition_matches_fresh() {
     isolated("incremental_composition_matches_fresh", || {
         use proptest::prelude::*;
-        use proptest::test_runner::{Config, TestRunner};
+        use proptest::test_runner::TestRunner;
         let data = font("JetBrainsMono-Regular.ttf");
         let faces = [Face::parse(&data).unwrap()];
         let warm: String = ALPHABET.iter().chain(ALPHABET.iter()).collect();
         let typed: String = ALPHABET.iter().collect();
         let high = warm.chars().count();
-        let mut runner = TestRunner::new(Config::default());
+        let mut runner = TestRunner::deterministic();
         let cases = runner.config().cases;
         let result = runner.run(&prop::collection::vec(step(), 1..6), |steps| {
             let mut r = made(&faces);
