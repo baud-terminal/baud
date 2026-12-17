@@ -116,15 +116,22 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
             print!("{report}");
             Ok(ExitCode::from(u8::from(!ok)))
         }
-        ["signatures", rest @ ..] if matches!(rest.len(), 0 | 2) => {
-            let (base, tip) = match rest {
-                [base, tip] => (*base, *tip),
-                _ => (signatures::BASE, xtask::repo::HEAD),
-            };
-            let range = signatures::Range {
-                base,
+        ["signatures", rest @ ..] if matches!(rest.len(), 0 | 2 | 3) => {
+            let commits = |base, tip| signatures::Range {
+                base: signatures::Base::Commit(base),
                 tip,
                 boundary: signatures::SIGNED_FROM,
+            };
+            let range = match rest {
+                ["--pushed", to, remote] => signatures::Range::pushed(to, remote),
+                [base, tip] => commits(base, tip),
+                [] => commits(signatures::BASE, xtask::repo::HEAD),
+                _ => {
+                    return Err(
+                        "usage: cargo xtask signatures [<base> <tip> | --pushed <to> <remote>]"
+                            .to_string(),
+                    );
+                }
             };
             let o = signatures::run(
                 &repo()?,
@@ -308,7 +315,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
         _ => {
             eprintln!(
                 "usage: cargo xtask audit | impl-audit <file> | scan-audit [limit] \
-                 | changelog [<context>] | signatures [<base> <tip>] | features [--check] | features-since <rev>|--explain \
+                 | changelog [<context>] | signatures [<base> <tip> | --pushed <to> <remote>] | features [--check] | features-since <rev>|--explain \
                  | feature-arms [--since <rev>] | feature-suites | scoped-test <from> <to> \
                  | fnv1a <src> <lib> <sdig> <ldig> \
                  | sources | no-python | citations [--check|--merge <tsv>...] \

@@ -42265,3 +42265,33 @@ status = "external"
 group  = "AN"
 # Cited for lines 413-424, "Signed Commits". Not in the repository: the
 # documentation is GPL-2.0-only.
+
+[sources.prek-0-5-5-hook-impl]
+key    = "prek-0-5-5-hook-impl"
+title  = "prek, crates/prek/src/cli/hook_impl.rs at v0.5.5 -- parse_pre_push_info: the push a pre-push run is given is the first ref line that pushes anything; FROM is the remote's tip on a fast-forward, else the parent of the first commit the remote cannot reach, and none where that commit is a root; TO is the local tip"
+author = "j178 and the prek contributors"
+year   = 2026
+venue  = "j178/prek (MIT)"
+url    = "https://raw.githubusercontent.com/j178/prek/v0.5.5/crates/prek/src/cli/hook_impl.rs"
+file   = ""
+sha256 = "f388498ff6b38a919e629a622cef3e8813fe7d166811a7e86b3f8950c4d8f1d2"
+bytes  = 14388
+status = "external"
+group  = "AN"
+# Cited for lines 240-256 and 301-382, parse_pre_push_info. The pre-push hook
+# prek writes names prek 0.5.5.
+
+[sources.prek-0-5-5-run]
+key    = "prek-0-5-5-run"
+title  = "prek, crates/prek/src/cli/run/run.rs at v0.5.5 -- the variables a hook runs with: PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF where the push gives them, and PRE_COMMIT_REMOTE_NAME"
+author = "j178 and the prek contributors"
+year   = 2026
+venue  = "j178/prek (MIT)"
+url    = "https://raw.githubusercontent.com/j178/prek/v0.5.5/crates/prek/src/cli/run/run.rs"
+file   = ""
+sha256 = "0eca4c0a0b9cf371d8ed33aefb9cc1f88293a3c98c7ca25b7cc354f71641db29"
+bytes  = 53793
+status = "external"
+group  = "AN"
+# Cited for lines 377-399, where each variable is set only when its value is
+# given.

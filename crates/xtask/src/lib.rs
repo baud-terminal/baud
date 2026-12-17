@@ -8,7 +8,8 @@
 //! - `scan-audit [limit]`: the ingest path's scan loops.
 //! - `changelog [<context>]`: every commit reaches the changelog: the whole
 //!   history through git-cliff, or the log on stdin against a context file.
-//! - `signatures [<base> <tip>]`: every commit `<tip>` adds to `<base>`,
+//! - `signatures [<base> <tip> | --pushed <to> <remote>]`: every commit
+//!   `<tip>` adds to `<base>`, or a push carries,
 //!   `development..HEAD` when none is named, carries a good signature.
 //! - `fnv1a <src> <lib> <sdig> <ldig>`: the Metal library's digests
 //!   (`tools/scripts/build-metallib.sh`).

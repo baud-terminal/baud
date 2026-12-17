@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # The pre-push hook: the gates the pushed commits need.
 #
-# prek gives the pushed range as PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF.
+# prek gives the pushed range as PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF, and
+# the remote as PRE_COMMIT_REMOTE_NAME, for the first ref line that pushes
+# anything ([[source: prek-0-5-5-hook-impl]] lines 301-382;
+# [[source: prek-0-5-5-run]] lines 377-399).
 # With a range, `cargo xtask scoped-test` runs the gates `cargo xtask
 # test-scope` names for it; when it names every gate (exit 3), or there is
-# no range to scope (a new branch), or BAUD_PUSH_FULL=1, every gate runs:
+# no range to scope (a push whose first commit is a root, or a run by hand),
+# or BAUD_PUSH_FULL=1, every gate runs:
 # `devenv test`, the suite `enterTest` lists. tools/scripts/fast-gates.txt runs
-# before either, then `cargo xtask signatures` over the pushed range, or what
-# a new branch adds to development: the full gate's own step reads
-# development..HEAD, which is not what a push from another branch adds.
+# before either, then `cargo xtask signatures --pushed` over what the push
+# carries: the full gate's own step reads development..HEAD, which is not
+# what a push from development or a new branch carries.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 1
 from=${PRE_COMMIT_FROM_REF:-}
@@ -27,15 +31,13 @@ while IFS= read -r g; do
     exit 1
   }
 done <tools/scripts/fast-gates.txt
-if [ -n "$to" ] && git rev-parse -q --verify "$to^{commit}" >/dev/null; then
-  base=$from
-  git rev-parse -q --verify "$base^{commit}" >/dev/null || base=development
-  echo "pre-push: signatures: $base..$to"
-  devenv shell -- cargo xtask signatures "$base" "$to" || {
-    echo "pre-push: signatures failed: $base..$to"
-    exit 1
-  }
-fi
+# What the push carries, signed: the pushed tip less what the remote holds,
+# or HEAD less what any remote holds on a run by hand, read by
+# `cargo xtask signatures --pushed`, before either path below.
+devenv shell -- cargo xtask signatures --pushed "$to" "${PRE_COMMIT_REMOTE_NAME:-}" || {
+  echo "pre-push: signatures failed"
+  exit 1
+}
 [ "${BAUD_PUSH_FULL:-}" = 1 ] && full "BAUD_PUSH_FULL=1"
 [ -n "$from" ] && [ -n "$to" ] || full "no pushed range"
 git rev-parse -q --verify "$from^{commit}" >/dev/null || full "$from is not a commit here"

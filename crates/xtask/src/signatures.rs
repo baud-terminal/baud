@@ -5,8 +5,9 @@
 //! ([[source: git-2-56-1-pretty-formats]] lines 307-315).
 //! With no range it reads [`BASE`]`..HEAD`: in an issue's tree, what its
 //! branch adds; in the merge queue's tree, what the candidate adds, the
-//! queue's own merge commit with it. The pre-push hook gives it the pushed
-//! range, on its scoped path and its full one alike (`tools/scripts/pre-push.sh`).
+//! queue's own merge commit with it. `--pushed <to> <remote>` reads what a
+//! push carries ([`Range::pushed`]), which the pre-push hook reads before
+//! its scoped gates and its full ones alike (`tools/scripts/pre-push.sh`).
 //!
 //! [`SIGNED_FROM`] and every commit it holds are never read: development
 //! holds unsigned commits up to it, and a range from an older commit, as a
@@ -26,7 +27,7 @@
 use std::io::Write;
 use std::process::Stdio;
 
-use crate::repo::{Commits, Repo};
+use crate::repo::{Commits, HEAD, Repo};
 use crate::third_party::Outcome;
 
 /// The newest unsigned commit development holds. It and every commit it
@@ -200,15 +201,69 @@ pub fn check(
     })
 }
 
+/// What a run does not read below its tip.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Base<'a> {
+    /// A commit and its history: what the change is added to.
+    Commit(&'a str),
+    /// What the remote of this name is known to hold: every commit its
+    /// tracking refs hold, `--remotes=<name>`.
+    Remote(&'a str),
+    /// What any remote is known to hold, `--remotes`.
+    EveryRemote,
+}
+
 /// The commits a run reads: `tip`'s, less those `base` or `boundary` holds.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Range<'a> {
-    /// What the change is added to.
-    pub base: &'a str,
+    /// What is not read below the tip.
+    pub base: Base<'a>,
     /// The change's last commit.
     pub tip: &'a str,
     /// A commit whose history is not read ([`SIGNED_FROM`]).
     pub boundary: &'a str,
+}
+
+impl<'a> Range<'a> {
+    /// What a push carries, from what the pre-push hook is given: the
+    /// pushed tip `to`, less what the remote named `remote` holds. prek
+    /// gives both for the first ref line that pushes anything, the tip in
+    /// `PRE_COMMIT_TO_REF` and the name in `PRE_COMMIT_REMOTE_NAME`
+    /// ([[source: prek-0-5-5-hook-impl]] lines 240-256 and 301-382;
+    /// [[source: prek-0-5-5-run]] lines 377-399). Where it gives no tip, as
+    /// on a run of the hook by hand, the tip is `HEAD`; where it names no
+    /// remote, what any remote holds is not read. [`SIGNED_FROM`]'s history
+    /// is never read.
+    pub fn pushed(to: &'a str, remote: &'a str) -> Range<'a> {
+        Range {
+            base: if remote.is_empty() {
+                Base::EveryRemote
+            } else {
+                Base::Remote(remote)
+            },
+            tip: if to.is_empty() { HEAD } else { to },
+            boundary: SIGNED_FROM,
+        }
+    }
+
+    /// git's words, after `--not`, for what is not read below the tip.
+    fn below(&self) -> String {
+        match self.base {
+            Base::Commit(c) => c.to_string(),
+            Base::Remote(r) => format!("--remotes={r}"),
+            Base::EveryRemote => "--remotes".to_string(),
+        }
+    }
+
+    /// The range as the report names it.
+    fn label(&self) -> String {
+        match self.base {
+            Base::Commit(c) => format!("{c}..{}", self.tip),
+            Base::Remote(_) | Base::EveryRemote => {
+                format!("{} --not {}", self.tip, self.below())
+            }
+        }
+    }
 }
 
 /// `cargo xtask signatures`: `range` in `repo`, each signature read by
@@ -222,7 +277,11 @@ pub fn run(
     err: &mut dyn Write,
 ) -> Result<Outcome, String> {
     let io = |e: std::io::Error| e.to_string();
-    for name in [range.base, range.tip, range.boundary] {
+    let mut commits = vec![range.tip, range.boundary];
+    if let Base::Commit(c) = range.base {
+        commits.insert(0, c);
+    }
+    for name in commits {
         let commit = format!("{name}^{{commit}}");
         if git(repo, &["rev-parse", "--verify", "--quiet", &commit]).is_err() {
             writeln!(err, "signatures: {name} is not a commit here").map_err(io)?;
@@ -230,6 +289,7 @@ pub fn run(
         }
     }
     let program = format!("gpg.openpgp.program={gpg}");
+    let below = range.below();
     let log = git(
         repo,
         &[
@@ -240,7 +300,7 @@ pub fn run(
             "--format=%H%x00%G?%x00%s",
             range.tip,
             "--not",
-            range.base,
+            &below,
             range.boundary,
         ],
     );
@@ -264,7 +324,7 @@ pub fn run(
         })
     };
     let verdict = check(&log, &mut carried)?;
-    let (report, o) = verdict.report(&format!("{}..{}", range.base, range.tip));
+    let (report, o) = verdict.report(&range.label());
     out.write_all(report.as_bytes()).map_err(io)?;
     Ok(o)
 }

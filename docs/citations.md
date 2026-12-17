@@ -8373,6 +8373,26 @@ System Interfaces, chapter 2, General Information -- The Open Group Base Specifi
 - **Read:** 2026-10-12
 - **Cited in:** `crates/baud-app/examples/demo/mac.rs`, `crates/baud-app/src/inherited.rs`, `crates/baud-app/src/pty.rs`, `crates/baud-app/src/sys.rs`
 
+<a id="prek-0-5-5-hook-impl"></a>
+### prek-0-5-5-hook-impl
+
+prek, crates/prek/src/cli/hook\_impl.rs at v0.5.5 -- parse\_pre\_push\_info: the push a pre-push run is given is the first ref line that pushes anything; FROM is the remote's tip on a fast-forward, else the parent of the first commit the remote cannot reach, and none where that commit is a root; TO is the local tip. j178 and the prek contributors, 2026, j178/prek (MIT).
+
+- **URL:** <https://raw.githubusercontent.com/j178/prek/v0.5.5/crates/prek/src/cli/hook_impl.rs>
+- **sha256:** `f388498ff6b38a919e629a622cef3e8813fe7d166811a7e86b3f8950c4d8f1d2` (14388 bytes)
+- **Copy:** not committed; cited by URL and sha256
+- **Cited in:** `crates/xtask/src/signatures.rs`, `crates/xtask/tests/pre_push.rs`
+
+<a id="prek-0-5-5-run"></a>
+### prek-0-5-5-run
+
+prek, crates/prek/src/cli/run/run.rs at v0.5.5 -- the variables a hook runs with: PRE\_COMMIT\_FROM\_REF and PRE\_COMMIT\_TO\_REF where the push gives them, and PRE\_COMMIT\_REMOTE\_NAME. j178 and the prek contributors, 2026, j178/prek (MIT).
+
+- **URL:** <https://raw.githubusercontent.com/j178/prek/v0.5.5/crates/prek/src/cli/run/run.rs>
+- **sha256:** `0eca4c0a0b9cf371d8ed33aefb9cc1f88293a3c98c7ca25b7cc354f71641db29` (53793 bytes)
+- **Copy:** not committed; cited by URL and sha256
+- **Cited in:** `crates/xtask/src/signatures.rs`, `crates/xtask/tests/pre_push.rs`
+
 <a id="premchand-saptasaroj-11"></a>
 ### premchand-saptasaroj-11
 

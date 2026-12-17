@@ -7,7 +7,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::repo::{Commits, Fixture, Repo as Git};
-use xtask::signatures::{Carried, Range, Signature, Why, check, run};
+use xtask::signatures::{Base, Carried, Range, SIGNED_FROM, Signature, Why, check, run};
 use xtask::third_party::Outcome;
 
 mod exec;
@@ -209,12 +209,17 @@ impl Scratch {
     /// `run` over `base..tip`, `boundary` unread, with `gpg`: the outcome,
     /// stdout and stderr.
     fn run(&self, base: &str, tip: &str, boundary: &str, gpg: &Path) -> (Outcome, String, String) {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
         let range = Range {
-            base,
+            base: Base::Commit(base),
             tip,
             boundary,
         };
+        self.run_on(range, gpg)
+    }
+
+    /// `run` over `range` with `gpg`: the outcome, stdout and stderr.
+    fn run_on(&self, range: Range<'_>, gpg: &Path) -> (Outcome, String, String) {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
         let gpg = gpg.to_string_lossy();
         let o = run(&Git::at(&self.repo()), &gpg, range, &mut out, &mut err).expect("the run");
         let text = |b: Vec<u8>| String::from_utf8(b).expect("UTF-8");
@@ -418,6 +423,71 @@ fn a_log_that_shows_signatures_by_configuration_reads_only_its_format() {
             Outcome::Passed,
             format!("signatures: {base}..HEAD: 1 commits, 0 not signed good\n"),
             String::new()
+        )
+    );
+}
+
+/// **A push's range is what its tip holds that the remote does not**:
+/// prek's tip and remote name as given; with no tip, as on a run by hand,
+/// `HEAD`; with no remote named, what any remote holds is not read; never
+/// the boundary's history.
+#[test]
+fn a_push_reads_its_tip_less_what_the_remote_holds() {
+    assert_eq!(
+        Range::pushed("abc", "origin"),
+        Range {
+            base: Base::Remote("origin"),
+            tip: "abc",
+            boundary: SIGNED_FROM
+        }
+    );
+    assert_eq!(
+        Range::pushed("", ""),
+        Range {
+            base: Base::EveryRemote,
+            tip: "HEAD",
+            boundary: SIGNED_FROM
+        }
+    );
+}
+
+/// **An unsigned commit the remote does not hold fails the push; one it
+/// holds is not read**, and a remote that is not named is read as holding
+/// nothing.
+#[test]
+fn a_push_reads_each_commit_the_remote_does_not_hold() {
+    let s = Scratch::new();
+    let root = s.commit("feat: root", Signed::Yes);
+    s.commit("fix: held unsigned", Signed::No);
+    let held = s.commit("feat: held", Signed::Yes);
+    s.git(&["update-ref", "refs/remotes/origin/main", &held]);
+    let bare = s.commit("fix: carried unsigned", Signed::No);
+    s.git(&["update-ref", "refs/remotes/other/main", &bare]);
+    s.commit("feat: carried", Signed::Yes);
+    let push = |base| Range {
+        base,
+        tip: "HEAD",
+        boundary: &root,
+    };
+    let (o, out, err) = s.run_on(push(Base::Remote("origin")), &s.gpg());
+    assert_eq!(
+        (o, out, err),
+        (
+            Outcome::Failed,
+            format!(
+                "{} unsigned: fix: carried unsigned\n\
+                 signatures: HEAD --not --remotes=origin: 2 commits, 1 not signed good\n",
+                &bare[..12]
+            ),
+            String::new()
+        )
+    );
+    let (o, out, _) = s.run_on(push(Base::EveryRemote), &s.gpg());
+    assert_eq!(
+        (o, out),
+        (
+            Outcome::Passed,
+            "signatures: HEAD --not --remotes: 1 commits, 0 not signed good\n".to_string()
         )
     );
 }
