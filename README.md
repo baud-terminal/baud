@@ -86,8 +86,9 @@ because a timeout on cargo alone leaves the test binary under it running. A suit
 runs as one run, `tools/scripts/bounded --run -- COMMAND...`, as the gate's tasks do.
 On Linux where the user has a `runs.slice`, that is one systemd scope for the run,
 with each test binary in it bounded on its own, and `cargo nextest run` outside a run
-is refused. With no `runs.slice` a run is its command as it is, and each test runs
-under the per-process `ulimit -v` the script falls back to.
+is refused. Elsewhere a run is its command as it is: on Linux with no `runs.slice`
+each test runs under the per-process `ulimit -v` the script falls back to, and on
+macOS each test binary's tree has the watcher's bound.
 
 ## Acknowledgements
 

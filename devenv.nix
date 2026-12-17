@@ -49,10 +49,11 @@ let
     } || { echo "FAILED: ${name}"; exit 1; }'';
   # **Every task and script here that runs tests runs as one run**
   # (`tools/scripts/bounded --run`): on Linux where the user has a runs.slice,
-  # one systemd scope, and each test binary in it a leaf cgroup at the bound.
-  # There nextest starts a binary for each test, and the runner refuses it
-  # outside a run. With no runs.slice, and on macOS, a run is its command as it
-  # is, and each test has the script's per-process bound.
+  # one systemd scope, and each test binary in it a leaf cgroup at the bound;
+  # nextest starts a binary for each test, so there the runner refuses it
+  # outside a run. Elsewhere a run is its command as it is: on Linux with no
+  # runs.slice each test has the script's per-process `ulimit -v`, and on macOS
+  # each test binary's tree the watcher's bound (`tools/scripts/bounded.rs`).
   inRun = exec: "./tools/scripts/bounded --run -- bash -c ${lib.escapeShellArg exec}";
   # The watcher, for `devenv up` and `warm-run` alike. No no-LTO arm: a
   # re-run after a small fix builds `--cargo-profile fast` in its own slot's
