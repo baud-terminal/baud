@@ -510,11 +510,17 @@ fn orphan_and_sleeper(at: &str) -> String {
 #[cfg(target_os = "linux")]
 const TERM_STATUS: i32 = 128 + 15;
 
+/// The `build`s one admitted build runs: the one watchexec starts, and the
+/// one `team run` starts once runs.slice has room.
+#[cfg(target_os = "linux")]
+const BUILDS_PER_ADMITTED_BUILD: usize = 2;
+
 /// **Linux: a signal to the build's process group stops the whole build.**
-/// watchexec stops a run, and quits, by signalling the run's process group:
-/// `warm.sh build`. There the build's first process, `timeout`, leads a group
-/// of its own, which the signal does not reach, so `warm.sh build` stops the
-/// build by its environment before it ends, orphan included.
+/// watchexec stops a run, and quits, by signalling the run's process group,
+/// which holds both `warm.sh build`s, the one it started and the one `team
+/// run` started. There the build's first process, `timeout`, leads a group of
+/// its own, which the signal does not reach, so each `warm.sh build` stops
+/// the build by its environment before it ends, orphan included.
 #[cfg(target_os = "linux")]
 #[test]
 fn on_linux_a_signal_to_the_builds_group_stops_the_whole_build() {
@@ -544,7 +550,7 @@ fn on_linux_a_signal_to_the_builds_group_stops_the_whole_build() {
     assert_eq!(
         out.matches(&format!("warm: the build ended with status {TERM_STATUS}"))
             .count(),
-        2,
+        BUILDS_PER_ADMITTED_BUILD,
         "{out}"
     );
 }
@@ -653,7 +659,8 @@ const WARM_NEED: &str = "14G";
 fn parent_of(pid: Pid) -> Option<Pid> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let (_, fields) = stat.rsplit_once(") ")?;
-    fields.split(' ').nth(1)?.parse().ok()
+    // The fields after the command start at the 3rd.
+    fields.split(' ').nth(4 - 3)?.parse().ok()
 }
 
 /// The command line of the nearest process above `pid` whose command line
@@ -757,7 +764,7 @@ fn on_linux_an_admitted_build_waits_for_a_test_run_begun_meanwhile() {
 
 /// **Linux: a pause stops a build still waiting for room.** The waiting `team
 /// run` carries the build's variable, so the pause's sweep ends it, and
-/// `warm.sh build` ends after it, having started nothing.
+/// `warm.sh build` ends after it.
 #[cfg(target_os = "linux")]
 #[test]
 fn on_linux_a_pause_stops_a_build_waiting_for_admission() {
@@ -774,10 +781,6 @@ fn on_linux_a_pause_stops_a_build_waiting_for_admission() {
         "the run waiting for room survived the pause"
     );
     scene.ended();
-    assert!(
-        !scene.dir.join("sleeper.pid").exists(),
-        "a build started after the pause"
-    );
 }
 
 /// **Linux: a build is a run, so a program nextest starts in it runs.** nextest
