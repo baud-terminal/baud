@@ -4,7 +4,8 @@
 //! and `test:clean-tree`, run after every other task, fails when the run
 //! changed the tree, so a gate that reformats what it checks cannot pass an
 //! unformatted commit. The Ir gate is one of those tasks, and what else the
-//! machine runs does not fail it.
+//! machine runs does not fail it. The judge starts only once the machine's
+//! runs have room for the gate's memory.
 
 use std::fs;
 use std::path::Path;
@@ -255,5 +256,42 @@ fn the_judge_is_built_from_the_pinned_source_alone() {
     assert!(
         devenv().contains("./nix/judge.nix"),
         "devenv.nix imports it"
+    );
+}
+
+/// **The judge starts only once the host's runs have room for its memory**:
+/// `.ai/teams/issue.toml`'s `judge` runs the whole gate through `team run`,
+/// which holds it while runs.slice would pass its memory line, and names
+/// the gate's need, 32G: its memory peaked at 27.3G at most, page cache
+/// included, over eight judged runs. Perturbation: run the judge bare, or
+/// name a need under that peak -- this names it.
+#[test]
+fn the_judge_starts_once_the_runs_have_room_for_its_memory() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let toml = fs::read_to_string(root.join(".ai/teams/issue.toml")).expect(".ai/teams/issue.toml");
+    let judge = toml
+        .lines()
+        .find_map(|line| line.strip_prefix("judge = \""))
+        .expect("issue.toml names a judge");
+    let words: Vec<&str> = judge.trim_end_matches('"').split_whitespace().collect();
+    assert_eq!(
+        words.get(..11),
+        Some(
+            [
+                "team",
+                "run",
+                "--name",
+                "judge",
+                "--needs",
+                "32G",
+                "--",
+                "devenv",
+                "shell",
+                "--",
+                "queue-judge",
+            ]
+            .as_slice()
+        ),
+        "{judge}"
     );
 }
