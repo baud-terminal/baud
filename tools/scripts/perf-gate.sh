@@ -99,8 +99,8 @@
 #
 # Ir is then the same at any build path for the ingest, turn and sniff
 # entries. The frame and cells entries' Ir and miss counts move with the
-# build path's name as well as its length: MEASUREMENTS.md, "The gate's
-# build path", has each figure read across these paths. So every tree
+# build path's name as well as its length: MEASUREMENTS.md, "The counter
+# gate's build path", has each figure read across these paths. So every tree
 # builds at one path, the main checkout's (below), where the baselines are
 # read.
 #
@@ -310,10 +310,11 @@ fi
 # **Every tree builds at one path, the main checkout's.** The benches compile
 # in the path of the recordings they read (`CARGO_MANIFEST_DIR`), and a path
 # of another name or length moves the binary's layout, and the simulated miss
-# counts with it: MEASUREMENTS.md, "The gate's build path", has what was read
-# across these paths. So the tree's files (tracked, and new ones git does not
-# ignore) are copied to the main checkout's `target/perf-gate/src`, and the
-# benches are built there, with `target/perf-gate/target` kept between runs.
+# counts with it: MEASUREMENTS.md, "The counter gate's build path", has what
+# was read across these paths. So the tree's files (tracked, and new ones git
+# does not ignore) are copied to the main checkout's `target/perf-gate/src`,
+# and the benches are built there, with `target/perf-gate/cargo` kept between
+# runs.
 # The baselines are read at that place, so every tree's figures, the merge
 # queue's among them, are like for like with them.
 #
@@ -332,7 +333,12 @@ fi
 # place hold one file at other times. So `target/perf-gate/built` keeps each
 # file's hash and that time: a file whose hash it holds keeps its time, and
 # any other takes the run's start. A binary is rebuilt exactly when a file
-# it was built from changed.
+# it was built from changed. That holds while every build into
+# `target/perf-gate/cargo` goes through `built`, so nothing else builds
+# there: a gate that keeps each tree's file times builds into
+# `target/perf-gate/target` instead, and neither reads the other's binaries.
+# Built into another cargo target, the binaries read every figure the same
+# (MEASUREMENTS.md, "The counter gate's build path").
 #
 # **One run holds the place at a time.** A run from any tree waits for the
 # one before it to exit, so neither replaces the other's tree or binaries
@@ -406,7 +412,7 @@ for p in $paths; do
   b="baud+$a"
   [ -z "${binof[$b]:-}" ] || continue
   echo "perf-gate: building baud with $a"
-  build=$(cd "$tree/src" && CARGO_TARGET_DIR="$tree/target" cargo build --release -p baud --bin baud --features "$a" --message-format=json-render-diagnostics 2>&1) || {
+  build=$(cd "$tree/src" && CARGO_TARGET_DIR="$tree/cargo" cargo build --release -p baud --bin baud --features "$a" --message-format=json-render-diagnostics 2>&1) || {
     printf '%s\n' "$build"
     echo "perf-gate: FAIL: baud with $a did not build"
     exit 1
@@ -430,7 +436,7 @@ for k in ingest2 frame@gate-count $(for p in $paths; do benchkey "$p"; done); do
   [ "$k" = "$b" ] || f=${k#*@}
   nameof[$k]=$b
   echo "perf-gate: building the $b bench${f:+ with $f}"
-  build=$(cd "$tree/src" && CARGO_TARGET_DIR="$tree/target" cargo bench -p baud-bench --bench "$b" ${f:+--features "$f"} --no-run 2>&1) || {
+  build=$(cd "$tree/src" && CARGO_TARGET_DIR="$tree/cargo" cargo bench -p baud-bench --bench "$b" ${f:+--features "$f"} --no-run 2>&1) || {
     printf '%s\n' "$build"
     echo "perf-gate: FAIL: the $b bench did not build"
     exit 1

@@ -5941,7 +5941,7 @@ length, moves the binary's layout. These are the figures read of one code
 at more than one build path, on the Threadripper host above, rustc
 1.101.0-nightly 249c1e4e3, through the gate's own runs. They are what was
 read across these paths, not a bound for any two. No reading here moves a
-miss figure by more than 0.751%. Every tree's gate builds at one path, the
+miss figure by more than 0.911%. Every tree's gate builds at one path, the
 main checkout's `target/perf-gate/src`, where the baselines are read.
 
 **One commit at two paths of one length.** f28db1186, built at the main
@@ -5985,3 +5985,32 @@ An ingest-kind entry's `D1mw` is a band over the heap plants:
 | Ir | 1512908724 | 1512908724 | equal |
 | d1-64 D1mw band | [522235,522237] | [522228,522230] | 7 misses lower, -0.001% |
 | d1-128 D1mw band | [258076,258078] | [258067,258069] | 9 misses lower, -0.003% |
+
+**One commit's benches at one path, two sets of runs.** 14ef7056c's
+benches, each built at the main checkout's `target/perf-gate/src`. A is
+one run of the change's uncommitted tree, started under a `flock`
+wrapper. B is two later runs of the committed tree, started under `team
+run`: one built into the cargo target the baselines were built in,
+`target/perf-gate/target`, and one into a new, empty one,
+`target/perf-gate/cargo`. The two B runs read every figure equal, so the
+cargo target moves none. Against A, ingest, sniff and turn read every
+figure equal. frame and cells moved, `Ir` by up to 0.006% and `D1mw` by
+up to 0.911% (cells.btop-1-full at d1-128). Both sets saw 128 CPUs and no
+CPU quota. What moves the figures between A and B, the tree's content or
+how the run was started, is not known, so a `D1mw` verdict near its +2%
+line can differ between two runs.
+
+| entry | Ir at A | Ir at B | B against A | d1-64 D1mw at A | at B | B against A | d1-128 D1mw at A | at B | B against A |
+|---|---|---|---|---|---|---|---|---|---|
+| frame.btop-1-full | 3541063817 | 3541063598 | -0.000% | 10630633 | 10630524 | -0.001% | 5333962 | 5333255 | -0.013% |
+| frame.btop-1-incremental | 730061531 | 730061226 | -0.000% | 2115096 | 2115342 | +0.012% | 1068851 | 1068598 | -0.024% |
+| frame.cat-1-full | 3572724335 | 3572723066 | -0.000% | 10841247 | 10833284 | -0.073% | 5580608 | 5577477 | -0.056% |
+| frame.cat-1-incremental | 3527791871 | 3527794334 | +0.000% | 10616297 | 10616075 | -0.002% | 5468074 | 5471096 | +0.055% |
+| frame.yes-1-1-incremental | 100819452 | 100820067 | +0.001% | 327133 | 327198 | +0.020% | 167061 | 167036 | -0.015% |
+| frame.yes-3-1-incremental | 48396189 | 48396702 | +0.001% | 240405 | 240381 | -0.010% | 121403 | 121368 | -0.029% |
+| cells.btop-1-full-cells | 169820949 | 169814486 | -0.004% | 130243 | 130490 | +0.190% | 70338 | 70979 | +0.911% |
+| cells.btop-1-incremental-cells | 90499142 | 90493507 | -0.006% | 129462 | 129678 | +0.167% | 70219 | 70502 | +0.403% |
+| cells.cat-1-full-cells | 267798695 | 267788870 | -0.004% | 336508 | 338416 | +0.567% | 210167 | 210030 | -0.065% |
+| cells.cat-1-incremental-cells | 268090809 | 268073417 | -0.006% | 341143 | 340557 | -0.172% | 211569 | 210858 | -0.336% |
+| cells.yes-1-1-incremental-cells | 136694319 | 136691123 | -0.002% | 170640 | 170223 | -0.244% | 91481 | 90976 | -0.552% |
+| cells.yes-3-1-incremental-cells | 47058876 | 47057808 | -0.002% | 62175 | 61982 | -0.310% | 33156 | 32966 | -0.573% |
