@@ -26,7 +26,9 @@
 # part, and the outer's sum leaves that part out; on the fallback, an inner
 # `ulimit -v` above the outer's is refused.)
 #
-# **What it does not reach.** A binary run by its own path and not through
+# **What it does not reach.** A test binary nextest starts on Linux inside
+# runs.slice: the slice bounds the run as a whole, and nextest outside it is
+# refused (the Linux path below). A binary run by its own path and not through
 # cargo. A copied subfolder has no `.cargo/` above it, which is what the helper
 # is for. `CARGO_TARGET_*_RUNNER` or `--config` naming another runner. A
 # process that forks and whose parent exits within one poll, because a process
@@ -224,10 +226,38 @@ __bounded_check_program() {
   fi
 }
 
+# Whether this process's cgroup lies under runs.slice. Builtins alone, so that a
+# test costs no fork for it.
+__bounded_in_runs_slice() {
+  local __bounded_line
+  while IFS= read -r __bounded_line; do
+    if [[ $__bounded_line == 0::* ]]; then
+      [[ $__bounded_line == */runs.slice/* ]]
+      return
+    fi
+  done </proc/self/cgroup
+  return 1
+}
+
 __bounded_linux() {
   __bounded_linux_check_ram
   __bounded_restore_env
   __bounded_check_program "$1"
+  # **Under nextest a test gets no scope of its own.** nextest starts this once
+  # for each test, and a systemd unit for each test is more than the user's
+  # systemd keeps up with. Inside runs.slice the slice's line and its oomd hold
+  # the run as a whole, and a single test is not bounded apart from it; outside
+  # it, a test with no bound would press on the sessions in the other slices, so
+  # it is refused.
+  if ((__bounded_timeout == 0)) && [[ -n ${NEXTEST_RUN_ID-} ]]; then
+    if __bounded_in_runs_slice; then
+      exec "$@"
+      exit 126
+    fi
+    if systemctl --user cat runs.slice >/dev/null 2>&1; then
+      __bounded_refuse "nextest outside runs.slice would run each test with no bound: start it through team run, which runs it there"
+    fi
+  fi
   # A cgroup sums the tree and does not count an untouched reservation, and
   # with no swap a limit ends a runaway instead of slowing it down. The kernel's
   # kill reads as SIGKILL, status 137, so this path has no distinct code for the

@@ -28,6 +28,9 @@ const SIGNAL: &str = "BOUNDED_TEST_SIGNAL";
 /// The bound `cargo_shaped` gives the script it starts.
 const INNER_BOUND: &str = "BOUNDED_TEST_INNER_MIB";
 const BOUND: &str = "BAUD_TEST_MEMORY_BOUND_MIB";
+/// What nextest sets for every process it starts.
+#[cfg(target_os = "linux")]
+const NEXTEST_RUN: &str = "NEXTEST_RUN_ID";
 
 /// The exit codes, which `the_exit_codes_are_named_alike` holds to the script's
 /// and the watcher's.
@@ -97,6 +100,10 @@ fn as_the_role() {
         "small-and-quick" => small(Duration::ZERO),
         #[cfg(target_os = "linux")]
         "reserves" => reserves(),
+        #[cfg(target_os = "linux")]
+        "says-its-cgroup" => says_its_cgroup(),
+        #[cfg(target_os = "linux")]
+        "starts-four" => starts_four(),
         other => panic!("no role {other}"),
     };
     std::process::exit(code);
@@ -401,6 +408,45 @@ fn reserves() -> i32 {
         )
     };
     i32::from(at as isize == -1)
+}
+
+/// The cgroup this process runs in, as `/proc/self/cgroup` names it.
+#[cfg(target_os = "linux")]
+fn says_its_cgroup() -> i32 {
+    let cgroup = fs::read_to_string("/proc/self/cgroup").expect("the cgroup");
+    publish("cgroup", &cgroup);
+    0
+}
+
+/// **A run's command:** four starts of the runner at once, each saying its
+/// cgroup in a folder of its own under this one, `0` to `3`.
+#[cfg(target_os = "linux")]
+fn starts_four() -> i32 {
+    publish(
+        "cgroup",
+        &fs::read_to_string("/proc/self/cgroup").expect("the cgroup"),
+    );
+    let children: Vec<Child> = (0..4)
+        .map(|n| {
+            let dir = role_dir().join(n.to_string());
+            fs::create_dir_all(&dir).expect("a folder");
+            Command::new(the_script())
+                .arg(std::env::current_exe().expect("this binary"))
+                .args(["--exact", "as_the_role", "--nocapture"])
+                .env(ROLE, "says-its-cgroup")
+                .env(DIR, &dir)
+                .stdout(Stdio::null())
+                .spawn()
+                .expect("a start")
+        })
+        .collect();
+    let mut code = 0;
+    for mut child in children {
+        if !child.wait().expect("a start ends").success() {
+            code = 1;
+        }
+    }
+    code
 }
 
 // ---------------------------------------------------------------------------
@@ -898,19 +944,121 @@ fn the_fallback_limit_counts_reservations_and_the_cgroup_does_not() {
 #[cfg(target_os = "linux")]
 #[test]
 fn over_the_bound_in_a_slice_is_a_kill() {
-    let has_slice = Command::new("systemctl")
-        .args(["--user", "cat", "runs.slice"])
-        .output()
-        .is_ok_and(|o| o.status.success());
-    if !has_slice {
+    if !has_runs_slice() {
         eprintln!("skipped: no user runs.slice here");
         return;
     }
     let _one = one_hog_at_a_time();
     let scratch = Scratch::new();
-    let ended = Running::start(in_role(runner(), "hog", &scratch), &scratch).end(LIMIT);
+    // The runner as `cargo test`, `cargo run` and `cargo bench` start it.
+    let mut command = runner();
+    command.env_remove(NEXTEST_RUN);
+    let ended = Running::start(in_role(command, "hog", &scratch), &scratch).end(LIMIT);
     assert_eq!(ended.status.signal(), Some(SIGKILL), "{}", ended.err_text());
     assert!(scratch.touched() < HOG_CAP, "the hog reached its cap");
+}
+
+#[cfg(target_os = "linux")]
+fn has_runs_slice() -> bool {
+    Command::new("systemctl")
+        .args(["--user", "cat", "runs.slice"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// The systemd scope a `/proc/<pid>/cgroup` text lies in: the last component
+/// of its unified path that names a scope, or none.
+#[cfg(target_os = "linux")]
+fn scope_of(cgroup: &str) -> Option<String> {
+    cgroup
+        .lines()
+        .find_map(|l| l.strip_prefix("0::"))?
+        .rsplit('/')
+        .find(|c| c.ends_with(".scope"))
+        .map(str::to_owned)
+}
+
+/// `words`, then this binary in `role`, in a systemd scope of its own in
+/// `slice`, as a run started there, under nextest. The scope has a name of its
+/// own: systemd-run's default is made from its pid, which a systemd-run the
+/// script execs into would share, and the second scope of a name is refused.
+#[cfg(target_os = "linux")]
+fn under_nextest_in(slice: &str, words: &[&Path], role: &str, scratch: &Scratch) -> Command {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let unit = format!(
+        "bounded-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let mut command = Command::new("systemd-run");
+    command
+        .args(["--user", "--scope", "--quiet", "--collect"])
+        .arg(format!("--unit={unit}"))
+        .arg(format!("--slice={slice}"))
+        .arg("--")
+        .args(words)
+        .env(NEXTEST_RUN, "a run of nextest's")
+        .env(BOUND, "1024");
+    in_role(command, role, scratch)
+}
+
+/// **Under nextest inside runs.slice a test gets no scope of its own.**
+/// nextest starts the runner once for each test, so a scope for each start
+/// would be a systemd unit for each test, thousands in one run of the
+/// workspace. Four starts at once, in a run's scope in runs.slice, stay in
+/// that scope.
+#[cfg(target_os = "linux")]
+#[test]
+fn under_nextest_inside_runs_slice_a_start_makes_no_scope() {
+    if !has_runs_slice() {
+        eprintln!("skipped: no user runs.slice here");
+        return;
+    }
+    let scratch = Scratch::new();
+    let command = under_nextest_in("runs.slice", &[], "starts-four", &scratch);
+    let ended = Running::start(command, &scratch).end(LIMIT);
+    assert_eq!(ended.status.code(), Some(0), "{}", ended.err_text());
+    let run = fs::read_to_string(scratch.0.join("cgroup")).expect("the run's command ran");
+    let run = scope_of(&run);
+    let mut scopes: Vec<String> = (0..4)
+        .map(|n| fs::read_to_string(scratch.0.join(format!("{n}/cgroup"))).expect("a start ran"))
+        .filter_map(|c| scope_of(&c))
+        .filter(|s| Some(s) != run.as_ref())
+        .collect();
+    scopes.sort();
+    scopes.dedup();
+    assert!(
+        scopes.is_empty(),
+        "{} scopes for four starts beside the run's {run:?}: {scopes:?}",
+        scopes.len()
+    );
+}
+
+/// **Under nextest outside runs.slice a test is refused**, naming `team run`,
+/// and nothing runs: there it would have no bound at all. The control: the same
+/// start with no nextest run named runs.
+#[cfg(target_os = "linux")]
+#[test]
+fn under_nextest_outside_runs_slice_a_start_is_refused() {
+    if !has_runs_slice() {
+        eprintln!("skipped: no user runs.slice here");
+        return;
+    }
+    let scratch = Scratch::new();
+    let script = the_script();
+    let outside = "bounded-test-outside.slice";
+    let command = under_nextest_in(outside, &[script.as_path()], "mark", &scratch);
+    let ended = Running::start(command, &scratch).end(LIMIT);
+    let err = ended.err_text();
+    assert_eq!(ended.status.code(), Some(EXIT_REFUSED), "{err}");
+    assert!(err.contains("team run"), "{err}");
+    assert!(!scratch.0.join("ran").exists(), "the program ran");
+
+    let mut control = under_nextest_in(outside, &[script.as_path()], "mark", &scratch);
+    control.env_remove(NEXTEST_RUN);
+    let ended = Running::start(control, &scratch).end(LIMIT);
+    assert_eq!(ended.status.code(), Some(0), "{}", ended.err_text());
+    assert!(scratch.0.join("ran").exists(), "the control did not run");
 }
 
 // ---------------------------------------------------------------------------
