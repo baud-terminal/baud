@@ -98,12 +98,11 @@
 #     wherever the gate runs.
 #
 # Ir is then the same in any checkout for the ingest, turn and sniff
-# entries. The frame and cells entries' Ir moves with the build path: two
-# paths of one commit read up to 0.011% apart, below every `Ir` threshold.
-# The simulated miss counts also depend on the binary's layout, which the
-# recording path compiled into the bench moves, so a checkout builds at
-# one path of its own (below), and its miss figures compare with figures
-# read at that path.
+# entries. The frame and cells entries' Ir moves with the build path's
+# name as well as its length: two paths of one commit read up to 0.020%
+# apart, below every `Ir` threshold. The simulated miss counts follow the
+# same layout, so a checkout builds at one path of its own (below), and
+# its miss figures compare with figures read at that path.
 #
 # `PERF_GATE_PLANT=<entry>,<counter>,<misses>[;...]` adds that many to the
 # measured figure before it is checked and says "planted";
@@ -309,9 +308,9 @@ fi
 # --- the build ---------------------------------------------------------------
 
 # **Every tree builds at one path.** The benches compile in the path of the
-# recordings they read (`CARGO_MANIFEST_DIR`), and a path of another length
-# moves the binary's layout: the simulated miss counts follow it by a few
-# percent on the small entries. So the tree's files (tracked, and new ones
+# recordings they read (`CARGO_MANIFEST_DIR`), and a path of another name or
+# length moves the binary's layout: the simulated miss counts follow it by a
+# few percent on the small entries. So the tree's files (tracked, and new ones
 # git does not ignore) are copied, times kept, to `target/perf-gate/src`,
 # and the benches are built there, with `target/perf-gate/target` kept
 # between runs. The copy is a snapshot: an edit made to the checkout while
