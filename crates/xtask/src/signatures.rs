@@ -1,7 +1,8 @@
 //! **Every commit a change adds carries a good signature.** `cargo xtask
 //! signatures <base> <tip>` reads each commit `<tip>` holds and `<base>`
 //! does not, a merge as well, and fails on any whose signature git does not
-//! read as good and valid: `%G?`'s `G` (git-log(1), "PRETTY FORMATS").
+//! read as good and valid: `%G?`'s `G`
+//! ([[source: git-2-56-1-pretty-formats]] lines 307-315).
 //! With no range it reads [`BASE`]`..HEAD`: in an issue's tree, what its
 //! branch adds; in the merge queue's tree, what the candidate adds, the
 //! queue's own merge commit with it. The pre-push hook's scoped run gives
@@ -14,15 +15,18 @@
 //! gpg itself reads each signature (`gpg.openpgp.program`, the dev shell's
 //! `gpg`), not the program git's configuration signs with, so a verdict
 //! never depends on what signing needs, such as a card that must answer.
-//! It reads the keyring of the user it runs as. git reads no signature
-//! both in a commit that carries none and where gpg read nothing, so a
-//! commit read as `N` is told apart by its object's headers: one that
-//! carries a `gpgsig` header has a signature gpg did not read.
+//! It reads the keyring of the user it runs as. A gpg that does not run
+//! leaves git reading `N`, as for a commit with no signature
+//! (`a_signature_gpg_could_not_read_is_unread`), so a commit read as `N` is
+//! told apart by its object's headers: a signature is a `gpgsig` header
+//! ([[source: git-2-56-1-gitformat-signature]] "Commit signatures") or a
+//! `gpgsig-sha256` one, beside it or alone
+//! ([[source: git-2-56-1-hash-function-transition]] "Signed Commits").
 
 use std::io::Write;
 use std::process::Stdio;
 
-use crate::repo::Repo;
+use crate::repo::{Commits, Repo};
 use crate::third_party::Outcome;
 
 /// The newest unsigned commit development holds. It and every commit it
@@ -128,10 +132,6 @@ pub struct Bad {
     pub subject: String,
 }
 
-/// A number of commits.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Commits(pub usize);
-
 /// What a run found.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Verdict {
@@ -236,6 +236,7 @@ pub fn run(
             "-c",
             &program,
             "log",
+            "--no-show-signature",
             "--format=%H%x00%G?%x00%s",
             range.tip,
             "--not",

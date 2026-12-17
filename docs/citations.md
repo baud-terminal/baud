@@ -3537,6 +3537,36 @@ Graphics Interchange Format, Version 89a -- 8 the decoder, 9 compliance, 18 the 
 - **Read:** 2026-10-23
 - **Cited in:** `crates/baud-core/src/term.rs`, `crates/baud-core/tests/iterm_file.rs`, `crates/baud-core/tests/kitten_icat.rs`, `crates/baud-core/tests/kitten_icat/gif.rs`, `crates/baud-domain/src/gif.rs`, `crates/baud-domain/src/image/frames.rs`, `crates/baud-domain/src/regis/mod.rs`, `crates/baud-domain/tests/gif.rs`, `crates/baud-present-macos/tests/cells.rs`, `docs/vt-coverage.md`, `tools/baud-pictures/src/gif.rs`
 
+<a id="git-2-56-1-gitformat-signature"></a>
+### git-2-56-1-gitformat-signature
+
+git, Documentation/gitformat-signature.adoc at v2.56.1 -- "Commit signatures": a commit's signature is embedded in its object as the header entry &#96;gpgsig&#96;. The Git Project, 2026, git/git (GPL-2.0-only).
+
+- **URL:** <https://raw.githubusercontent.com/git/git/v2.56.1/Documentation/gitformat-signature.adoc>
+- **sha256:** `e99e9de49bb4d7566199956a44e886643faaf68333974ed055099a310595daf4` (8093 bytes)
+- **Copy:** not committed; cited by URL and sha256
+- **Cited in:** `crates/xtask/src/signatures.rs`
+
+<a id="git-2-56-1-hash-function-transition"></a>
+### git-2-56-1-hash-function-transition
+
+git, Documentation/technical/hash-function-transition.adoc at v2.56.1 -- "Signed Commits": a commit may be signed in a &#96;gpgsig-sha256&#96; header, beside &#96;gpgsig&#96; or alone. The Git Project, 2026, git/git (GPL-2.0-only).
+
+- **URL:** <https://raw.githubusercontent.com/git/git/v2.56.1/Documentation/technical/hash-function-transition.adoc>
+- **sha256:** `fca700b820efed9fdb6006cfef9b47c3a88fd701af7fda12af814c6d1de20d4d` (36295 bytes)
+- **Copy:** not committed; cited by URL and sha256
+- **Cited in:** `crates/xtask/src/signatures.rs`
+
+<a id="git-2-56-1-pretty-formats"></a>
+### git-2-56-1-pretty-formats
+
+git, Documentation/pretty-formats.adoc at v2.56.1 -- "%G?": the letter git gives for a commit's signature: G good (valid), B bad, U good with unknown validity, X good and expired, Y good by an expired key, R good by a revoked key, E cannot be checked, N none. The Git Project, 2026, git/git (GPL-2.0-only).
+
+- **URL:** <https://raw.githubusercontent.com/git/git/v2.56.1/Documentation/pretty-formats.adoc>
+- **sha256:** `43bb165e33cc8b269a34b664ebc874d6df0e0df66e887f655e257a3138cd5705` (16096 bytes)
+- **Copy:** not committed; cited by URL and sha256
+- **Cited in:** `crates/xtask/src/signatures.rs`
+
 <a id="github-docs-profile-picture"></a>
 ### github-docs-profile-picture
 

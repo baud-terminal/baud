@@ -14,6 +14,10 @@ use std::process::{Command, Stdio};
 /// The tip a command reads when it is given none.
 pub const HEAD: &str = "HEAD";
 
+/// A number of commits read from a repository.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Commits(pub usize);
+
 /// One repository, and the commit read as its tip.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Repo {

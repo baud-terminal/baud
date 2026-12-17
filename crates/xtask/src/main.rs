@@ -119,7 +119,7 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
         ["signatures", rest @ ..] if matches!(rest.len(), 0 | 2) => {
             let (base, tip) = match rest {
                 [base, tip] => (*base, *tip),
-                _ => (signatures::BASE, "HEAD"),
+                _ => (signatures::BASE, xtask::repo::HEAD),
             };
             let range = signatures::Range {
                 base,

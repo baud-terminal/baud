@@ -42220,3 +42220,48 @@ status = "external"
 group  = "J"
 # Not in the repository: no grant to redistribute it was found (a paper). It
 # was read as p253-porter.pdf, and the digest is of that copy.
+
+[sources.git-2-56-1-pretty-formats]
+key    = "git-2-56-1-pretty-formats"
+title  = "git, Documentation/pretty-formats.adoc at v2.56.1 -- \"%G?\": the letter git gives for a commit's signature: G good (valid), B bad, U good with unknown validity, X good and expired, Y good by an expired key, R good by a revoked key, E cannot be checked, N none"
+author = "The Git Project"
+year   = 2026
+venue  = "git/git (GPL-2.0-only)"
+url    = "https://raw.githubusercontent.com/git/git/v2.56.1/Documentation/pretty-formats.adoc"
+file   = ""
+sha256 = "43bb165e33cc8b269a34b664ebc874d6df0e0df66e887f655e257a3138cd5705"
+bytes  = 16096
+status = "external"
+group  = "AN"
+# Cited for lines 307-315, the %GG and %G? placeholders. Not in the
+# repository: the documentation is GPL-2.0-only.
+
+[sources.git-2-56-1-gitformat-signature]
+key    = "git-2-56-1-gitformat-signature"
+title  = "git, Documentation/gitformat-signature.adoc at v2.56.1 -- \"Commit signatures\": a commit's signature is embedded in its object as the header entry `gpgsig`"
+author = "The Git Project"
+year   = 2026
+venue  = "git/git (GPL-2.0-only)"
+url    = "https://raw.githubusercontent.com/git/git/v2.56.1/Documentation/gitformat-signature.adoc"
+file   = ""
+sha256 = "e99e9de49bb4d7566199956a44e886643faaf68333974ed055099a310595daf4"
+bytes  = 8093
+status = "external"
+group  = "AN"
+# Cited for lines 105-110, "Commit signatures". Not in the repository: the
+# documentation is GPL-2.0-only.
+
+[sources.git-2-56-1-hash-function-transition]
+key    = "git-2-56-1-hash-function-transition"
+title  = "git, Documentation/technical/hash-function-transition.adoc at v2.56.1 -- \"Signed Commits\": a commit may be signed in a `gpgsig-sha256` header, beside `gpgsig` or alone"
+author = "The Git Project"
+year   = 2026
+venue  = "git/git (GPL-2.0-only)"
+url    = "https://raw.githubusercontent.com/git/git/v2.56.1/Documentation/technical/hash-function-transition.adoc"
+file   = ""
+sha256 = "fca700b820efed9fdb6006cfef9b47c3a88fd701af7fda12af814c6d1de20d4d"
+bytes  = 36295
+status = "external"
+group  = "AN"
+# Cited for lines 413-424, "Signed Commits". Not in the repository: the
+# documentation is GPL-2.0-only.

@@ -16,7 +16,7 @@
 MACOSX_DEPLOYMENT_TARGET = { value = "26.0", force = true }
 
 # **The repository's gates are a crate, run as `cargo xtask <command>`**
-# (`crates/xtask/`): `audit`, `scan-audit`, `changelog`, `features`,
+# (`crates/xtask/`): `audit`, `scan-audit`, `changelog`, `signatures`, `features`,
 # `features-since`, `feature-arms`, `feature-suites`, `scoped-test`, `fnv1a`,
 # `sources`, `third-party`, `no-python`, `paths`, `publish`, `page-text` and
 # `pdf-search`, each run from the repository's root,

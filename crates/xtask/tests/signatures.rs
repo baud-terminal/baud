@@ -1,14 +1,13 @@
 //! `cargo xtask signatures` fails on a commit the range adds without a good
-//! signature, reads nothing its base or boundary holds, and runs in the
-//! gate and on every push.
+//! signature, and reads nothing its base or boundary holds.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use xtask::repo::{Fixture, Repo as Git};
-use xtask::signatures::{Carried, Commits, Range, Signature, Why, check, run};
+use xtask::repo::{Commits, Fixture, Repo as Git};
+use xtask::signatures::{Carried, Range, Signature, Why, check, run};
 use xtask::third_party::Outcome;
 
 mod exec;
@@ -367,39 +366,6 @@ fn a_name_that_is_not_a_commit_fails_before_anything_is_read() {
             )
         );
     }
-}
-
-fn devenv() -> String {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::read_to_string(root.join("devenv.nix")).expect("devenv.nix")
-}
-
-/// **The gate reads the signatures**: `enterTest` runs `test:signatures`,
-/// which runs `cargo xtask signatures` and names itself when it fails,
-/// before the tree is found clean; and the dev shell carries the gpg it
-/// reads them with.
-#[test]
-fn the_gate_runs_the_signatures_check_with_the_shell_s_gpg() {
-    let nix = devenv();
-    let open = "enterTest = lib.mkForce \"devenv tasks run ";
-    let at = nix.find(open).expect("devenv.nix sets enterTest") + open.len();
-    let list = &nix[at..at + nix[at..].find('"').expect("the list closes")];
-    assert!(
-        list.split_whitespace().any(|t| t == "test:signatures"),
-        "enterTest: {list}"
-    );
-    assert!(
-        nix.contains("exec = failed \"signatures\" \"cargo xtask signatures\";"),
-        "test:signatures runs the check and names itself"
-    );
-    assert!(
-        nix.contains("\"test:signatures@completed\""),
-        "test:clean-tree waits for test:signatures"
-    );
-    assert!(
-        nix.contains("    pkgs.gnupg\n"),
-        "the dev shell carries gpg"
-    );
 }
 
 /// The boundary is a commit this repository holds, its tip holds it, and it

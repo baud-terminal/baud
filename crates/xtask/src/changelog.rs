@@ -85,9 +85,7 @@ pub struct Verdict {
     pub bad: Vec<Bad>,
 }
 
-/// A number of commits.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Commits(pub usize);
+pub use crate::repo::Commits;
 
 impl Verdict {
     /// The report and whether it passes: no failures, and at least one

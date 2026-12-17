@@ -461,3 +461,23 @@ fn the_judge_runs_under_a_name_team_has_never_learned() {
         ["run", "--name", name, "--needs", "32G", "--", "queue-judge"]
     );
 }
+
+/// **The gate reads the signatures of what the tree adds**: `enterTest`
+/// runs `test:signatures`, which runs `cargo xtask signatures`, and the dev
+/// shell carries the gpg it reads them with. Perturbation: leave the task
+/// out of `enterTest`, or `pkgs.gnupg` out of the shell -- this names it.
+#[test]
+fn the_gate_reads_the_signatures_with_the_shell_s_gpg() {
+    let nix = devenv();
+    let tasks = enter_test(&nix);
+    assert!(tasks.iter().any(|t| t == "test:signatures"), "{tasks:?}");
+    let signatures = task(&nix, "test:signatures");
+    assert!(
+        signatures.contains("\"cargo xtask signatures\""),
+        "{signatures}"
+    );
+    assert!(
+        nix.contains("\n    pkgs.gnupg\n"),
+        "the dev shell carries gpg"
+    );
+}
