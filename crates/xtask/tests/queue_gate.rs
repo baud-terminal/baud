@@ -120,6 +120,77 @@ fn the_gate_runs_on_lavapipe_alone_while_gpu_load_is_paused() {
     );
 }
 
+/// The tasks task `name` comes after, each as its `after` list writes it.
+fn after(nix: &str, name: &str) -> Vec<String> {
+    let text = task(nix, name);
+    let Some(at) = text.find("after = [") else {
+        return Vec::new();
+    };
+    let list = &text[at + "after = [".len()..];
+    let list = &list[..list.find(']').expect("the list closes")];
+    list.split_whitespace()
+        .map(|t| t.trim_matches('"').to_owned())
+        .collect()
+}
+
+/// **A red cargo step keeps no later one from running**: `test:check` runs
+/// once `test:clippy` has ended, and `test:unit` once `test:check` has,
+/// whatever their exit codes (`@completed`), so with clippy red in the
+/// queue's baseline the judge still names a commit's test red. The order
+/// stays, so no two of them build at once. Each is named in `enterTest`,
+/// where its failure is hard. Perturbation: make either edge plain, or
+/// leave the step before it out of `enterTest` -- this names it.
+#[test]
+fn a_red_cargo_step_keeps_no_later_one_from_running() {
+    let nix = devenv();
+    let tasks = enter_test(&nix);
+    for (step, before) in [("test:check", "test:clippy"), ("test:unit", "test:check")] {
+        assert!(
+            tasks.iter().any(|t| t == before),
+            "{before} is not in enterTest, so its failure is soft: {tasks:?}"
+        );
+        let edges = after(&nix, step);
+        assert!(
+            edges.contains(&format!("{before}@completed")),
+            "{step} runs only once {before} passes: {edges:?}"
+        );
+    }
+}
+
+/// **The tests run only once the GPU check has passed**: an `@completed`
+/// edge is met by a task skipped for a failed one before it, so `test:unit`,
+/// whose suite opens every device the loader sees, reaches `test:gpu-pause`
+/// by plain edges alone, and a red GPU check, or a format red after it,
+/// skips the suite. Perturbation: drop `test:unit`'s or `test:check`'s
+/// plain edge on `test:fmt` -- this names it.
+#[test]
+fn the_tests_run_only_once_the_gpu_check_has_passed() {
+    let nix = devenv();
+    for step in ["test:check", "test:unit"] {
+        assert!(
+            after(&nix, step).iter().any(|t| t == "test:fmt"),
+            "{step} has no plain edge on test:fmt: {:?}",
+            after(&nix, step)
+        );
+    }
+    let mut at = "test:unit".to_owned();
+    let mut path = vec![at.clone()];
+    while at != "test:gpu-pause" {
+        let plain: Vec<String> = after(&nix, &at)
+            .into_iter()
+            .filter(|t| !t.contains('@'))
+            .collect();
+        assert_eq!(
+            plain.len(),
+            1,
+            "{at}'s plain edges, on the way from test:unit: {path:?}"
+        );
+        at = plain[0].clone();
+        assert!(!path.contains(&at), "a cycle: {path:?}");
+        path.push(at.clone());
+    }
+}
+
 /// **The gate clippy-checks the macOS build on a Linux host**: `nix/rust.nix`
 /// fetches the `aarch64-apple-darwin` standard library, and `test:macos`
 /// runs the workspace's clippy for it, every target, warnings as errors, so
