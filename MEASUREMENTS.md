@@ -5935,6 +5935,11 @@ or `cells_written` differing between arms. None did.
 
 ## The counter gate's build path, Linux x86_64, 2026-12-16
 
+Taken on the AMD Ryzen Threadripper 9980X, NixOS, Linux 7.3.7 for every run
+from the host's boot at 2026-12-16 18:00Z (`uptime -s`): the like-for-like
+reads of f28db1186 and every run of 2026-12-17. Row B's read and the image
+reads may come before it, and their kernel is not recorded.
+
 The counter gate (`tools/scripts/perf-gate.sh`) builds its benches in the
 path of the recordings they read, and the path's name, as well as its
 length, moves the binary's layout. These are the figures read of one code
