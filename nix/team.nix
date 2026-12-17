@@ -3,11 +3,15 @@
 , lib
 , ...
 }:
-# **team's three, with the installed team**: the main checkout's merge
-# queue, review and live view run the team the user's login profile
-# installs, by its full path, one per host. The shell builds no team of its
-# own and takes no source for one (`crates/xtask/tests/team_processes.rs`).
+# **team's three, where the checkout turns them on**: the main checkout's
+# merge queue, review and live view, each running the team the user's
+# login profile installs, by its full path. The untracked
+# `devenv.local.nix` of the checkout that runs them sets
+# `baud.team.enable = true;`, and a shell without that line has none of
+# what follows. The shell builds no team of its own and takes no source for
+# one (`crates/xtask/tests/team_processes.rs`).
 let
+  cfg = config.baud.team;
   # A process of the main checkout alone: an issue tree's own `devenv up`
   # says so and exits 0, so the tree's up stays healthy and no tree starts a
   # second queue. A tree is told by its git directory, which differs from
@@ -29,19 +33,23 @@ let
   '';
 in
 {
-  # cue, for the protocol's schemas in `.ai/teams/protocol`.
-  packages = [ pkgs.cue ];
+  options.baud.team.enable = lib.mkEnableOption "team's merge queue, review and live view in this checkout's devenv up";
 
-  # **team's three, in the main checkout alone**: the live view of this
-  # repository, on the port `.ai/teams/issue.toml` names; the review of
-  # every new head of an issue branch, against the files its
-  # `review_rules` names; and the merge queue, which lands each branch
-  # marked ready by a fast-forward of development once its head is
-  # reviewed clean and the judge passes it. Not under `devenv test`.
-  processes = lib.mkIf (!config.devenv.isTesting) {
-    team-view.exec = inMainCheckout "team-view: a repository's part is served from its main checkout alone"
-      ''exec "/etc/profiles/per-user/$USER/bin/team" view --repo'';
-    review.exec = inMainCheckout "review: team's review runs in the main checkout alone" (teamRun "review");
-    merge-queue.exec = inMainCheckout "merge-queue: team's merge queue runs in the main checkout alone" (teamRun "queue");
+  config = lib.mkIf cfg.enable {
+    # cue, for the protocol's schemas in `.ai/teams/protocol`.
+    packages = [ pkgs.cue ];
+
+    # **team's three, in the main checkout alone**: the live view of this
+    # repository, on the port `.ai/teams/issue.toml` names; the review of
+    # every new head of an issue branch, against the files its
+    # `review_rules` names; and the merge queue, which lands each branch
+    # marked ready by a fast-forward of development once its head is
+    # reviewed clean and the judge passes it. Not under `devenv test`.
+    processes = lib.mkIf (!config.devenv.isTesting) {
+      team-view.exec = inMainCheckout "team-view: a repository's part is served from its main checkout alone"
+        ''exec "/etc/profiles/per-user/$USER/bin/team" view --repo'';
+      review.exec = inMainCheckout "review: team's review runs in the main checkout alone" (teamRun "review");
+      merge-queue.exec = inMainCheckout "merge-queue: team's merge queue runs in the main checkout alone" (teamRun "queue");
+    };
   };
 }

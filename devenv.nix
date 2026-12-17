@@ -126,8 +126,8 @@ in
   dotenv.enable = true;
   imports = [
     ./nix/rust.nix
-    # team's merge queue, review and live view, with the installed team
-    # (`nix/team.nix`).
+    # team's merge queue, review and live view, where the untracked
+    # devenv.local.nix turns them on (`nix/team.nix`).
     ./nix/team.nix
     # The merge queue's judge, where devenv.local.nix pins its source
     # (`nix/judge.nix`).
