@@ -424,12 +424,70 @@ fn done(fields: &[u8]) -> Done {
     d
 }
 
-/// The `name=value` fields of `s`; a field with no `=` names nothing.
+/// The `name=value` fields of `s` ([`options`]); a field with no `=` names
+/// nothing.
 fn named(s: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
-    s.split(|&b| b == b';').filter_map(|f| {
+    options(s).filter_map(|f| {
         let eq = f.iter().position(|&b| b == b'=')?;
         Some((&f[..eq], &f[eq + 1..]))
     })
+}
+
+/// **The options of `s`, each ended by the `;` that separates it from the
+/// next**: an option holds no `;` ("any string of characters not including
+/// control characters ... or semicolon", `[[source: semantic-prompts]]`),
+/// except a `cmdline=` value, one shell word as `printf %q` gives it
+/// (`[[source: kitty-shell-integration]]`), which spells a `;` of the
+/// command line after a `\` or inside quoting: that option ends at the
+/// first `;` outside its quoting ([`option_at`]). `cmdline_url=` escapes
+/// its `;` as `%3B`, so a `;` there separates. Every `;` that separates
+/// starts one more option, an empty one after a last `;`.
+fn options(s: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut rest = Some(s);
+    core::iter::from_fn(move || {
+        let (option, after) = option_at(rest?);
+        rest = after;
+        Some(option)
+    })
+}
+
+/// The shell quoting a byte of a `cmdline=` value sits in: none, `'...'`,
+/// `"..."` or `$'...'`. `\` escapes the byte after it in all but `'...'`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Quoting {
+    Out,
+    Single,
+    Double,
+    AnsiC,
+}
+
+/// The option `s` starts with, and what follows the `;` that ends it,
+/// none when it runs to the end of `s`: at the first `;`, or for a
+/// `cmdline=` value at the first `;` not after a `\` and not inside
+/// `'...'`, `"..."` or `$'...'`. Quoting left open runs to the end.
+fn option_at(s: &[u8]) -> (&[u8], Option<&[u8]>) {
+    let value = s.strip_prefix(b"cmdline=");
+    let mut i = s.len() - value.map_or(s.len(), <[u8]>::len);
+    let mut inside = Quoting::Out;
+    while let Some(&b) = s.get(i) {
+        (inside, i) = match (value, inside, b, s.get(i + 1)) {
+            (_, Quoting::Out, b';', _) => break,
+            (None, ..) => (inside, i + 1),
+            (_, Quoting::Single | Quoting::AnsiC, b'\'', _) | (_, Quoting::Double, b'"', _) => {
+                (Quoting::Out, i + 1)
+            }
+            (_, Quoting::Single, ..) => (inside, i + 1),
+            (_, _, b'\\', _) => (inside, i + 2),
+            (_, Quoting::Out, b'\'', _) => (Quoting::Single, i + 1),
+            (_, Quoting::Out, b'"', _) => (Quoting::Double, i + 1),
+            (_, Quoting::Out, b'$', Some(b'\'')) => (Quoting::AnsiC, i + 2),
+            _ => (inside, i + 1),
+        };
+    }
+    match s.get(i) {
+        Some(_) => (&s[..i], s.get(i + 1..)),
+        None => (s, None),
+    }
 }
 
 fn kind(v: &[u8]) -> Option<PromptKind> {
@@ -754,20 +812,16 @@ impl CommandRuns {
     }
 }
 
-/// The command line of the first option of `fields` that carries one, its
-/// last option cut where `tail` says.
+/// The command line of the first option of `fields` ([`options`]) that
+/// carries one, its last option cut where `tail` says.
 fn command_of(fields: &[u8], tail: Tail) -> CommandRuns {
-    let cut_from = match tail {
-        Tail::Cut => fields.iter().rposition(|&b| b == b';').map_or(0, |i| i + 1),
-        Tail::Whole => fields.len() + 1,
-    };
     let mut at = 0;
-    for f in fields.split(|&b| b == b';') {
-        let line_tail = match at >= cut_from {
-            true => Tail::Cut,
+    for f in options(fields) {
+        at += f.len() + 1;
+        let line_tail = match at > fields.len() {
+            true => tail,
             false => Tail::Whole,
         };
-        at += f.len() + 1;
         let Some(eq) = f.iter().position(|&b| b == b'=') else {
             continue;
         };
@@ -1450,6 +1504,69 @@ mod tests {
             CommandRuns::of(b"aid=1;cmdline=ssh;cmdline=ls"),
             CommandRuns::Elsewhere,
             "the first"
+        );
+    }
+
+    /// **A `;` quoted in the command line does not end its option**: a
+    /// prefix `A='x;y'` before `ssh` names `Elsewhere` in every encoding --
+    /// `cmdline_url=` with `%3B`, `cmdline=` as `printf %q` spells it, and
+    /// `cmdline=` as one double-quoted, `$'...'` or `\`-escaped word -- and
+    /// before `ls` names `Here`, whole or clipped past the program; a `;`
+    /// outside the quoting still separates two options, and an option
+    /// spelled inside the quoting is none. Named break: split the options
+    /// at every `;` before unquoting -- the line ends at `A='x` and names
+    /// nothing.
+    #[test]
+    fn a_quoted_semicolon_does_not_end_the_command_line() {
+        for (line, want) in [
+            ("A='x;y' ssh host", CommandRuns::Elsewhere),
+            ("A=\"x;y\" ssh host", CommandRuns::Elsewhere),
+            ("A=x\\;y ssh host", CommandRuns::Elsewhere),
+            ("A='x;y' ls host", CommandRuns::Here),
+        ] {
+            names_each_way(line, want);
+        }
+        for options in [
+            &b"cmdline=A=\\'x\\;y\\'\\ ssh\\ host"[..],
+            b"cmdline=\"A='x;y' ssh host\"",
+            b"cmdline=$'A=\\'x;y\\' ssh host'",
+            b"cmdline=A=\\'x\\;y\\'\\ ssh\\ host;aid=7",
+            b"aid=7;cmdline=A=\\'x\\;y\\'\\ ssh\\ host;cmdline=ls",
+            b"cmdline_url=A%3D%27x%3By%27%20ssh%20host",
+        ] {
+            assert_eq!(
+                CommandRuns::of(options),
+                CommandRuns::Elsewhere,
+                "{}",
+                options.escape_ascii()
+            );
+        }
+        assert_eq!(
+            CommandRuns::of_clipped(b"cmdline=A=\\'x\\;y\\'\\ ssh\\ ho"),
+            CommandRuns::Elsewhere,
+            "clipped past the program"
+        );
+        assert_eq!(
+            CommandRuns::of_clipped(b"cmdline=A=\\'x\\;y\\'\\ ss"),
+            CommandRuns::Nothing,
+            "clipped in the program"
+        );
+        assert_eq!(
+            CommandRuns::of(b"cmdline=ls;cmdline_url=ssh"),
+            CommandRuns::Here,
+            "a bare ; separates"
+        );
+        let token = ShellTokenHex::parse(b"0123456789abcdef").map(|t| ShellTokenHash::of(&t));
+        assert!(token.is_some(), "the control token parses");
+        assert_eq!(
+            ShellTokenHash::in_mark(b"cmdline=ls\\;x;baud_token=0123456789abcdef"),
+            token,
+            "the option after the line"
+        );
+        assert_eq!(
+            ShellTokenHash::in_mark(b"cmdline=echo\\ \\;baud_token=0123456789abcdef"),
+            None,
+            "an option inside the line"
         );
     }
 
