@@ -443,7 +443,7 @@ fn named(s: &[u8], tail: Tail) -> impl Iterator<Item = (&[u8], &[u8])> {
 /// command line after a `\` or inside quoting: that option ends at the
 /// first `;` outside its quoting ([`option_at`]). A value whose quoting a
 /// whole mark leaves open is no such word, and ends at its first `;`; in a
-/// mark cut as `tail` says, the cut left it open, and it runs to the end.
+/// mark cut as `tail` says, open quoting runs to the end.
 /// `cmdline_url=` escapes its `;` as `%3B`, so a `;` there separates.
 /// Every `;` that separates starts one more option, an empty one after a
 /// last `;`.
@@ -636,14 +636,14 @@ impl ShellTokenHash {
     /// when there is no such option or its value is not sixteen hex digits.
     /// `options` is what follows the mark's letter, no more than its whole
     /// options; a `cmdline=` value whose quoting is left open ends at its
-    /// first `;` ([`options`]).
+    /// first `;`.
     pub fn in_mark(options: &[u8]) -> Option<ShellTokenHash> {
         ShellTokenHash::in_options(options, Tail::Whole)
     }
 
-    /// As [`ShellTokenHash::in_mark`], for the options of a mark cut at the
-    /// bound: a `cmdline=` value whose quoting is open runs to the end,
-    /// since the cut opened it.
+    /// As [`ShellTokenHash::in_mark`], for the whole options of a mark cut
+    /// at the bound, those before its last `;`: a `cmdline=` value whose
+    /// quoting is open runs to their end.
     ///
     /// ```
     /// use baud_domain::{ShellTokenHash, ShellTokenHex};
@@ -682,8 +682,9 @@ pub enum TokenSeen {
 }
 
 impl TokenSeen {
-    /// What a mark carrying `seen` ([`ShellTokenHash::in_mark`]) says, the
-    /// core holding `held`.
+    /// What a mark carrying `seen` ([`ShellTokenHash::in_mark`], or
+    /// [`ShellTokenHash::in_mark_clipped`] for a cut mark) says, the core
+    /// holding `held`.
     pub fn of(held: Option<ShellTokenHash>, seen: Option<ShellTokenHash>) -> TokenSeen {
         match (held, seen) {
             (None, _) => TokenSeen::Absent,
@@ -1077,7 +1078,8 @@ fn ansi_c<'a>(s: &'a [u8], w: &mut Buf) -> &'a [u8] {
 
 /// **What a `C` mark said**: what its command runs ([`CommandRuns`]) and
 /// the token it carries, if one is spelled there
-/// ([`ShellTokenHash::in_mark`]). Made only by [`Semantic::parse`] and
+/// ([`ShellTokenHash::in_mark`], or [`ShellTokenHash::in_mark_clipped`]
+/// for a cut mark). Made only by [`Semantic::parse`] and
 /// [`Semantic::parse_clipped`].
 ///
 /// ```compile_fail,E0451
@@ -1671,8 +1673,8 @@ mod tests {
     }
 
     /// **A cut mark's `cmdline=` value whose quoting is open runs to the
-    /// cut**: the cut opened it, so what follows a `;` inside it is the
-    /// command line's -- no `baud_token=`, `aid=` or `err=` -- and a token
+    /// cut**: what follows a `;` inside it is the command line's -- no
+    /// `baud_token=`, `aid=` or `err=` -- and a token
     /// before the line is read. Named break: end open quoting at its first
     /// `;` in a cut mark too -- the token inside the line is read.
     #[test]
