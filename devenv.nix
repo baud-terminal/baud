@@ -533,14 +533,15 @@ in
   # compiled.
   # Failure: a plain `after` runs a task only if the one before it
   # succeeded, and `@completed` runs it once that one has finished or been
-  # skipped, whatever its exit code. fmt, clippy, check and unit are chained
-  # by plain edges, so a formatting error skips clippy, check and unit, and
-  # a compile error skips unit, with no test build. The seven gates after
-  # unit are chained by `@completed` (note V, V21 B), so they run after a
-  # red or a skipped unit and one push reports every independent failure;
-  # paths needs no build and runs right after fmt, beside sources and
-  # changelog (note V, V21 add-on 1);
-  # after a compile error, bare and linux can fail again on it. The run still
+  # skipped, whatever its exit code. fmt reaches clippy by a plain edge, so
+  # a formatting error skips clippy, check and unit. Every gate after clippy
+  # is chained by `@completed` (note V, V21 B), so it runs after a red or a
+  # skipped one before it and one run names every independent failure: a
+  # clippy red leaves check and unit to name a compile or test red of their
+  # own, and the queue's judge, with clippy red in its baseline, still finds
+  # a commit's test red. paths needs no build and runs right after fmt,
+  # beside sources and changelog (note V, V21 add-on 1);
+  # after a compile error, unit, bare and linux can fail again on it. The run still
   # exits non-zero: see the comment above `enterTest`.
   tasks = {
     # **No GPU driver loads in the gate**, the first task, before every
@@ -572,7 +573,7 @@ in
 
     "test:check" = {
       exec = failed "check" "cargo check --quiet --all-targets ${scope}";
-      after = [ "test:clippy" ];
+      after = [ "test:clippy@completed" ];
     };
 
     # --release is for speed now, not correctness. The throughput floors this
@@ -593,7 +594,7 @@ in
       # `nextest` above. It builds the same test binaries, with
       # the same profile and flags, through `cargo test --no-run`.
       exec = failed "unit" (inRun "${unitBuild} --no-fail-fast; a=$?; RUSTFLAGS='-D warnings' cargo test --release --quiet --doc ${scope}; b=$?;${rigRun} ${pinBuild}; d=$?; [ \"$a\" -eq 0 ] && [ \"$b\" -eq 0 ] && [ \"$c\" -eq 0 ] && [ \"$d\" -eq 0 ]");
-      after = [ "test:check" ];
+      after = [ "test:check@completed" ];
     };
 
     # The no_std proof. A host build links std through the harness crates and
@@ -809,7 +810,7 @@ in
   # task scheduled in the run comes after it, and every such edge is
   # `@completed`. Named, each gate is a root and its failure is hard, so a
   # red unit run fails `devenv test` after the later gates have run. Drop
-  # unit, bare, linux, macos, audit or features from this list, or run one later
+  # clippy, check, unit, bare, linux, macos, audit or features from this list, or run one later
   # gate alone (`devenv tasks run test:features`, or the by-hand
   # `test:feature-suites`, schedules the chain before it), and that gate's
   # failure exits 0.

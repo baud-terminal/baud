@@ -120,6 +120,30 @@ fn the_gate_runs_on_lavapipe_alone_while_gpu_load_is_paused() {
     );
 }
 
+/// **A red cargo step keeps no later one from running**: `test:check` runs
+/// once `test:clippy` has ended, and `test:unit` once `test:check` has,
+/// whatever their exit codes (`@completed`), so with clippy red in the
+/// queue's baseline the judge still names a commit's test red. The order
+/// stays, so no two of them build at once. Each is named in `enterTest`,
+/// where its failure is hard. Perturbation: make either edge plain, or
+/// leave the step before it out of `enterTest` -- this names it.
+#[test]
+fn a_red_cargo_step_keeps_no_later_one_from_running() {
+    let nix = devenv();
+    let tasks = enter_test(&nix);
+    for (step, before) in [("test:check", "test:clippy"), ("test:unit", "test:check")] {
+        assert!(
+            tasks.iter().any(|t| t == before),
+            "{before} is not in enterTest, so its failure is soft: {tasks:?}"
+        );
+        let text = task(&nix, step);
+        assert!(
+            text.contains(&format!("after = [ \"{before}@completed\" ];")),
+            "{step} runs only once {before} passes: {text}"
+        );
+    }
+}
+
 /// **The gate clippy-checks the macOS build on a Linux host**: `nix/rust.nix`
 /// fetches the `aarch64-apple-darwin` standard library, and `test:macos`
 /// runs the workspace's clippy for it, every target, warnings as errors, so
