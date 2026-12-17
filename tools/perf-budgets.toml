@@ -117,77 +117,77 @@ files = ["cat ascii/cat-scroll", "cat-cjk utf8/cat-cjk", "less ascii/less-pager"
 
 [ingest.cat.x86_64]
 ir = { value = 7843313, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 7893514; fell through code landed since 11-29" }
-d1-64.d1mw = { lo = 64919, hi = 65007, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
+d1-64.d1mw = { lo = 64434, hi = 64488, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [64919,65007]; read at the shared build path on development df9cfa4a3" }
 d1-64.d1mr = { value = 31554, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 31633" }
 d1-64.llmr = { value = 7243, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-64.llmw = { value = 70, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
-d1-128.d1mw = { lo = 30623, hi = 30686, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
+d1-64.llmw = { value = 64, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 70; read at the shared build path on development df9cfa4a3" }
+d1-128.d1mw = { lo = 30477, hi = 30502, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [30623,30686]; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 26009, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-128.llmr = { value = 3611, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3616" }
-d1-128.llmw = { value = 35, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
+d1-128.llmw = { value = 32, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 35; read at the shared build path on development df9cfa4a3" }
 
 [ingest.cat-cjk.x86_64]
 ir = { value = 20991199, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
-d1-64.d1mw = { lo = 23679, hi = 23772, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
-d1-64.d1mr = { value = 18171, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
+d1-64.d1mw = { lo = 23054, hi = 23115, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [23679,23772]; read at the shared build path on development df9cfa4a3" }
+d1-64.d1mr = { value = 17769, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 18171; read at the shared build path on development df9cfa4a3" }
 d1-64.llmr = { value = 5762, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
-d1-64.llmw = { value = 70, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
-d1-128.d1mw = { lo = 12378, hi = 12480, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
-d1-128.d1mr = { value = 15189, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
+d1-64.llmw = { value = 64, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 70; read at the shared build path on development df9cfa4a3" }
+d1-128.d1mw = { lo = 12146, hi = 12197, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [12378,12480]; read at the shared build path on development df9cfa4a3" }
+d1-128.d1mr = { value = 14675, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 15189; read at the shared build path on development df9cfa4a3" }
 d1-128.llmr = { value = 2927, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 2928" }
-d1-128.llmw = { value = 35, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
+d1-128.llmw = { value = 32, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 35; read at the shared build path on development df9cfa4a3" }
 
 [ingest.less.x86_64]
 ir = { value = 770044, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 777642; fell through code landed since 11-29" }
 d1-64.d1mw = { lo = 665, hi = 807, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
 d1-64.d1mr = { value = 850, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 877" }
 d1-64.llmr = { value = 971, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-64.llmw = { value = 79, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
+d1-64.llmw = { value = 71, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 79; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mw = { lo = 593, hi = 722, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
 d1-128.d1mr = { value = 764, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-128.llmr = { value = 556, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 557" }
-d1-128.llmw = { value = 40, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
+d1-128.llmw = { value = 36, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 40; read at the shared build path on development df9cfa4a3" }
 
 [ingest.git-log.x86_64]
 ir = { value = 7799054, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 7854743; fell through code landed since 11-29" }
-d1-64.d1mw = { lo = 67891, hi = 68010, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
+d1-64.d1mw = { lo = 67425, hi = 67498, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [67891,68010]; read at the shared build path on development df9cfa4a3" }
 d1-64.d1mr = { value = 28040, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-64.llmr = { value = 8138, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
-d1-64.llmw = { value = 70, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
+d1-64.llmw = { value = 64, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 70; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mw = { lo = 32619, hi = 32711, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
-d1-128.d1mr = { value = 22818, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
+d1-128.d1mr = { value = 22606, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 22818; read at the shared build path on development df9cfa4a3" }
 d1-128.llmr = { value = 4068, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 4072" }
-d1-128.llmw = { value = 35, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
+d1-128.llmw = { value = 32, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 35; read at the shared build path on development df9cfa4a3" }
 
 [ingest.vim.x86_64]
 ir = { value = 8645455, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 8715618; fell through code landed since 11-29" }
-d1-64.d1mw = { lo = 7225, hi = 8495, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
+d1-64.d1mw = { lo = 6550, hi = 8060, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [7225,8495]; read at the shared build path on development df9cfa4a3" }
 d1-64.d1mr = { value = 7099, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 7225" }
 d1-64.llmr = { value = 3154, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3160" }
-d1-64.llmw = { value = 87, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
-d1-128.d1mw = { lo = 4355, hi = 5001, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
+d1-64.llmw = { value = 83, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 87; read at the shared build path on development df9cfa4a3" }
+d1-128.d1mw = { lo = 4305, hi = 4975, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [4355,5001]; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 6202, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-128.llmr = { value = 1711, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-128.llmw = { value = 47, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
+d1-128.llmw = { value = 44, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 47; read at the shared build path on development df9cfa4a3" }
 
 [ingest.btop.x86_64]
 ir = { value = 17965735, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 18113280; fell through code landed since 11-29" }
 d1-64.d1mw = { lo = 10150, hi = 10706, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
-d1-64.d1mr = { value = 16303, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 16405" }
+d1-64.d1mr = { value = 15982, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 16303; read at the shared build path on development df9cfa4a3" }
 d1-64.llmr = { value = 7710, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-64.llmw = { value = 79, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
-d1-128.d1mw = { lo = 4528, hi = 4907, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
+d1-64.llmw = { value = 72, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 79; read at the shared build path on development df9cfa4a3" }
+d1-128.d1mw = { lo = 4493, hi = 4732, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [4528,4907]; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 11551, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-128.llmr = { value = 3888, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3898" }
-d1-128.llmw = { value = 40, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
+d1-128.llmw = { value = 36, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 40; read at the shared build path on development df9cfa4a3" }
 
 [frame.btop-1-full.x86_64]
 ir = { value = 3541556481, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 3563372818; fell through code landed since 11-29" }
-d1-64.d1mw = { value = 10693115, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 10694049" }
+d1-64.d1mw = { value = 10630777, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 10693115; read at the shared build path on development df9cfa4a3" }
 d1-64.d1mr = { value = 2126678, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 2128046" }
 d1-64.llmr = { value = 3246, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3248" }
 d1-64.llmw = { value = 101115, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 101123" }
-d1-128.d1mw = { value = 5373737, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
+d1-128.d1mw = { value = 5334274, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 5373737; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 1446758, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-128.llmr = { value = 1973, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-128.llmw = { value = 50611, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 50614" }
@@ -209,7 +209,7 @@ d1-64.d1mw = { value = 10869173, set_in = "2026-11-15, x86_64", reason = "ratche
 d1-64.d1mr = { value = 3781815, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3797803" }
 d1-64.llmr = { value = 3660, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-64.llmw = { value = 102333, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-128.d1mw = { value = 5611990, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
+d1-128.d1mw = { value = 5574616, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 5611990; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 3108758, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-128.llmr = { value = 2182, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
 d1-128.llmw = { value = 51239, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
@@ -226,23 +226,23 @@ d1-128.llmr = { value = 2188, set_in = "2026-11-15, x86_64", reason = "first bas
 d1-128.llmw = { value = 51234, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 51241" }
 
 [frame.yes-1-1-incremental.x86_64]
-ir = { value = 108620551, set_in = "2026-11-25, x86_64", reason = "MB1 260cb5ec's background writer adds +0.84%/+1.58% Ir on frame.yes; three fix attempts did not recover it; its Mac gain is btop upload 8.1→6.6 us/frame" }
-d1-64.d1mw = { value = 408742, set_in = "2026-11-25, x86_64", reason = "ratchet: lowered from 412077" }
+ir = { value = 100820186, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 108620551; read at the shared build path on development df9cfa4a3" }
+d1-64.d1mw = { value = 327146, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 408742; read at the shared build path on development df9cfa4a3" }
 d1-64.d1mr = { value = 778244, set_in = "2026-11-25, x86_64", reason = "MB1 260cb5ec's background writer adds +0.84%/+1.58% Ir on frame.yes; three fix attempts did not recover it; its Mac gain is btop upload 8.1→6.6 us/frame" }
 d1-64.llmr = { value = 2505, set_in = "2026-11-25, x86_64", reason = "MB1 260cb5ec's background writer adds +0.84%/+1.58% Ir on frame.yes; three fix attempts did not recover it; its Mac gain is btop upload 8.1→6.6 us/frame" }
 d1-64.llmw = { value = 99984, set_in = "2026-11-17, x86_64", reason = "first baseline: yes through a tty, a frame a read, the window scrolled by fewer lines than it has" }
-d1-128.d1mw = { value = 207161, set_in = "2026-11-25, x86_64", reason = "ratchet: lowered from 209267" }
+d1-128.d1mw = { value = 167038, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 207161; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 409438, set_in = "2026-11-25, x86_64", reason = "MB1 260cb5ec's background writer adds +0.84%/+1.58% Ir on frame.yes; three fix attempts did not recover it; its Mac gain is btop upload 8.1→6.6 us/frame" }
 d1-128.llmr = { value = 1533, set_in = "2026-11-25, x86_64", reason = "MB1 260cb5ec's background writer adds +0.84%/+1.58% Ir on frame.yes; three fix attempts did not recover it; its Mac gain is btop upload 8.1→6.6 us/frame" }
 d1-128.llmw = { value = 50022, set_in = "2026-11-25, x86_64", reason = "ratchet: lowered from 50023" }
 
 [frame.yes-3-1-incremental.x86_64]
-ir = { value = 51008023, set_in = "2026-11-25, x86_64", reason = "MB1 260cb5ec's background writer adds +0.84%/+1.58% Ir on frame.yes; three fix attempts did not recover it; its Mac gain is btop upload 8.1→6.6 us/frame" }
-d1-64.d1mw = { value = 267505, set_in = "2026-11-25, x86_64", reason = "ratchet: lowered from 269641" }
+ir = { value = 48396825, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 51008023; read at the shared build path on development df9cfa4a3" }
+d1-64.d1mw = { value = 240403, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 267505; read at the shared build path on development df9cfa4a3" }
 d1-64.d1mr = { value = 280307, set_in = "2026-11-25, x86_64", reason = "MB1 260cb5ec's background writer adds +0.84%/+1.58% Ir on frame.yes; three fix attempts did not recover it; its Mac gain is btop upload 8.1→6.6 us/frame" }
 d1-64.llmr = { value = 2509, set_in = "2026-11-25, x86_64", reason = "MB1 260cb5ec's background writer adds +0.84%/+1.58% Ir on frame.yes; three fix attempts did not recover it; its Mac gain is btop upload 8.1→6.6 us/frame" }
 d1-64.llmw = { value = 100045, set_in = "2026-11-25, x86_64", reason = "ratchet: lowered from 100047" }
-d1-128.d1mw = { value = 134904, set_in = "2026-11-25, x86_64", reason = "ratchet: lowered from 136024" }
+d1-128.d1mw = { value = 121410, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 134904; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 148565, set_in = "2026-11-25, x86_64", reason = "MB1 260cb5ec's background writer adds +0.84%/+1.58% Ir on frame.yes; three fix attempts did not recover it; its Mac gain is btop upload 8.1→6.6 us/frame" }
 d1-128.llmr = { value = 1534, set_in = "2026-11-25, x86_64", reason = "MB1 260cb5ec's background writer adds +0.84%/+1.58% Ir on frame.yes; three fix attempts did not recover it; its Mac gain is btop upload 8.1→6.6 us/frame" }
 d1-128.llmw = { value = 50053, set_in = "2026-11-25, x86_64", reason = "ratchet: lowered from 50054" }
@@ -256,7 +256,7 @@ d1-64.llmr = { value = 576, set_in = "2026-12-16, x86_64", reason = "the turn ho
 d1-64.llmw = { value = 1049, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
 d1-128.d1mw = { lo = 44327, hi = 44334, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from [44357,44371]" }
 d1-128.d1mr = { value = 30594, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
-d1-128.llmr = { value = 363, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
+d1-128.llmr = { value = 361, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 363; read at the shared build path on development df9cfa4a3" }
 d1-128.llmw = { value = 525, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
 
 [turn.cat-cjk.x86_64]
@@ -266,8 +266,8 @@ d1-64.d1mr = { value = 29903, set_in = "2026-12-16, x86_64", reason = "the turn 
 d1-64.llmr = { value = 913, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
 d1-64.llmw = { value = 1049, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
 d1-128.d1mw = { lo = 15729, hi = 15738, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
-d1-128.d1mr = { value = 19841, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
-d1-128.llmr = { value = 573, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
+d1-128.d1mr = { value = 19544, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 19841; read at the shared build path on development df9cfa4a3" }
+d1-128.llmr = { value = 570, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 573; read at the shared build path on development df9cfa4a3" }
 d1-128.llmw = { value = 525, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
 
 [turn.less.x86_64]
@@ -294,47 +294,47 @@ d1-128.llmw = { value = 527, set_in = "2026-12-16, x86_64", reason = "the turn h
 
 [sniff.cat.x86_64]
 ir = { value = 1559614, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-64.d1mw = { value = 146, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-64.d1mw = { value = 118, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 146; read at the shared build path on development df9cfa4a3" }
 d1-64.d1mr = { value = 6862, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
 d1-64.llmr = { value = 58, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-64.llmw = { value = 6, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.d1mw = { value = 84, spread = 2, spread_read = "the pin builds read 84 to 86 with Ir unchanged; the same binaries run from a second directory read 85 and 85", set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-64.llmw = { value = 0, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 6; read at the shared build path on development df9cfa4a3" }
+d1-128.d1mw = { value = 70, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 84; read at the shared build path on development df9cfa4a3; its layout spread of 2 goes, read across builds at other paths: every build of one commit at this path, from an empty cargo target, gave the same binaries (MEASUREMENTS.md, The counter gate's build path)" }
 d1-128.d1mr = { value = 3447, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.llmr = { value = 36, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.llmw = { value = 3, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-128.llmr = { value = 34, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 36; read at the shared build path on development df9cfa4a3" }
+d1-128.llmw = { value = 0, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 3; read at the shared build path on development df9cfa4a3" }
 
 [sniff.cat-cjk.x86_64]
 ir = { value = 878860, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-64.d1mw = { value = 109, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-64.d1mw = { value = 95, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 109; read at the shared build path on development df9cfa4a3" }
 d1-64.d1mr = { value = 4831, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
 d1-64.llmr = { value = 60, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-64.llmw = { value = 6, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.d1mw = { value = 63, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-64.llmw = { value = 0, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 6; read at the shared build path on development df9cfa4a3" }
+d1-128.d1mw = { value = 55, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 63; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 2431, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.llmr = { value = 39, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.llmw = { value = 3, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-128.llmr = { value = 37, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 39; read at the shared build path on development df9cfa4a3" }
+d1-128.llmw = { value = 0, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 3; read at the shared build path on development df9cfa4a3" }
 
 [sniff.less.x86_64]
 ir = { value = 184546, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-64.d1mw = { value = 15, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-64.d1mw = { value = 13, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 15; read at the shared build path on development df9cfa4a3" }
 d1-64.d1mr = { value = 191, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
 d1-64.llmr = { value = 48, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-64.llmw = { value = 6, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.d1mw = { value = 9, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-64.llmw = { value = 0, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 6; read at the shared build path on development df9cfa4a3" }
+d1-128.d1mw = { value = 8, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 9; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 101, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.llmr = { value = 31, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.llmw = { value = 3, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-128.llmr = { value = 30, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 31; read at the shared build path on development df9cfa4a3" }
+d1-128.llmw = { value = 0, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 3; read at the shared build path on development df9cfa4a3" }
 
 [sniff.git-log.x86_64]
 ir = { value = 1676730, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-64.d1mw = { value = 165, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-64.d1mr = { value = 7807, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-64.d1mw = { value = 132, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 165; read at the shared build path on development df9cfa4a3" }
+d1-64.d1mr = { value = 7751, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 7807; read at the shared build path on development df9cfa4a3" }
 d1-64.llmr = { value = 61, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-64.llmw = { value = 6, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.d1mw = { value = 95, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.d1mr = { value = 3921, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.llmr = { value = 39, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
-d1-128.llmw = { value = 3, set_in = "2026-11-27, x86_64", reason = "first baseline: the Linux read turn and its sniff, turn-bench on a fixed-step clock" }
+d1-64.llmw = { value = 0, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 6; read at the shared build path on development df9cfa4a3" }
+d1-128.d1mw = { value = 78, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 95; read at the shared build path on development df9cfa4a3" }
+d1-128.d1mr = { value = 3895, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 3921; read at the shared build path on development df9cfa4a3" }
+d1-128.llmr = { value = 37, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 39; read at the shared build path on development df9cfa4a3" }
+d1-128.llmw = { value = 0, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 3; read at the shared build path on development df9cfa4a3" }
 
 [cells.btop-1-full-cells.x86_64]
 ir = { value = 169859162, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
@@ -342,18 +342,18 @@ d1-64.d1mw = { value = 128586, set_in = "2026-11-28, x86_64", reason = "first pi
 d1-64.d1mr = { value = 524822, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmr = { value = 12571, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmw = { value = 1465, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
-d1-128.d1mw = { value = 71214, set_in = "2026-12-16, x86_64", reason = "raised from 69407 by 375e7fba9, 6f3dcc113, 5184c403e and 97fec127a, which landed with tier D red on this entry, not re-pinned then, and by the build path in target/; read +2.457% after 97fec127a at the 11-29 bisect path, +2.069% on e90ccc767 and +2.60% at target/perf-gate/src; the split between code and path is not measured" }
+d1-128.d1mw = { value = 70717, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 71214; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 309094, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmr = { value = 6613, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmw = { value = 818, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 
 [cells.btop-1-incremental-cells.x86_64]
 ir = { value = 90538158, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
-d1-64.d1mw = { value = 130698, set_in = "2026-12-16, x86_64", reason = "raised from 127517 by 375e7fba9, 6f3dcc113, 5184c403e and 97fec127a, after which the entry landed red on its d1-128 figure, not re-pinned then, and by the build path in target/; read +1.873% after 97fec127a at the 11-29 bisect path, +1.601% on e90ccc767 and +2.49% at target/perf-gate/src; the split between code and path is not measured" }
+d1-64.d1mw = { value = 129551, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 130698; read at the shared build path on development df9cfa4a3" }
 d1-64.d1mr = { value = 404915, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmr = { value = 12669, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmw = { value = 1467, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
-d1-128.d1mw = { value = 71328, set_in = "2026-12-16, x86_64", reason = "raised from 68947 by 375e7fba9, 6f3dcc113, 5184c403e and 97fec127a, which landed with tier D red on this entry, not re-pinned then, and by the build path in target/; read +2.753% after 97fec127a at the 11-29 bisect path, +2.706% on e90ccc767 and +3.45% at target/perf-gate/src; the split between code and path is not measured" }
+d1-128.d1mw = { value = 70599, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 71328; read at the shared build path on development df9cfa4a3" }
 d1-128.d1mr = { value = 243728, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmr = { value = 6669, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmw = { value = 818, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
