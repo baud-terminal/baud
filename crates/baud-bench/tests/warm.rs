@@ -88,12 +88,16 @@ fn a_build_is_named_by_its_environment() {
 }
 
 /// A stand-in for team's `team run`, first on the build's PATH: it writes its
-/// words to `team.args` in the scene's folder, one a line, and runs what
-/// follows the first `--` at once, as an admitted run does. No test of the
-/// warm build waits on the machine's own admission.
+/// words to `team.args` in the scene's folder, one a line, waits while
+/// `team.hold` is there, as a run waits for room, and then runs what follows
+/// the first `--`, as an admitted run does. No test of the warm build waits on
+/// the machine's own admission.
 const TEAM_STAND_IN: &str = "#!/bin/sh
 dir=${0%/*}
 printf '%s\\n' \"$@\" >\"$dir/../team.args\"
+while [ -e \"$dir/../team.hold\" ]; do
+  sleep 0.05
+done
 while [ \"$#\" -gt 0 ]; do
   word=$1
   shift
@@ -446,18 +450,19 @@ fn a_build_waits_for_a_test_run_in_its_own_checkout_alone() {
     scene.ended();
 }
 
-/// **Linux: a pause stops what bounded does not reach.** There bounded's
-/// helper is systemd-run or `setsid timeout`, which a signal to bounded's pid
-/// does not reach, and a process whose parent has exited is out of any tree.
-/// The build leaves one of those behind, `orphan.pid`, beside its own
-/// `sleeper.pid`. The guard sees both by their environment, the pause stops
-/// both, and `warm.sh build` ends only after they have.
+/// **Linux: a pause stops what the build's first process does not reach.**
+/// There that is `timeout`, which passes a signal to its own process group
+/// alone, and a process in a session of its own whose parent has exited is
+/// out of that group and of any tree. The build leaves one of those behind,
+/// `orphan.pid`, beside its own `sleeper.pid`. The guard sees both by their
+/// environment, the pause stops both, and `warm.sh build` ends only after
+/// they have.
 #[cfg(target_os = "linux")]
 #[test]
 fn on_linux_a_pause_stops_the_whole_build() {
     let mut scene = Scene::start(
         "orphan",
-        "( sleep 600 & echo $! >'{dir}/orphan.pid' ); echo $$ >'{dir}/sleeper.pid'; exec sleep 600",
+        &orphan_and_sleeper("."),
         &["orphan.pid", "sleeper.pid"],
     );
     let orphan = scene.pid("orphan.pid");
@@ -494,9 +499,9 @@ const TERM_STATUS: i32 = 128 + 15;
 
 /// **Linux: a signal to the build's process group stops the whole build.**
 /// watchexec stops a run, and quits, by signalling the run's process group:
-/// `warm.sh build` and bounded. There bounded's helper runs the build in a
-/// session of its own, which the signal does not reach, so `warm.sh build`
-/// stops the build by its environment before it ends, orphan included.
+/// `warm.sh build`. There the build's first process, `timeout`, leads a group
+/// of its own, which the signal does not reach, so `warm.sh build` stops the
+/// build by its environment before it ends, orphan included.
 #[cfg(target_os = "linux")]
 #[test]
 fn on_linux_a_signal_to_the_builds_group_stops_the_whole_build() {
@@ -626,31 +631,95 @@ fn on_linux_a_build_runs_at_nice_19_and_idle_io() {
 const WARM_NEED: &str = "14G";
 
 /// **Linux: each build is admitted by memory, and is a run.** Where team is
-/// installed, `warm.sh build` starts the build through `team run`, which holds
-/// it until runs.slice has room for its need, under a name no other build has,
-/// with its time bound inside and `tools/scripts/bounded --run` inside that.
+/// installed, `warm.sh build` runs again as the command of a `team run`, which
+/// holds it until runs.slice has room for its need, under a name no other
+/// build has: `warm-`, its pid and the second it began. Admitted, it starts
+/// the build as `tools/scripts/bounded --run` inside its time bound.
 #[cfg(target_os = "linux")]
 #[test]
 fn on_linux_a_build_starts_through_team_run_as_a_run() {
     let build = "echo $$ >'{dir}/sleeper.pid'; exec sleep 600";
-    let mut scene = Scene::start("admitted", build, &["sleeper.pid"]);
+    let mut scene = Scene::start(
+        "admitted",
+        build,
+        &["sleeper.pid", ".devenv/state/warm.pid"],
+    );
     let args = std::fs::read_to_string(scene.dir.join("team.args")).unwrap_or_default();
     let words: Vec<&str> = args.lines().collect();
     let name = words.get(2).copied().unwrap_or_default();
+    let parts: Vec<&str> = name.split('-').collect();
     assert!(
-        name.strip_prefix("warm-")
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
+        matches!(parts[..], ["warm", pid, second]
+            if [pid, second].iter().all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))),
         "the build was not started through team run under a name of its own: {words:?}"
     );
-    let bounded = format!("{}/tools/scripts/bounded", scene.dir.display());
+    let script = scene.script().display().to_string();
     let build = build.replace("{dir}", &scene.dir.display().to_string());
     assert_eq!(
         words,
         [
-            "run", "--name", name, "--needs", WARM_NEED, "--", "timeout", "-k", "2", "1200",
-            &bounded, "--run", "--", "bash", "-c", &build,
+            "run", "--name", name, "--needs", WARM_NEED, "--", "bash", &script, "build", &build
         ]
     );
+
+    let first = scene.pid(".devenv/state/warm.pid");
+    let ps = Command::new("ps")
+        .args(["-o", "args=", "-p", &first.to_string()])
+        .output()
+        .unwrap();
+    let bounded = format!("{}/tools/scripts/bounded", scene.dir.display());
+    assert_eq!(
+        String::from_utf8_lossy(&ps.stdout).trim(),
+        format!("timeout -k 2 1200 {bounded} --run -- bash -c {build}"),
+        "the admitted build is not a run inside its time bound"
+    );
+    assert!(scene.run("pause").status.success());
+    scene.ended();
+}
+
+/// **Linux: an admitted build waits for a test run begun while it waited.**
+/// `team run` can hold a build for minutes, and a test run started in the
+/// checkout meanwhile would have its binaries relinked under it, so once
+/// admitted `warm.sh build` reads the test runs again and waits for that one.
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_an_admitted_build_waits_for_a_test_run_begun_meanwhile() {
+    let mut scene = Scene::new("admission");
+    let hold = scene.dir.join("team.hold");
+    std::fs::write(&hold, "").unwrap();
+    scene.spawn("echo $$ >'{dir}/sleeper.pid'; exec sleep 600");
+    let until = Instant::now() + Duration::from_secs(120);
+    while std::fs::read_to_string(scene.dir.join("team.args"))
+        .unwrap_or_default()
+        .is_empty()
+    {
+        assert!(Instant::now() < until, "the build never asked team run");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let dir = scene.dir.clone();
+    scene.fake_test_run(&dir);
+    std::fs::remove_file(&hold).unwrap();
+    let sleeper = scene.dir.join("sleeper.pid");
+    while !read(&scene.dir.join("build.out")).contains("warm: waiting for the test run to end")
+        && !sleeper.exists()
+    {
+        assert!(
+            Instant::now() < until,
+            "the admitted build neither waited nor started"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        !sleeper.exists(),
+        "the admitted build started beside the test run"
+    );
+
+    // The test run ends; the build starts.
+    let mut run = scene.fakes.pop().unwrap();
+    run.kill().unwrap();
+    run.wait().unwrap();
+    scene.wait_for(&["sleeper.pid"]);
     assert!(scene.run("pause").status.success());
     scene.ended();
 }

@@ -18,19 +18,26 @@
 # run the last three. `watch` writes its pid to `.devenv/state/warm.watch.pid`
 # and `build` the pid of the build's first process to `.devenv/state/warm.pid`.
 #
-# **On Linux each build is a run, admitted by memory.** It starts as
+# **On Linux each build is a run, admitted by memory.** Where team is
+# installed, `build` becomes
 #
-#   team run --name warm-<pid> --needs 14G -- timeout ... bounded --run -- bash -c BUILD
+#   team run --name warm-<pid>-<second> --needs 14G -- bash warm.sh build BUILD
 #
-# `team run` holds it until runs.slice has room for its need. As a run
+# which waits until runs.slice has room for its need, reads the pause and the
+# test runs again, and then starts
+#
+#   timeout ... bounded --run -- bash -c BUILD
+#
+# A machine without team starts that run at once. As a run
 # (`tools/scripts/bounded --run`), each test binary nextest starts inside it,
 # which it does to list the binary's tests even with `--no-run`, gets a leaf
-# at the bound, where outside a run the runner refuses the start. A machine
-# without team starts the same line with no `team run`. Each build has a name
-# of its own: the run moves the build into a scope of its own, so the scope
-# `team run` admitted holds the waiting `bounded` alone, and a name's learned
-# need would be that scope's peak and not the build's. On macOS the build
-# runs under `bounded --timeout`, whose watcher bounds its tree.
+# at the bound, where outside a run the runner refuses the start. Each build
+# has a name of its own: the run moves the build into a scope of its own, so
+# the scope `team run` admitted holds `build` and the waiting `bounded` alone,
+# and a name's learned need would be that scope's peak and not the build's.
+# For the same reason team counts the need on top of what the build holds
+# while it runs. On macOS the build runs under `bounded --timeout`, whose
+# watcher bounds its tree.
 #
 # **A measurement refuses to start beside an unpaused watcher**, idle or not,
 # since an idle one starts a build at the next save: every bench and timing
@@ -44,7 +51,8 @@
 # **Not while a test run is live.** A build in the middle of a gate's test run
 # would relink the binaries nextest is starting and the rlibs the doctests
 # link, so a build waits for every `cargo test` and `nextest run` started in
-# this checkout to end, `--no-run` aside. One started in another checkout,
+# this checkout to end, `--no-run` aside, and reads them again after an
+# admission's wait. One started in another checkout,
 # a worktree under `.claude/` included, builds in that checkout's target
 # directory and is not waited for.
 #
@@ -52,8 +60,8 @@
 # build carries `BAUD_WARM_BUILD=<root>` in its environment. A signal to
 # bounded's watcher on the `--timeout` path kills the tree it has seen
 # (`End::Signalled`, tools/scripts/bounded.rs); that is the macOS watcher. On Linux
-# the build's first process is `timeout`, once `team run` has started it, and
-# it passes a signal to its own process group alone, so there every process
+# the build's first process is `timeout`, which passes a signal to its own
+# process group alone, so there every process
 # whose `/proc` environment carries the variable is signalled as well, by pid.
 # A pause exits 1, naming them, while any is left, and `build` does not end
 # before they have. macOS shows no other process's environment, so there the
@@ -61,8 +69,8 @@
 # polls is not.
 #
 # **So does a signal.** watchexec stops a build, and quits, by signalling the
-# build's process group: `build`, and bounded or, on Linux, `team run` while
-# it waits, since `timeout` leads a group of its own. `build` traps HUP, INT and TERM,
+# build's process group: `build`, or `team run` while it waits, and on macOS
+# bounded; on Linux `timeout` leads a group of its own. `build` traps HUP, INT and TERM,
 # stops the whole tree as a pause does, and only then ends, with 128 and the
 # signal's number, or 1 while any process is left.
 #
@@ -157,14 +165,14 @@ alive_as() {
 # whatever of the tree is left. Fails, naming them, while any process of the
 # tree is still running.
 stop() {
-  local bounded=$1 i pid sig
+  local first=$1 i pid sig
   local -a left
-  if alive_as "$bounded" bounded; then
-    kill -TERM "$bounded" 2>/dev/null
+  if alive_as "$first" bounded; then
+    kill -TERM "$first" 2>/dev/null
     # bounded's watcher kills the tree and then waits up to 5 s for it, and
     # `timeout` passes the signal to its group and waits for its child.
     for ((i = 0; i < 100; i++)); do
-      kill -0 "$bounded" 2>/dev/null || break
+      kill -0 "$first" 2>/dev/null || break
       sleep 0.1
     done
   fi
@@ -180,8 +188,8 @@ stop() {
     done
   done
   mapfile -t left < <(tree)
-  if alive_as "$bounded" bounded; then
-    left+=("$bounded")
+  if alive_as "$first" bounded; then
+    left+=("$first")
   fi
   if ((${#left[@]} > 0)); then
     echo "warm: the build is still running: pid ${left[*]}" >&2
@@ -189,8 +197,9 @@ stop() {
   fi
 }
 
-# End `build` with a status once its build has ended: bounded, then whatever
-# of its tree is left, is stopped, and a process left makes the status 1.
+# End `build` with a status once its build has ended: its first process, then
+# whatever of its tree is left, is stopped, and a process left makes the
+# status 1.
 # Signals are ignored meanwhile, so a second one does not cut the stop short.
 finish() {
   local status=$1
@@ -245,6 +254,14 @@ build)
       sleep 5
     done
   fi
+  # On Linux where team is installed, this runs again as the command `team
+  # run` starts once runs.slice has room for the build, so the pause and the
+  # test runs above are read again after that wait. The name is this build's
+  # alone: its pid and the second it began.
+  if [[ ${OSTYPE-} == linux* && ${BAUD_WARM_ADMITTED-} != "$root" ]] && type -P team >/dev/null; then
+    BAUD_WARM_ADMITTED=$root exec team run --name "warm-$$-$EPOCHSECONDS" --needs "$need" \
+      -- bash "$root/tools/scripts/warm.sh" build "$2"
+  fi
   mkdir -p "$state" || exit 1
   started=$SECONDS
   # The lowest priority: nice 19, and on Linux the idle IO class, so the
@@ -253,13 +270,9 @@ build)
   if [[ ${OSTYPE-} == linux* ]]; then
     low+=(ionice -c 3)
   fi
-  # On Linux a run, through `team run` where team is installed; on macOS
-  # under bounded's watcher (above).
+  # On Linux a run; on macOS under bounded's watcher (above).
   if [[ ${OSTYPE-} == linux* ]]; then
     start=(timeout -k 2 "$timeout" "$root/tools/scripts/bounded" --run -- bash -c "$2")
-    if type -P team >/dev/null; then
-      start=(team run --name "warm-$$" --needs "$need" -- "${start[@]}")
-    fi
   else
     start=("$root/tools/scripts/bounded" --timeout "$timeout" -- bash -c "$2")
   fi
