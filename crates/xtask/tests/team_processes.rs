@@ -90,15 +90,15 @@ fn the_queue_the_review_and_the_view_run_in_the_main_checkout_alone() {
 }
 
 /// **The shell carries no team of its own**: devenv.nix and every module it
-/// names build no team. None names team's package, the one source the
-/// untracked `devenv.local.nix` gives a package is the judge's
-/// (`nix/judge.nix`), and devenv.yaml takes no team input, so `team` in the
-/// shell is the one the user's login profile installs. A team the shell
-/// built would come first on its PATH and stay at the revision devenv's
-/// evaluation cache holds. Perturbation: build team's package in
-/// devenv.nix or any module it names, give a module other than the judge's
-/// an option for a source, or take team as an input in devenv.yaml -- this
-/// names it.
+/// names build no team. The judge's module (`nix/judge.nix`) alone builds a
+/// package from a source or takes one from the untracked
+/// `devenv.local.nix`, none names nixpkgs' or an input's team, and
+/// devenv.yaml takes no team input, so `team` in the shell is the one the
+/// user's login profile installs. A team the shell built would come first
+/// on its PATH and stay at the revision devenv's evaluation cache holds.
+/// Perturbation: build a package from a source in devenv.nix or any module
+/// it names other than the judge's, give one of them an option for a
+/// source, or take team as an input in devenv.yaml -- this names it.
 #[test]
 fn the_shell_carries_no_team_of_its_own() {
     let devenv = read("devenv.nix");
@@ -122,16 +122,21 @@ fn the_shell_carries_no_team_of_its_own() {
     );
     for module in &modules {
         let text = read(module);
-        for named in ["pkgs.team", "team/package.nix", "inputs.team"] {
+        for named in ["pkgs.team", "inputs.team"] {
             assert!(
                 !text.contains(named),
                 "{module} gives the shell a team of its own ({named:?})"
             );
         }
-        assert!(
-            module == "nix/judge.nix" || !text.contains("types.path"),
-            "{module} takes a source from devenv.local.nix; the judge's is the only one"
-        );
+        if module == "nix/judge.nix" {
+            continue;
+        }
+        for built in ["callPackage", "package.nix", "types.path"] {
+            assert!(
+                !text.contains(built),
+                "{module} builds a package from a source ({built:?}); the judge's module alone does"
+            );
+        }
     }
     let inputs: Vec<_> = read("devenv.yaml")
         .lines()
