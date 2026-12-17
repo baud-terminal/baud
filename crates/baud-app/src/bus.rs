@@ -2988,7 +2988,7 @@ mod tests {
 
     /// The notice a program's `OSC 99 ; i=a ; x` publishes, for its token.
     fn token() -> baud_core::NoticeToken {
-        use baud_domain::{BytePos, ReadLen, WinSize};
+        use baud_domain::{BytePos, WinSize};
         let ws = WinSize {
             ws_row: 4,
             ws_col: 20,
@@ -3001,8 +3001,11 @@ mod tests {
             baud_domain::NoticePlatform::MacOs,
         ));
         let b = b"\x1b]99;i=a;x\x1b\\";
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let tok = t.notices().next().expect("published").token;
         tok
     }
@@ -3415,7 +3418,7 @@ mod tests {
     fn a_posted_notification_is_notifys_arguments() {
         use crate::notify::{Icons, Posted};
         use baud_domain::ServerCaps;
-        use baud_domain::{BytePos, ReadLen, WinSize};
+        use baud_domain::{BytePos, WinSize};
         let ws = WinSize {
             ws_row: 4,
             ws_col: 20,
@@ -3429,8 +3432,11 @@ mod tests {
             baud_domain::NoticePlatform::Linux(caps),
         ));
         let b = "\x1b]99;i=n:d=0:a=report:u=2:s=c2lsZW50:n=d2Fybg==:t=YnVpbGQ=:w=2500;Done\x1b\\\x1b]99;i=n:d=0:p=body;a < b & c\x1b\\\x1b]99;i=n:p=buttons;Retry\u{2028}Log\x1b\\".as_bytes();
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let p = t
             .notices()
             .map(|n| Posted::of(&n, &mut Icons::default()))
@@ -3476,7 +3482,7 @@ mod tests {
     fn a_notification_names_baud_s_desktop_entry() {
         use crate::notify::{Icons, Posted};
         use baud_domain::ServerCaps;
-        use baud_domain::{BytePos, ReadLen, WinSize};
+        use baud_domain::{BytePos, WinSize};
         let ws = WinSize {
             ws_row: 4,
             ws_col: 20,
@@ -3489,8 +3495,11 @@ mod tests {
             baud_domain::NoticePlatform::Linux(ServerCaps::heard([])),
         ));
         let b = "\x1b]99;;Done\x1b\\".as_bytes();
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let p = t
             .notices()
             .map(|n| Posted::of(&n, &mut Icons::default()))
@@ -3522,7 +3531,7 @@ mod tests {
     fn an_iterm2_subtitle_opens_the_body_or_stands_as_the_summary() {
         use crate::notify::{Icons, Posted};
         use baud_domain::ServerCaps;
-        use baud_domain::{BytePos, ReadLen, WinSize};
+        use baud_domain::{BytePos, WinSize};
         let ws = WinSize {
             ws_row: 4,
             ws_col: 20,
@@ -3537,8 +3546,11 @@ mod tests {
                 baud_domain::NoticePlatform::Linux(caps),
             ));
             let b = format!("\x1b]1337;Notification={b64s}\x07");
-            t.write_at(BytePos::ZERO, b.as_bytes());
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b.as_bytes()),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let p = t
                 .notices()
                 .map(|n| Posted::of(&n, &mut Icons::default()))
@@ -3573,7 +3585,7 @@ mod tests {
     fn the_default_action_is_offered_for_focus_or_report() {
         use crate::notify::{Icons, Posted};
         use baud_domain::ServerCaps;
-        use baud_domain::{BytePos, ReadLen, WinSize};
+        use baud_domain::{BytePos, WinSize};
         let ws = WinSize {
             ws_row: 4,
             ws_col: 20,
@@ -3588,8 +3600,11 @@ mod tests {
                 baud_domain::NoticePlatform::Linux(caps),
             ));
             let b = format!("\x1b]99;i=n{a};Done\x1b\\");
-            t.write_at(BytePos::ZERO, b.as_bytes());
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b.as_bytes()),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let p = t
                 .notices()
                 .map(|n| Posted::of(&n, &mut Icons::default()))

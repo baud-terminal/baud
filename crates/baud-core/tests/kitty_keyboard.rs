@@ -26,8 +26,11 @@ mod support;
 use baud_core::*;
 
 fn feed(t: &mut Term, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn drawn(t: &Term) -> bool {
@@ -198,8 +201,11 @@ fn the_negotiation_is_chunk_invariant() {
         let mut s = Owned::new(&ws);
         let mut t = Term::new(s.storage(), &ws);
         for part in stream.chunks(chunk) {
-            t.write_at(BytePos::ZERO, part);
-            t.feed(BytePos::ZERO, ReadLen::from_index(part.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(part),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         t.reply().to_vec()
     };

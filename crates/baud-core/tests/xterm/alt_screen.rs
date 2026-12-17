@@ -518,8 +518,11 @@ fn decrqm_reports_the_alt_screen() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     let feed = |t: &mut Term, b: &[u8]| {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     feed(&mut t, b"\x1b[?1049$p");
     assert_eq!(t.reply(), b"\x1b[?1049;2$y", "implemented, currently reset");

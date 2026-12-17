@@ -13,7 +13,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Codepoint, Col, Cols, PackedCell, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Codepoint, Col, Cols, PackedCell, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::screens::{Built, SETS, Screens, SetIx, Taking};
 use baud_render::{
@@ -36,8 +36,11 @@ const HIDE: &[u8] = b"\x1b[?25l";
 /// `bytes` fed to the terminal, in reads no longer than the app's.
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for read in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, read);
-        t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(read),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

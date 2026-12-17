@@ -60,8 +60,11 @@ fn run(stream: &[u8], cuts: &[usize]) -> Left {
     for &c in cuts.iter().chain(core::iter::once(&stream.len())) {
         let piece = &stream[from..c];
         from = c;
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}
         replies.extend_from_slice(t.reply());
         t.clear_reply();
@@ -491,8 +494,11 @@ fn mpvs_unterminated_exit_leaves_the_modes_set_as_kitty_does() {
             t.set_control_string_end(ControlStringEnd::Kitty);
             let mut replies = Vec::new();
             for piece in s.chunks(read) {
-                t.write_at(BytePos::ZERO, piece);
-                t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(piece),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
                 while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}
                 replies.extend_from_slice(t.reply());
                 t.clear_reply();

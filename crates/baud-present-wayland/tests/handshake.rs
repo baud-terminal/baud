@@ -8259,29 +8259,41 @@ fn a_dmabuf_buffer_is_free_again_on_release() {
 /// output, `cat-scroll` on a 3840 x 2160 window, each hop within its
 /// bound.** A bound only comes down: the commit that removes a hop's copy
 /// lowers it, and one that raises it says why. Where each comes down to:
-/// pty to grid 0, once a read lands in the arena itself; grid to frame 0
-/// on `cat-scroll`, and only `copy::cow_row` bytes elsewhere, once the GPU
-/// reads a pool of rows in place; frame to screen 0, once a frame is drawn
-/// straight into the buffer the compositor shows. The pty to grid
-/// count reads exactly one byte copied per byte in, which shows the
-/// counters are live. The
+/// pty to grid 0, once a read lands in the slot it is parsed in; grid to
+/// frame 0 on `cat-scroll`, and only `copy::cow_row` bytes elsewhere, once
+/// the GPU reads a pool of rows in place; frame to screen 0, once a frame
+/// is drawn straight into the buffer the compositor shows. The
 /// recording goes in as the Linux driver drains it, 16 reads of
-/// `READ_CHUNK` a turn, each turn's bytes placed in the core
-/// (`Term::write_at`) and fed, one frame built by the CPU renderer into a
+/// `READ_CHUNK` a turn, each turn's bytes copied into the slot the core
+/// parses (`Pace`'s slot in `baud-app`'s `reads.rs`) and fed from it
+/// (`Term::feed_slot`), one frame built by the CPU renderer into a
 /// 3840 x 2160 frame (`Renderer::render_at`, what the driver's CPU arm
 /// calls), and that frame presented over this file's compositor
 /// (`Window::present`) with the buffer released and the callback done
-/// before the next. Each hop is read from the stage that copies:
-/// pty to grid from the `Term`, grid to frame from the `Renderer`, frame
-/// to screen from the `Window`.
+/// before the next. Each hop is read from the stage that copies: pty to
+/// grid from the driver's slot copy, counted where this model makes it,
+/// and from the `Term`; grid to frame from the `Renderer`; frame to
+/// screen from the `Window`.
 ///
-/// Named breaks: a copy added on a hop -- its rate passes its bound; a
-/// count left out of `Term::write_at` -- pty to grid reads below one byte
-/// a byte.
+/// Pty to grid stays at one byte a byte, its bound unchanged: the core
+/// parses a slot where it lies and copies none of it, and the driver's
+/// copy into the slot is the hop's one copy until a read lands in the
+/// slot itself. The controls: pty to grid reads exactly one byte copied a
+/// byte in, which shows the counts are live and summed; the core's own
+/// count reads 0 after the recording, and one key drawn through the echo
+/// (SRM reset), which the core places in its arena, then reads 1, which
+/// shows the core's counter is live.
+///
+/// Named breaks: a copy added on a hop -- its rate passes its bound; the
+/// slot copy left uncounted -- pty to grid reads below one byte a byte; a
+/// count left out of `Term::write_at` -- the echoed key reads 0.
 #[test]
 fn copies_per_mb_stays_within_its_bounds() {
     use baud_core::{Owned, READ_CHUNK, Term};
-    use baud_domain::{BytePos, Cols, CopyHop, ReadLen, Rows, WinSize};
+    use baud_domain::{
+        BytePos, Codepoint, Cols, CopiedBytes, CopyCounts, CopyHop, KeyCode, KeyEvent, Modifiers,
+        Rows, WinSize,
+    };
     // Bytes copied per MB in, by hop, at most.
     const BOUNDS: [(CopyHop, u64); 3] = [
         (CopyHop::PtyToGrid, 1_000_000),
@@ -8328,11 +8340,15 @@ fn copies_per_mb_stays_within_its_bounds() {
     let mut t = Term::new(owned.storage(), &ws);
     let mut frame = vec![0u32; wu * hu];
     let stride = baud_font::Px::of(u32::try_from(wu).unwrap());
-    // One turn of the driver: the batch placed and fed, and one frame built
-    // from it, the rows it painted returned.
+    // The driver's own copies: each read copied into the slot it is parsed
+    // in, counted where the copy is made.
+    let mut driver = CopyCounts::NONE;
+    // One turn of the driver: the batch copied into its slot and fed, and
+    // one frame built from it, the rows it painted returned.
     let mut turn_of = |t: &mut Term<'_>, frame: &mut [u32], bytes: &[u8], d: Damage| {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let mut slot = <[u8]>::to_vec(bytes);
+        driver.add(CopyHop::PtyToGrid, CopiedBytes::of(&slot[..]));
+        let _ = t.feed_slot(&mut slot, BytePos::ZERO, baud_domain::HostTime::ZERO);
         let seal = t.seal_writes();
         let mut target = Target::new(frame, stride, gw, gh).unwrap();
         let _ = r.render_at(&*t, seal, Rows::ZERO, &mut target, d);
@@ -8362,7 +8378,10 @@ fn copies_per_mb_stays_within_its_bounds() {
     }
     drop(turn_of);
     let bytes_in = u64::try_from(data.len()).unwrap();
-    let counts = t.copied().plus(r.copied()).plus(w.copy_counts());
+    let counts = driver
+        .plus(t.copied())
+        .plus(r.copied())
+        .plus(w.copy_counts());
     let per_mb = CopyHop::ALL.map(|hop| (hop, counts.hop_per_mb(hop, bytes_in).unwrap()));
     eprintln!(
         "copies_per_mb: cat-scroll, {bytes_in} bytes in, {}x{} cells at {wu}x{hu}",
@@ -8386,6 +8405,28 @@ fn copies_per_mb_stays_within_its_bounds() {
     assert_eq!(
         counts.of(CopyHop::PtyToGrid).get(),
         bytes_in,
-        "the control: each byte in is placed once"
+        "the control: the driver's slot copy, one byte copied a byte in"
+    );
+    assert_eq!(
+        t.copied().of(CopyHop::PtyToGrid).get(),
+        0,
+        "a slot is parsed where it lies, and the core copies none of it"
+    );
+    // The core's counter is live: a key drawn through the echo is placed in
+    // the core's arena and counted there.
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[12l"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
+    assert!(t.local_echo(), "SRM reset");
+    let _ = t.key(KeyEvent::press(
+        KeyCode::Char(Codepoint::from_char('a')),
+        Modifiers::NONE,
+    ));
+    assert_eq!(
+        t.copied().of(CopyHop::PtyToGrid).get(),
+        1,
+        "the echoed key's one byte, copied by the core"
     );
 }

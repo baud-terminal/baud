@@ -496,10 +496,10 @@ mod tests {
         let mut b = b"\x1b]50;".to_vec();
         b.extend_from_slice(pt);
         b.push(0x07);
-        t.write_at(baud_core::BytePos::ZERO, &b);
-        t.feed(
-            baud_core::BytePos::ZERO,
-            baud_core::ReadLen::from_index(b.len()),
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&b),
+            baud_domain::BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
         );
         let c = t.font_requests()[0];
         t.clear_font_requests();
@@ -620,10 +620,10 @@ mod tests {
             let query = |t: &mut baud_core::Term<'_>| {
                 t.clear_reply();
                 let q = b"\x1b]50;?\x07";
-                t.write_at(baud_core::BytePos::ZERO, q);
-                t.feed(
-                    baud_core::BytePos::ZERO,
-                    baud_core::ReadLen::from_index(q.len()),
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(q),
+                    baud_domain::BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
                 );
                 String::from_utf8(t.reply().to_vec()).unwrap()
             };
@@ -664,10 +664,10 @@ mod tests {
             t.set_font_changes(baud_domain::FontChanges::Off);
             crate::host::tell_font(t, &f, 13.0, 13.0);
             let b = b"\x1b]50;baudMono-Bold\x07\x1b]50;?\x07";
-            t.write_at(baud_core::BytePos::ZERO, b);
-            t.feed(
-                baud_core::BytePos::ZERO,
-                baud_core::ReadLen::from_index(b.len()),
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                baud_domain::BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
             );
             assert!(t.font_requests().is_empty());
             assert_eq!(t.reply(), b"\x1b]50;baud Mono\x07");
@@ -901,8 +901,11 @@ mod tests {
             f.set(plan.face.expect("the face"));
             assert!(f.leads(stix));
             assert_eq!(f.answer(), "STIX Two Math", "the name the program sent");
-            t.write_at(baud_core::BytePos::ZERO, b"\x1bc");
-            t.feed(baud_core::BytePos::ZERO, baud_core::ReadLen::from_index(2));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b"\x1bc"),
+                baud_domain::BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let c = t.font_requests()[0];
             assert_eq!(c.family(), baud_core::FontFamily::Configured);
             let plan = f.plan(&c, 15.0, 13.0).expect("planned");

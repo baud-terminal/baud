@@ -110,8 +110,11 @@ fn press_with(setup: &[u8], code: KeyCode, mods: Modifiers) -> Vec<u8> {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     if !setup.is_empty() {
-        t.write_at(BytePos::ZERO, setup);
-        t.feed(BytePos::ZERO, ReadLen::from_index(setup.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(setup),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
     }
     assert!(t.key(KeyEvent::press(code, mods)), "the key was encoded");
@@ -220,8 +223,11 @@ fn an_unrepresentable_level_is_refused_and_counted() {
         &b"\x1b[>4;2f"[..],  // a formatOtherKeys value with no meaning here
         &b"\x1b[?4g"[..],    // XTQFMTKEYS as ctlseqs spells it; xterm parses `>`
     ] {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     assert_eq!(
         t.unsupported - before,
@@ -257,8 +263,11 @@ fn the_resource_is_chunk_invariant() {
         let ws = support::CORPUS;
         let mut s = Owned::new(&ws);
         let mut t = Term::new(s.storage(), &ws);
-        t.write_at(BytePos::ZERO, &setup);
-        t.feed(BytePos::ZERO, ReadLen::from_index(setup.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&setup),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
         assert!(t.key(KeyEvent::press(KeyCode::Tab, Modifiers::SHIFT)));
         t.reply().to_vec()
@@ -269,8 +278,11 @@ fn the_resource_is_chunk_invariant() {
         let mut s = Owned::new(&ws);
         let mut t = Term::new(s.storage(), &ws);
         for part in setup.chunks(chunk) {
-            t.write_at(BytePos::ZERO, part);
-            t.feed(BytePos::ZERO, ReadLen::from_index(part.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(part),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         t.clear_reply();
         assert!(t.key(KeyEvent::press(KeyCode::Tab, Modifiers::SHIFT)));

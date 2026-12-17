@@ -26,7 +26,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Col, Cols, PackedCell, ReadLen, Row, RowExtent, Rows, WinSize};
+use baud_domain::{BytePos, Col, Cols, PackedCell, Row, RowExtent, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::cell_frame::{CellInputs, CellParts, build_with};
 use baud_render::counters::{self, Counter, Site};
@@ -60,8 +60,11 @@ fn row() -> Row {
 /// `bytes` fed to the terminal, in reads no longer than the app's.
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for read in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, read);
-        t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(read),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

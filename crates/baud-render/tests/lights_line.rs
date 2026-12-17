@@ -12,7 +12,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Cols, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::lights::{
     LINE_MARGIN, PLATE_INSET, PLATE_RADIUS_LINE, draw_led, draw_plate, layout, line_picture,
@@ -33,8 +33,11 @@ const WS: WinSize = WinSize {
 const SCALE: f32 = 2.0;
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn renderer<'f, 'a>(faces: &'f [Face<'a>], px: f32, theme: Theme) -> Renderer<'f, 'a> {

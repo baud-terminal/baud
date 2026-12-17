@@ -11,7 +11,7 @@ use super::{
 };
 use crate::layouts::KeyLayout;
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, KeyEvent, KeyEventKind, Modifiers, ReadLen, WinSize};
+use baud_domain::{BytePos, KeyEvent, KeyEventKind, Modifiers, WinSize};
 use macos_liquid_glass::drawable::{KeyPress, Modifiers as M};
 use macos_liquid_glass::objc2_app_kit::NSEventModifierFlags;
 
@@ -110,8 +110,11 @@ fn core_sends(modes: &[u8], e: KeyEvent) -> Vec<u8> {
     };
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
-    t.write_at(BytePos::ZERO, modes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(modes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(modes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     t.clear_reply();
     let mut out = Vec::new();
     crate::reads::input(&mut t, |t| t.key(e), |b| out.extend_from_slice(b));

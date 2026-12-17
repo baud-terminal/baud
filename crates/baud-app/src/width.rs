@@ -239,7 +239,7 @@ pub fn content_height(grid: Grid, status: Rows, cell_px: f64, scale: f64, paddin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use baud_core::{BytePos, Owned, PageWidth, ReadLen};
+    use baud_core::{BytePos, Owned, PageWidth};
 
     const GRID: Grid = Grid {
         rows: 30,
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn the_size_reports_leave_the_line_out_of_the_text_area() {
         use baud_core::{ImagePx, Owned, PixelSize, WindowFacts};
-        use baud_domain::{BytePos, ReadLen};
+        use baud_domain::BytePos;
         let (cell_w, cell_h, pad, line) = (17u32, 34u32, 16u32, 30u32);
         let (cols, rows) = (80u32, 24u32);
         let (win_w, win_h) = (cols * cell_w + 2 * pad, rows * cell_h + 2 * pad + line + 10);
@@ -284,8 +284,11 @@ mod tests {
             ..WindowFacts::UNKNOWN
         });
         let ask = b"\x1b[18t\x1b[14t\x1b[14;2t";
-        t.write_at(BytePos::ZERO, ask);
-        t.feed(BytePos::ZERO, ReadLen::from_index(ask.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(ask),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let want = format!(
             "\x1b[8;{rows};{cols}t\x1b[4;{};{}t\x1b[4;{win_h};{win_w}t",
             rows * cell_h,
@@ -377,8 +380,11 @@ mod tests {
     }
 
     fn feed(t: &mut Term<'_>, b: &[u8]) {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// **A request is acted on once**, the next poll sees nothing, a `?3`

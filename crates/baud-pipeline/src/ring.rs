@@ -24,9 +24,9 @@
 //! value,
 //!
 //! ```compile_fail,E0382
-//! use baud_domain::{Count, HostTime, ReadLen};
-//! use baud_pipeline::{ReadRing, SlotLen};
-//! let ring = ReadRing::new(Count::of(2), SlotLen::new(8).unwrap(), || ()).unwrap();
+//! use baud_domain::{HostTime, ReadLen};
+//! use baud_pipeline::{ReadRing, SlotCount, SlotLen};
+//! let ring = ReadRing::new(SlotCount::new(2).unwrap(), SlotLen::new(8).unwrap(), || ());
 //! let (mut read, _parse) = ring.split();
 //! let mut f = read.try_fill().unwrap();
 //! f[0] = 1;
@@ -37,9 +37,9 @@
 //! and a `Ready`'s bytes do not outlive it:
 //!
 //! ```compile_fail,E0505
-//! use baud_domain::{Count, HostTime, ReadLen};
-//! use baud_pipeline::{ReadRing, SlotLen};
-//! let ring = ReadRing::new(Count::of(2), SlotLen::new(8).unwrap(), || ()).unwrap();
+//! use baud_domain::{HostTime, ReadLen};
+//! use baud_pipeline::{ReadRing, SlotCount, SlotLen};
+//! let ring = ReadRing::new(SlotCount::new(2).unwrap(), SlotLen::new(8).unwrap(), || ());
 //! let (mut read, mut parse) = ring.split();
 //! let _ = read.try_fill().unwrap().fill(ReadLen::ONE, HostTime::ZERO);
 //! let mut r = parse.take().unwrap();
@@ -51,9 +51,8 @@
 //! The parse end fills nothing,
 //!
 //! ```compile_fail,E0599
-//! use baud_domain::Count;
-//! use baud_pipeline::{ReadRing, SlotLen};
-//! let ring = ReadRing::new(Count::of(2), SlotLen::new(8).unwrap(), || ()).unwrap();
+//! use baud_pipeline::{ReadRing, SlotCount, SlotLen};
+//! let ring = ReadRing::new(SlotCount::new(2).unwrap(), SlotLen::new(8).unwrap(), || ());
 //! let (_read, mut parse) = ring.split();
 //! let f = parse.try_fill();
 //! ```
@@ -61,9 +60,8 @@
 //! and the read end takes nothing:
 //!
 //! ```compile_fail,E0599
-//! use baud_domain::Count;
-//! use baud_pipeline::{ReadRing, SlotLen};
-//! let ring = ReadRing::new(Count::of(2), SlotLen::new(8).unwrap(), || ()).unwrap();
+//! use baud_pipeline::{ReadRing, SlotCount, SlotLen};
+//! let ring = ReadRing::new(SlotCount::new(2).unwrap(), SlotLen::new(8).unwrap(), || ());
 //! let (mut read, _parse) = ring.split();
 //! let r = read.take();
 //! ```
@@ -72,9 +70,9 @@
 //! is handed on:
 //!
 //! ```
-//! use baud_domain::{Count, HostTime, ReadLen};
-//! use baud_pipeline::{ReadRing, SlotLen};
-//! let ring = ReadRing::new(Count::of(2), SlotLen::new(8).unwrap(), || ()).unwrap();
+//! use baud_domain::{HostTime, ReadLen};
+//! use baud_pipeline::{ReadRing, SlotCount, SlotLen};
+//! let ring = ReadRing::new(SlotCount::new(2).unwrap(), SlotLen::new(8).unwrap(), || ());
 //! let (mut read, mut parse) = ring.split();
 //! let mut f = read.try_fill().unwrap();
 //! f[0] = 0x9b;
@@ -90,7 +88,7 @@
 use std::cell::Cell;
 use std::marker::PhantomData;
 
-use baud_domain::{Count, HostTime, ReadLen, RingFull, SlotLen};
+use baud_domain::{HostTime, ReadLen, RingFull, SlotCount, SlotLen};
 
 // The channels: loom's under `--cfg loom`, so `tests/loom.rs` sees every
 // send and receive; std's bounded ones in every other build. loom's is
@@ -102,7 +100,7 @@ use loom::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::mpsc::{Receiver, SyncSender as Sender, sync_channel};
 
 /// A channel that holds `k` slots without blocking a send.
-fn slots_channel<T>(k: Count) -> (Sender<T>, Receiver<T>) {
+fn slots_channel<T>(k: SlotCount) -> (Sender<T>, Receiver<T>) {
     #[cfg(loom)]
     {
         let _ = k;
@@ -110,7 +108,7 @@ fn slots_channel<T>(k: Count) -> (Sender<T>, Receiver<T>) {
     }
     #[cfg(not(loom))]
     {
-        sync_channel(k.index())
+        sync_channel(k.get())
     }
 }
 
@@ -140,9 +138,9 @@ pub struct ReadRing {
 /// them. Not `Clone` and not `Sync`.
 ///
 /// ```compile_fail,E0599
-/// use baud_domain::Count;
+/// use baud_domain::HostTime;
 /// let ring = baud_pipeline::ReadRing::new(
-///     Count::of(1), baud_pipeline::SlotLen::new(1).unwrap(), || ()).unwrap();
+///     baud_pipeline::SlotCount::new(1).unwrap(), baud_pipeline::SlotLen::new(1).unwrap(), || ());
 /// let (read, _parse) = ring.split();
 /// let twice = read.clone();
 /// ```
@@ -160,9 +158,9 @@ pub struct ReadEnd {
 /// `Clone` and not `Sync`.
 ///
 /// ```compile_fail,E0599
-/// use baud_domain::Count;
+/// use baud_domain::HostTime;
 /// let ring = baud_pipeline::ReadRing::new(
-///     Count::of(1), baud_pipeline::SlotLen::new(1).unwrap(), || ()).unwrap();
+///     baud_pipeline::SlotCount::new(1).unwrap(), baud_pipeline::SlotLen::new(1).unwrap(), || ());
 /// let (_read, parse) = ring.split();
 /// let twice = parse.clone();
 /// ```
@@ -200,18 +198,15 @@ impl Drop for ParseEnd {
 
 impl ReadRing {
     /// **A ring of `slots` slots of `slot_len` bytes each**, every slot
-    /// zeroed here and never again; `None` for no slots. `wake` is called
+    /// zeroed here and never again. `wake` is called
     /// by each [`Ready`]'s drop, on the parsing thread, to tell the reader
     /// a slot is free.
     pub fn new(
-        slots: Count,
+        slots: SlotCount,
         slot_len: SlotLen,
         wake: impl Fn() + Send + Sync + 'static,
-    ) -> Option<ReadRing> {
-        let k = slots.index();
-        if k == 0 {
-            return None;
-        }
+    ) -> ReadRing {
+        let k = slots.get();
         let (free_tx, free_rx) = slots_channel(slots);
         let (pub_tx, pub_rx) = slots_channel(slots);
         for _ in 0..k {
@@ -220,7 +215,7 @@ impl ReadRing {
                 unreachable!("both halves are held here");
             }
         }
-        Some(ReadRing {
+        ReadRing {
             read: ReadEnd {
                 free: free_rx,
                 published: pub_tx,
@@ -235,7 +230,7 @@ impl ReadRing {
                 wake: Box::new(wake),
                 one_thread: PhantomData,
             },
-        })
+        }
     }
 
     /// The reading thread's end and the parsing thread's.
@@ -396,13 +391,12 @@ mod tests {
 
     /// A ring of `k` slots of `len` bytes, split, whose wake counts its
     /// calls.
-    fn ring(k: Count, len: SlotLen) -> (ReadEnd, ParseEnd, Arc<AtomicUsize>) {
+    fn ring(k: SlotCount, len: SlotLen) -> (ReadEnd, ParseEnd, Arc<AtomicUsize>) {
         let woken = Arc::new(AtomicUsize::new(0));
         let w = Arc::clone(&woken);
         let ring = ReadRing::new(k, len, move || {
             w.fetch_add(1, Ordering::Relaxed);
-        })
-        .expect("a ring of at least one slot");
+        });
         let (read, parse) = ring.split();
         (read, parse, woken)
     }
@@ -424,7 +418,7 @@ mod tests {
     /// reads `HostTime::ZERO`.
     #[test]
     fn slots_are_taken_in_the_order_filled() {
-        let (mut read, mut parse, _) = ring(Count::of(4), SlotLen::new(8).unwrap());
+        let (mut read, mut parse, _) = ring(SlotCount::new(4).unwrap(), SlotLen::new(8).unwrap());
         assert!(parse.take().is_none(), "nothing filled");
         put(&mut read, b"ab", HostTime::of_nanos(1));
         put(&mut read, b"cde", HostTime::of_nanos(2));
@@ -443,7 +437,8 @@ mod tests {
     /// Named break: the refusal not counted -- `ring_full` reads zero.
     #[test]
     fn a_full_ring_refuses_and_counts_each_refusal() {
-        let (mut read, mut parse, woken) = ring(Count::of(2), SlotLen::new(4).unwrap());
+        let (mut read, mut parse, woken) =
+            ring(SlotCount::new(2).unwrap(), SlotLen::new(4).unwrap());
         put(&mut read, b"a", HostTime::of_nanos(1));
         put(&mut read, b"b", HostTime::of_nanos(2));
         assert_eq!(read.ring_full().get(), 0, "nothing refused yet");
@@ -463,7 +458,7 @@ mod tests {
     /// published.
     #[test]
     fn a_fill_past_the_slot_is_refused() {
-        let (mut read, mut parse, _) = ring(Count::of(1), SlotLen::new(4).unwrap());
+        let (mut read, mut parse, _) = ring(SlotCount::new(1).unwrap(), SlotLen::new(4).unwrap());
         let f = read.try_fill().expect("a free slot");
         assert_eq!(f.len(), 4, "the whole slot lent");
         let f = f
@@ -484,7 +479,7 @@ mod tests {
     /// bytes -- the second take reads "xyCDEF".
     #[test]
     fn a_refilled_slot_gives_only_the_new_bytes() {
-        let (mut read, mut parse, _) = ring(Count::of(1), SlotLen::new(6).unwrap());
+        let (mut read, mut parse, _) = ring(SlotCount::new(1).unwrap(), SlotLen::new(6).unwrap());
         put(&mut read, b"ABCDEF", HostTime::of_nanos(1));
         assert_eq!(&parse.take().expect("the first fill")[..], b"ABCDEF");
         put(&mut read, b"xy", HostTime::of_nanos(2));
@@ -500,7 +495,7 @@ mod tests {
     /// lend of the one slot reads zero.
     #[test]
     fn the_slots_are_zeroed_once_at_construction() {
-        let ring = ReadRing::new(Count::of(3), SlotLen::new(16).unwrap(), || ()).unwrap();
+        let ring = ReadRing::new(SlotCount::new(3).unwrap(), SlotLen::new(16).unwrap(), || ());
         let (mut read, mut parse) = ring.split();
         for _ in 0..3 {
             let mut f = read.try_fill().expect("a free slot");
@@ -526,7 +521,7 @@ mod tests {
     /// one has nothing left to lend.
     #[test]
     fn a_slot_lent_and_not_filled_stays_the_readers() {
-        let (mut read, mut parse, _) = ring(Count::of(1), SlotLen::new(4).unwrap());
+        let (mut read, mut parse, _) = ring(SlotCount::new(1).unwrap(), SlotLen::new(4).unwrap());
         drop(read.try_fill().expect("a free slot"));
         assert!(parse.take().is_none(), "nothing published");
         assert!(read.try_fill().is_some(), "the unfilled slot lent again");
@@ -541,7 +536,8 @@ mod tests {
         assert!(SlotLen::new(0).is_none());
         let len = SlotLen::new(1).unwrap();
         assert!(len.holds(ReadLen::ONE) && !len.holds(ReadLen::from_index(2)));
-        assert!(ReadRing::new(Count::of(0), len, || ()).is_none());
+        assert!(SlotCount::new(0).is_none());
+        let _ = ReadRing::new(SlotCount::new(1).unwrap(), len, || ());
     }
 
     /// **Every byte arrives once and in order across two threads**: the
@@ -554,7 +550,7 @@ mod tests {
     #[test]
     fn every_byte_arrives_once_and_in_order_across_threads() {
         const N: u32 = if cfg!(miri) { 200 } else { 10_000 };
-        let (mut read, mut parse, _) = ring(Count::of(4), SlotLen::new(64).unwrap());
+        let (mut read, mut parse, _) = ring(SlotCount::new(4).unwrap(), SlotLen::new(64).unwrap());
         let reader = std::thread::spawn(move || {
             for n in 1..=N {
                 let len = usize::try_from(n % 64 + 1).unwrap();

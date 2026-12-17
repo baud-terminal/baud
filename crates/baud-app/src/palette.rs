@@ -1776,7 +1776,7 @@ mod tests {
     fn none_draws_the_swaps_text_under_a_programs_cursor_colour() {
         use crate::config::{CursorColours, CursorPick, SelectionPick};
         use baud_core::{Owned, Term};
-        use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+        use baud_domain::{BytePos, Cols, Rows, WinSize};
         let glass = crate::config::Glass::defaults();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -1813,8 +1813,11 @@ mod tests {
             let mut t = Term::new(owned.storage(), &ws);
             crate::host::tell_defaults(&mut t, &theme, baud_core::Overrides::Keep);
             let bytes = "\u{2588} \x1b[2 q\x1b[1;1H\x1b]12;#000080\x07".as_bytes();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let (w, hh) = r.pixel_size();
             let mut px = vec![0u32; usize::try_from(w.value() * hh.value()).unwrap()];
             {

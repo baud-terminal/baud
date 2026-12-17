@@ -16,7 +16,7 @@
 use super::{Got, Outbox, Parent, Pty, make_nonblocking, read_master, text_area, write_some};
 use crate::shell::Integration;
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, ExitCode, ExitStatus, PackedCell, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, ExitCode, ExitStatus, PackedCell, Row, Rows, WinSize};
 use baud_font::Px;
 use baud_render::{Reorder, WordWrap};
 use std::ffi::OsString;
@@ -273,8 +273,11 @@ impl Session {
                 Got::Bytes(b) => {
                     let n = b.len();
                     self.seen.extend_from_slice(b);
-                    self.term.write_at(BytePos::ZERO, &buf[..n]);
-                    self.term.feed(BytePos::ZERO, ReadLen::from_index(n));
+                    let _ = self.term.feed_slot(
+                        &mut <[u8]>::to_vec(&buf[..n]),
+                        BytePos::ZERO,
+                        baud_domain::HostTime::ZERO,
+                    );
                     self.outbox.push(self.term.reply());
                     self.term.clear_reply();
                 }

@@ -6000,7 +6000,7 @@ mod tests {
     /// [`Ages`]: baud_present_wayland::Ages
     #[test]
     fn each_buffer_is_drawn_with_what_it_missed_since_it_was_drawn() {
-        use baud_core::{BytePos, ReadLen};
+        use baud_core::BytePos;
         use baud_present_wayland::{Ages, BufferAge, Slot, Strip};
         use baud_render::{Stack, SurfaceRows, Theme};
         const POISON: u32 = 0xDEAD_BEEF;
@@ -6012,8 +6012,11 @@ mod tests {
         let mut store = Owned::new(&ws);
         let mut t = Term::new(store.storage(), &ws);
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         feed(&mut t, b"\x1b[?25l");
         let (cols, rows) = t.geometry();
@@ -6204,7 +6207,7 @@ mod tests {
 
     #[test]
     fn the_cpu_arm_presents_what_it_painted() {
-        use baud_core::{BytePos, ReadLen};
+        use baud_core::BytePos;
         use baud_domain::{DirtyRows, Row};
         use baud_present_wayland::Strip;
         use baud_render::{ChromeBands, Stack, SurfaceRows, Theme};
@@ -6217,8 +6220,11 @@ mod tests {
         let mut store = Owned::new(&ws);
         let mut t = Term::new(store.storage(), &ws);
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         feed(&mut t, b"\x1b[?25l\x1b[3;5Hab");
         let (cols, rows) = t.geometry();
@@ -6438,7 +6444,7 @@ mod tests {
     fn effect_pacing_weighs_the_fireworks_over_a_trail_and_not_a_ghost_sweep() {
         use crate::config::CursorTrail;
         use crate::pacer::Paced;
-        use baud_core::{BytePos, ReadLen};
+        use baud_core::BytePos;
         use baud_domain::{Col, Row};
         use baud_render::fireworks::{BAUD, Form, HOLD, ORIGINS, Show};
         use baud_render::{
@@ -6452,8 +6458,11 @@ mod tests {
         let mut store = Owned::new(&ws);
         let mut t = Term::new(store.storage(), &ws);
         let text = b"row one\r\nrow two";
-        t.write_at(BytePos::ZERO, text);
-        t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(text),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let (cols, rows) = t.geometry();
         let renderer = || {
             let mut r = Renderer::new(

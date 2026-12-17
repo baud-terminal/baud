@@ -23,6 +23,25 @@ use crate::term::Term;
 use crate::write::{Csi, act};
 use baud_domain::*;
 
+/// **What a feed of a slot reports** ([`Term::feed_slot`]): the stamp of the
+/// read's arrival. It borrows the slot, so the slot cannot be refilled while
+/// it is held. The rest of the read a hold kept back is
+/// [`Term::take_held`]'s alone, which plays a macrograph its reports stopped
+/// on before it hands the rest back.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[must_use]
+pub struct Fed<'s> {
+    stamp: HostTime,
+    slot: core::marker::PhantomData<&'s mut [u8]>,
+}
+
+impl Fed<'_> {
+    /// When the read arrived, as the caller stamped it.
+    pub fn stamp(&self) -> HostTime {
+        self.stamp
+    }
+}
+
 /// Where a read's parse starts: [`Fresh`] at its first byte, every read's;
 /// [`AfterStop`] after playing on a macrograph its reports stopped
 /// (`Term::feed_playing_on`).
@@ -75,7 +94,59 @@ impl Term<'_> {
     /// read -- which read as a chunk-invariance bug in the parser and was a
     /// length lost before it arrived.
     #[inline(always)]
-    pub fn feed(&mut self, base: BytePos, n: ReadLen) {
+    pub(crate) fn feed(&mut self, base: BytePos, n: ReadLen) {
+        let arena = core::mem::take(&mut self.store.arena);
+        self.feed_src(arena, base, n);
+        self.store.arena = arena;
+    }
+
+    /// **Ingest the read in `slot` from `from` on, parsed where it lies**:
+    /// no byte is copied into the terminal, and a strip of the eighth bit
+    /// is made in the slot itself.
+    ///
+    /// Positions the feed reports count from the slot's first byte, so a
+    /// read fed in parts keeps one numbering. The [`Fed`] borrows the slot:
+    /// it cannot be refilled while the feed's report is held.
+    ///
+    /// ```compile_fail,E0506
+    /// fn f(t: &mut baud_core::Term<'_>, slot: &mut [u8]) {
+    ///     let fed = t.feed_slot(slot, baud_core::BytePos::ZERO, baud_domain::HostTime::ZERO);
+    ///     slot[0] = b'x';
+    ///     let _ = fed.stamp();
+    /// }
+    /// ```
+    ///
+    /// ```
+    /// fn f(t: &mut baud_core::Term<'_>, slot: &mut [u8]) {
+    ///     let fed = t.feed_slot(slot, baud_core::BytePos::ZERO, baud_domain::HostTime::ZERO);
+    ///     let _ = fed.stamp();
+    ///     slot[0] = b'x';
+    /// }
+    /// ```
+    ///
+    /// **Only a slot feeds an embedder's terminal**: the arena is the
+    /// core's own.
+    ///
+    /// ```compile_fail,E0624
+    /// fn f(t: &mut baud_core::Term<'_>) {
+    ///     t.write_at(baud_core::BytePos::ZERO, b"x");
+    /// }
+    /// ```
+    ///
+    /// # Panics
+    /// If `from` is past the slot's end.
+    #[inline(always)]
+    pub fn feed_slot<'s>(&mut self, slot: &'s mut [u8], from: BytePos, stamp: HostTime) -> Fed<'s> {
+        let n = ReadLen::from_index(slot.len() - from.index());
+        self.feed_src(slot, from, n);
+        Fed {
+            stamp,
+            slot: core::marker::PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    fn feed_src(&mut self, src: &mut [u8], base: BytePos, n: ReadLen) {
         // **A banded terminal takes its own copy of the feed**
         // ([`crate::bands::ManyBands`]): one compare a read.
         // **So does a read that starts on an alternate screen whose
@@ -85,9 +156,9 @@ impl Term<'_> {
         // as the only one inline.
         let slots = self.slots_up();
         if self.store.bands.is_banded() | (slots == crate::bands::SlotsUp::Indexed) {
-            return self.feed_other(base, n, slots);
+            return self.feed_other(src, base, n, slots);
         }
-        self.feed_in::<crate::bands::OneBand>(base, n);
+        self.feed_in::<crate::bands::OneBand>(src, base, n);
     }
 
     /// **How a read that starts now reads the screen up**
@@ -129,30 +200,36 @@ impl Term<'_> {
 
     #[cold]
     #[inline(never)]
-    fn feed_other(&mut self, base: BytePos, n: ReadLen, slots: crate::bands::SlotsUp) {
+    fn feed_other(
+        &mut self,
+        src: &mut [u8],
+        base: BytePos,
+        n: ReadLen,
+        slots: crate::bands::SlotsUp,
+    ) {
         use crate::bands::{ManyBands, OnAlt, OneBand, SlotsUp};
         match (self.store.bands.is_banded(), slots) {
-            (true, SlotsUp::Identity) => self.feed_in::<ManyBands>(base, n),
-            (true, SlotsUp::Indexed) => self.feed_in::<OnAlt<ManyBands>>(base, n),
+            (true, SlotsUp::Identity) => self.feed_in::<ManyBands>(src, base, n),
+            (true, SlotsUp::Indexed) => self.feed_in::<OnAlt<ManyBands>>(src, base, n),
             // Reached indexed alone; an index at the identity reads rightly
             // through this copy too.
-            (false, _) => self.feed_in::<OnAlt<OneBand>>(base, n),
+            (false, _) => self.feed_in::<OnAlt<OneBand>>(src, base, n),
         }
     }
 
     #[inline(always)]
-    fn feed_in<M: crate::bands::BandMode>(&mut self, base: BytePos, n: ReadLen) {
+    fn feed_in<M: crate::bands::BandMode>(&mut self, src: &mut [u8], base: BytePos, n: ReadLen) {
         // **Level 1 under ISO 8859-1 strips the eighth bit** "before any
         // processing occurs" (`Cold::strips`), and a control in a read can
         // start or end the strip (`Paint::restrip_from`): both out of line,
         // so the read is parsed here as it always was, one compare before it
         // and one after.
         if self.cold.strips() == crate::term::Strip::Seven {
-            return self.feed_stripping::<M>(base, n);
+            return self.feed_stripping::<M>(src, base, n);
         }
-        self.feed_read::<Fresh, M>(base, n);
+        self.feed_read::<Fresh, M>(src, base, n);
         if self.cold.restrip != crate::term::Restrip::Clear {
-            self.feed_restripped::<M>();
+            self.feed_restripped::<M>(src);
         }
     }
 
@@ -161,13 +238,13 @@ impl Term<'_> {
     /// own ([`crate::term::Restrip::Redispatch`]).
     #[cold]
     #[inline(never)]
-    fn feed_restripped<M: crate::bands::BandMode>(&mut self) {
+    fn feed_restripped<M: crate::bands::BandMode>(&mut self, src: &mut [u8]) {
         let how = self.cold.restrip;
         self.cold.restrip = crate::term::Restrip::Clear;
         if let Some(r) = self.cold.width.held.take() {
             match how {
-                crate::term::Restrip::Redispatch => self.feed_again(r.at, r.len),
-                _ => self.feed_stripping::<M>(r.at, r.len),
+                crate::term::Restrip::Redispatch => self.feed_again(src, r.at, r.len),
+                _ => self.feed_stripping::<M>(src, r.at, r.len),
             }
         }
     }
@@ -175,9 +252,9 @@ impl Term<'_> {
     /// **The rest of a read fed as a read of its own**, in the mode the
     /// screen now up asks for ([`Term::slots_up`]).
     #[inline(never)]
-    fn feed_again(&mut self, base: BytePos, n: ReadLen) {
+    fn feed_again(&mut self, src: &mut [u8], base: BytePos, n: ReadLen) {
         if n.index() != 0 {
-            self.feed(base, n);
+            self.feed_src(src, base, n);
         }
     }
 
@@ -187,17 +264,22 @@ impl Term<'_> {
     /// embedder's hold hands the rest of the read to the embedder.
     #[cold]
     #[inline(never)]
-    fn feed_stripping<M: crate::bands::BandMode>(&mut self, base: BytePos, n: ReadLen) {
+    fn feed_stripping<M: crate::bands::BandMode>(
+        &mut self,
+        src: &mut [u8],
+        base: BytePos,
+        n: ReadLen,
+    ) {
         let (mut at, mut left) = (base, n);
         loop {
             let step = match (self.cold.strips(), left.index()) {
                 (crate::term::Strip::Seven, 1..) => {
-                    self.store.arena[at.index()] &= 0x7f;
+                    src[at.index()] &= 0x7f;
                     ReadLen::ONE
                 }
                 _ => left,
             };
-            self.feed_read_outlined::<M>(at, step);
+            self.feed_read_outlined::<M>(src, at, step);
             at = at.advance_read(step);
             left = left.less(step);
             let held = self.cold.width.held.take();
@@ -205,8 +287,8 @@ impl Term<'_> {
                 (crate::term::Restrip::Redispatch, held) => {
                     self.cold.restrip = crate::term::Restrip::Clear;
                     match held {
-                        Some(r) => self.feed_again(r.at, r.len.plus(left)),
-                        None => self.feed_again(at, left),
+                        Some(r) => self.feed_again(src, r.at, r.len.plus(left)),
+                        None => self.feed_again(src, at, left),
                     }
                     return;
                 }
@@ -234,8 +316,13 @@ impl Term<'_> {
     }
 
     #[inline(never)]
-    fn feed_read_outlined<M: crate::bands::BandMode>(&mut self, base: BytePos, n: ReadLen) {
-        self.feed_read::<Fresh, M>(base, n);
+    fn feed_read_outlined<M: crate::bands::BandMode>(
+        &mut self,
+        src: &[u8],
+        base: BytePos,
+        n: ReadLen,
+    ) {
+        self.feed_read::<Fresh, M>(src, base, n);
     }
 
     /// **A macrograph its reports stopped, played on** before the rest of
@@ -247,16 +334,23 @@ impl Term<'_> {
     pub(crate) fn feed_playing_on(&mut self, at: BytePos) {
         use crate::bands::{ManyBands, OnAlt, OneBand, SlotsUp};
         let z = ReadLen::ZERO;
+        // A read of no bytes: the parse is lent none.
+        let src: &[u8] = &[];
         match (self.store.bands.is_banded(), self.slots_up()) {
-            (true, SlotsUp::Identity) => self.feed_read::<AfterStop, ManyBands>(at, z),
-            (true, SlotsUp::Indexed) => self.feed_read::<AfterStop, OnAlt<ManyBands>>(at, z),
-            (false, SlotsUp::Identity) => self.feed_read::<AfterStop, OneBand>(at, z),
-            (false, SlotsUp::Indexed) => self.feed_read::<AfterStop, OnAlt<OneBand>>(at, z),
+            (true, SlotsUp::Identity) => self.feed_read::<AfterStop, ManyBands>(src, at, z),
+            (true, SlotsUp::Indexed) => self.feed_read::<AfterStop, OnAlt<ManyBands>>(src, at, z),
+            (false, SlotsUp::Identity) => self.feed_read::<AfterStop, OneBand>(src, at, z),
+            (false, SlotsUp::Indexed) => self.feed_read::<AfterStop, OnAlt<OneBand>>(src, at, z),
         }
     }
 
     #[inline(always)]
-    fn feed_read<S: ReadStart, M: crate::bands::BandMode>(&mut self, base: BytePos, n: ReadLen) {
+    fn feed_read<S: ReadStart, M: crate::bands::BandMode>(
+        &mut self,
+        src: &[u8],
+        base: BytePos,
+        n: ReadLen,
+    ) {
         self.bytes_in += n.index();
         // Where this read starts, for a hide looking back past it
         // (`placed.rs`).
@@ -282,6 +376,7 @@ impl Term<'_> {
             self.title_len,
             self.icon_len,
             self.link,
+            src,
         );
         // **A read that goes on writing the status line** takes the line's
         // state back: the terminal between reads is the main display's
@@ -582,8 +677,11 @@ impl Term<'_> {
         let held = self.cold.width.held.map_or(ReadLen::ZERO, |r| r.len);
         self.bytes_in -= held.index();
         // The read's last bytes, for a hide in the next one to look back into:
-        // one short copy a read (`placed.rs`).
-        let read = &self.store.arena[base.index()..base.index() + n.less(held).index()];
+        // one short copy a read (`placed.rs`). A read of no bytes, a
+        // macrograph played on, is lent no slot and looks back at nothing.
+        let read = src
+            .get(base.index()..base.index() + n.less(held).index())
+            .unwrap_or(&[]);
         self.cold.placement.end(StreamByte::slice_from(read));
         // **`?1010`, scroll to the bottom on output**: a read sends the
         // primary's window over the history live, as xterm's scrollTtyOutput

@@ -856,8 +856,11 @@ fn landed(hold: WidthHold, program: &[u8], cuts: &[usize]) -> Landed {
     for &to in cuts.iter().chain(core::iter::once(&program.len())) {
         let chunk = &program[from..to];
         from = to;
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         while let Some(rest) = t.take_held() {
             assert!(holds.len() < 4, "a held rest held again: {cuts:?}");
             let ws = WinSize {
@@ -866,7 +869,11 @@ fn landed(hold: WidthHold, program: &[u8], cuts: &[usize]) -> Landed {
             };
             assert_eq!(t.resize(&ws), Resized::Ok, "the room is provisioned");
             holds.push(t.geometry().0);
-            t.feed(rest.at, rest.len);
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(chunk),
+                rest.at,
+                baud_domain::HostTime::ZERO,
+            );
         }
     }
     let row = t.row(Row::from_index(2)).expect("row 3");

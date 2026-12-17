@@ -63,8 +63,11 @@ fn seen_at(bytes: &[u8], read: usize) -> Seen {
     let mut t = Term::new(s.storage(), &WS);
     let mut reply = Vec::new();
     for piece in bytes.chunks(read.max(1)) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         reply.extend_from_slice(t.reply());
         t.clear_reply();
     }

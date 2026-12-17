@@ -1969,7 +1969,7 @@ mod kept {
 mod tests {
     use super::*;
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen, Seal, WinSize, line_breaks};
+    use baud_domain::{BytePos, Seal, WinSize, line_breaks};
 
     fn spans(s: &str) -> (Vec<char>, Vec<Span>) {
         let t: Vec<char> = s.chars().collect();
@@ -2033,8 +2033,11 @@ mod tests {
     const PARAGRAPH: &str = "a quick brown fox jumps over the lazy dog and then runs away";
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// **A screen whose display is held**, after `first`: a status line

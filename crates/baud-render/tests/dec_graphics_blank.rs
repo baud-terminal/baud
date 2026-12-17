@@ -5,7 +5,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows};
+use baud_domain::{BytePos, Cols, Rows};
 use baud_font::Face;
 use baud_render::{Blend, Damage, PxSize, Renderer, Theme};
 use support::{Canvas, WS, font, paint};
@@ -25,8 +25,11 @@ fn frame(bytes: &[u8]) -> u64 {
     .unwrap();
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut c = Canvas::for_renderer(&r);
     paint(&mut r, &mut t, &mut c, Damage::Full);
     c.digest()

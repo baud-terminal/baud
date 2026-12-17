@@ -62,8 +62,11 @@ const ATOMS: &[&[u8]] = &[
 ];
 
 fn feed(t: &mut Term<'_>, b: &[u8]) {
-    t.write_at(BytePos::ZERO, b);
-    t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// The first row whose mark is 0 while a cell of it holds content, if any.

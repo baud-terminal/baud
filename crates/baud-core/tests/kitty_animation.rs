@@ -57,8 +57,11 @@ fn rgba(ctrl: &str, px: &[[u8; 4]]) -> Vec<u8> {
 fn feed_by(t: &mut Term<'_>, bytes: &[u8], n: usize) -> Vec<u8> {
     let mut replies = Vec::new();
     for read in bytes.chunks(n.max(1)) {
-        t.write_at(BytePos::ZERO, read);
-        t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(read),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}
         replies.extend_from_slice(t.reply());
         t.clear_reply();

@@ -43,8 +43,11 @@ fn read(t: &mut Term<'_>, bytes: &[u8]) {
     if bytes.is_empty() {
         return;
     }
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// Row 0 and the cursor: what a case left behind.

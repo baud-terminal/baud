@@ -24,7 +24,6 @@ mod gif;
 use baud_core::{Owned, Term};
 use baud_domain::{
     BytePos, Chan, DecodeBudget, DecodeProgress, HostTime, ImageBudget, ImageMotion, ImagePx,
-    ReadLen,
 };
 use baud_font::Face;
 use baud_render::{Damage, Theme};
@@ -174,8 +173,11 @@ fn drawn(g: &gif::Gif, theme: Theme, ms: u64) -> (Canvas, usize) {
     );
     let bytes = [b"\x1b[?25l".to_vec(), first_four(g)].concat();
     for read in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, read);
-        t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(read),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}
     }
     let at = |ms: u64| HostTime::of_nanos(1_000_000_000 + ms * 1_000_000);

@@ -11,7 +11,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Damage, FaceRole, FaceStyle, FontSlot, PxSize, Renderer, Stack, Theme};
 
@@ -42,8 +42,11 @@ fn painted(files: &[&Vec<u8>], roles: &[FaceRole], bytes: &[u8]) -> Vec<u32> {
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let mut c = support::Canvas::for_renderer(&r);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     support::paint(&mut r, &mut t, &mut c, Damage::Full);
     c.pixels
 }

@@ -425,8 +425,11 @@ fn the_handler_check_can_actually_fail() {
 #[test]
 fn the_standing_refusals_are_what_they_claim() {
     let feed = |t: &mut Term, bytes: &[u8]| {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
 
     // DECRQM answers `0` for a mode it does not have — not `2`, which would

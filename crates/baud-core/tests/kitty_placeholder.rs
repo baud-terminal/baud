@@ -54,8 +54,11 @@ fn with<R>(f: impl FnOnce(&mut Term<'_>) -> R) -> R {
 /// Feed `bytes` as one read and finish any deferred decode, keeping the
 /// replies.
 fn feed(t: &mut Term<'_>, bytes: &[u8], replies: &mut Vec<u8>) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}
     replies.extend_from_slice(t.reply());
     t.clear_reply();
@@ -64,8 +67,11 @@ fn feed(t: &mut Term<'_>, bytes: &[u8], replies: &mut Vec<u8>) {
 /// Feed `bytes` in reads of `n`.
 fn feed_by(t: &mut Term<'_>, bytes: &[u8], n: usize) {
     for chunk in bytes.chunks(n) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
     }
 }
@@ -369,8 +375,11 @@ fn a_placeholder_line_is_the_same_however_it_is_cut() {
     for cut in 1..bytes.len() {
         let got = with(|t| {
             for part in [&bytes[..cut], &bytes[cut..]] {
-                t.write_at(BytePos::ZERO, part);
-                t.feed(BytePos::ZERO, ReadLen::from_index(part.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(part),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
             screen(t)
         });

@@ -12,7 +12,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, ImageBudget, ImagePx, ReadLen, Rows};
+use baud_domain::{BytePos, ImageBudget, ImagePx, Rows};
 use baud_font::Face;
 use baud_render::Renderer;
 use support::{WS, font, renderer};
@@ -28,8 +28,11 @@ fn sixel(w: usize, h: usize) -> Vec<u8> {
 }
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 const HEBREW: &str = "\u{5D0}\u{5D1}\u{5D2} ";

@@ -16,7 +16,7 @@
 //! entered into the display."
 
 use baud_core::*;
-use baud_domain::{BytePos, Content, ReadLen, Row, Rows, StyleWord};
+use baud_domain::{BytePos, Content, Row, Rows, StyleWord};
 use std::collections::HashMap;
 
 const WS: WinSize = WinSize {
@@ -40,8 +40,11 @@ fn letter(i: usize) -> char {
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for piece in bytes.chunks(READ_CHUNK) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
     }
 }

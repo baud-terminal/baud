@@ -156,7 +156,7 @@ fn shaped_in_its_script(path: &str, data: &[u8]) {
 #[test]
 fn the_readme_line_draws_the_same_pixels_on_every_system() {
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen};
+    use baud_domain::BytePos;
     let data = std::fs::read(format!(
         "{}/../baud-app/fonts/built/Regular.ttf",
         env!("CARGO_MANIFEST_DIR")
@@ -176,8 +176,11 @@ fn the_readme_line_draws_the_same_pixels_on_every_system() {
     let mut owned = Owned::new(&ROW);
     let mut t = Term::new(owned.storage(), &ROW);
     let bytes = "\x1b[?25lटर्मिनल हर अक्षर को ग्रिड में रखता है।".as_bytes();
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     paint(&mut r, &mut t, &mut c, baud_render::Damage::Full);
     let lit = c.pixels.iter().filter(|&&p| p != c.pixels[0]).count();
     assert!(lit > 500, "{lit} pixels drawn: the premise, ink on the row");

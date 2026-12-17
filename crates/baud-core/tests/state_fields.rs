@@ -60,7 +60,11 @@ use std::path::{Path, PathBuf};
 /// Empty on purpose. A field belongs here only when reading it from code is
 /// impossible rather than merely awkward; a field nothing reads is removed,
 /// or the code that should act on it is written.
-const NEVER_READABLE: [(&str, &str, &str); 0] = [];
+const NEVER_READABLE: [(&str, &str, &str); 1] = [(
+    "Fed",
+    "slot",
+    "a lifetime marker, `PhantomData`: the slot's borrow is what it holds, not a value to read",
+)];
 
 // ---------------------------------------------------------------- lexing
 

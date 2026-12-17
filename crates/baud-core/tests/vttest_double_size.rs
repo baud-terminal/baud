@@ -93,8 +93,8 @@ fn replay(name: &str, read: usize) -> Vec<Seen> {
     for stop in stops {
         while from < stop {
             let n = read.min(stop - from);
-            t.write_at(BytePos::ZERO, &bytes[from..from + n]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            let mut slot = bytes[from..from + n].to_vec();
+            let _ = t.feed_slot(&mut slot, BytePos::ZERO, baud_domain::HostTime::ZERO);
             from += n;
             while let Some(rest) = t.take_held() {
                 let cols = t.requested_width().expect("a held read asked").ws_col();
@@ -103,7 +103,7 @@ fn replay(name: &str, read: usize) -> Vec<Seen> {
                     ws_col: cols,
                 };
                 assert_eq!(t.resize(&ws), Resized::Ok, "the room is provisioned");
-                t.feed(rest.at, rest.len);
+                let _ = t.feed_slot(&mut slot, rest.at, baud_domain::HostTime::ZERO);
             }
         }
         out.push(seen(&t));

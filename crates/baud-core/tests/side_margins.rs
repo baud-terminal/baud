@@ -5,7 +5,7 @@
 mod support;
 
 use baud_core::*;
-use baud_domain::{BytePos, Col, ReadLen};
+use baud_domain::{BytePos, Col};
 
 const WS: WinSize = WinSize {
     ws_col: 20,
@@ -14,8 +14,11 @@ const WS: WinSize = WinSize {
 
 fn margins(bytes: &[u8]) -> (Col, Col) {
     support::with_term(&WS, |t| {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.side_margins()
     })
 }

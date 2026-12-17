@@ -18,7 +18,7 @@
 //! scrolling region.
 mod support;
 use baud_core::{Owned, PackedCell, PromptLine, Resized, SurfaceLine, Term};
-use baud_domain::{BytePos, PromptAtBottom, ReadLen, Row, WinSize};
+use baud_domain::{BytePos, PromptAtBottom, Row, WinSize};
 
 struct Fixture {
     raw: Vec<u8>,
@@ -80,8 +80,11 @@ fn rows(t: &Term<'_>) -> usize {
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     if !bytes.is_empty() {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

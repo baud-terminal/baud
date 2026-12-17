@@ -55,8 +55,11 @@ fn run(mode: ControlStringEnd, ws: &WinSize, stream: &[u8], cuts: &[usize]) -> L
     for &c in cuts.iter().chain(core::iter::once(&stream.len())) {
         let piece = &stream[from..c];
         from = c;
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}
         replies.extend_from_slice(t.reply());
         t.clear_reply();
@@ -239,8 +242,11 @@ fn the_shells_d_after_an_open_kitty_command_ends_the_command_by_default() {
             let mut t = Term::new(owned.storage(), &WS);
             t.set_control_string_end(mode);
             for piece in s.chunks(read) {
-                t.write_at(BytePos::ZERO, piece);
-                t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(piece),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
             let first = t.prompts().next().map(|p| p.status);
             match mode {
@@ -429,8 +435,11 @@ fn the_setting_is_standard_until_set_and_no_reset_changes_it() {
     assert_eq!(t.control_string_end(), ControlStringEnd::Standard);
     t.set_control_string_end(ControlStringEnd::Kitty);
     for reset in [&b"\x1bc"[..], b"\x1b[!p"] {
-        t.write_at(BytePos::ZERO, reset);
-        t.feed(BytePos::ZERO, ReadLen::from_index(reset.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(reset),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(t.control_string_end(), ControlStringEnd::Kitty, "{reset:?}");
     }
 }

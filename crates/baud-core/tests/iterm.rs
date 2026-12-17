@@ -22,8 +22,11 @@ const SIZES: [usize; 4] = [1, 3, 7, 4096];
 
 fn feed(t: &mut Term<'_>, bytes: &[u8], size: usize) {
     for read in bytes.chunks(size) {
-        t.write_at(BytePos::ZERO, read);
-        t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(read),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

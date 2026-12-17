@@ -405,8 +405,11 @@ fn command_display_shows_the_commands_on_the_bottom_line() {
 
 /// One read under `RegisHold::On`: the ticks it waits and the bytes it held.
 fn read_held(t: &mut Term<'_>, bytes: &[u8]) -> (Option<u32>, Option<Vec<u8>>) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let wait = t.take_regis_wait().map(RegisTicks::get);
     let rest = t
         .take_held()

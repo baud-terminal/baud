@@ -743,7 +743,7 @@ pub(crate) mod fed {
     //! hex digits ([`hex_of`]), every `baud_token=` value of a read with
     //! them, so a test may write `T`.
     use super::*;
-    use baud_core::{Owned, ReadLen, Term};
+    use baud_core::{Owned, Term};
     use baud_domain::{LinkSniff, ShellTokenHex, WinSize};
 
     const WS: WinSize = WinSize {
@@ -868,9 +868,11 @@ pub(crate) mod fed {
         /// of it. The sniff's cut of the same bytes is the core's.
         pub(crate) fn read(&mut self, bytes: &[u8]) -> Ran {
             let (spelled, from) = spelled(bytes);
-            self.term.write_at(BytePos::ZERO, &spelled);
-            self.term
-                .feed(BytePos::ZERO, ReadLen::from_index(spelled.len()));
+            let _ = self.term.feed_slot(
+                &mut spelled.clone(),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let rec = self.term.take_record();
             self.last = self
                 .fold
@@ -1080,7 +1082,7 @@ mod tests {
     /// is cut.
     #[test]
     fn a_tokened_d_before_the_token_is_handed_is_not_the_shells() {
-        use baud_core::{Owned, ReadLen, Term};
+        use baud_core::{Owned, Term};
         let digits = "0123456789abcdef";
         let bytes = [b"x".as_slice(), &d(digits), b"% "].concat();
         let ws = baud_domain::WinSize {
@@ -1092,8 +1094,11 @@ mod tests {
         let _ = t.take_record();
         let mut fold = Fold::default();
         let mut read = |t: &mut Term<'_>| {
-            t.write_at(BytePos::ZERO, &bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let rec = t.take_record();
             let token = rec.marks().iter().map(|m| m.token()).next();
             let end = BytePos::from_index(bytes.len());
@@ -1529,7 +1534,7 @@ mod tests {
     #[test]
     fn marks_match_only_where_and_as_the_core_ran_them() {
         use crate::vouch::{Matched, Vouch, Why};
-        use baud_core::{Owned, ReadLen, Term};
+        use baud_core::{Owned, Term};
         let ws = baud_domain::WinSize {
             ws_col: 40,
             ws_row: 6,
@@ -1538,8 +1543,11 @@ mod tests {
         let mut owned = Owned::new(&ws);
         let mut t = Term::new(owned.storage(), &ws);
         let _ = t.take_record();
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let rec = t.take_record();
         let ran = Fold::default()
             .part(&rec, BytePos::ZERO, BytePos::from_index(bytes.len()))

@@ -13,7 +13,7 @@
 //! kept to be the one it lays (`Renderer::word_at`).
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Codepoint, Col, Cols, PackedCell, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Codepoint, Col, Cols, PackedCell, Row, Rows, WinSize};
 use baud_font::var::{Fixed, Variation};
 use baud_font::{Face, Tag};
 use baud_render::{
@@ -64,8 +64,11 @@ fn renderer<'f, 'a>(faces: &'f [Face<'a>], roles: &[FaceRole], px: f32) -> Rende
 }
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// What a frame on the cell path draws by records: each record but where

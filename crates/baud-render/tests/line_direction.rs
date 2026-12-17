@@ -18,7 +18,7 @@
 //! `.` is an erased cell.
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Col, PackedCell, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, PackedCell, Row, Rows, WinSize};
 use baud_render::{CursorSide, Reorder};
 
 const WS: WinSize = WinSize {
@@ -27,8 +27,11 @@ const WS: WinSize = WinSize {
 };
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// Row `r` of the window `back` lines into the history as `o` lays it out.

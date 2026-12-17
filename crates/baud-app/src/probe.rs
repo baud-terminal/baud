@@ -4990,8 +4990,11 @@ mod tests {
             }
             let mut owned = Owned::new(&WIDE);
             let mut t = Term::new(owned.storage(), &WIDE);
-            t.write_at(BytePos::ZERO, &line);
-            t.feed(BytePos::ZERO, ReadLen::from_index(line.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&line),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let mut l = Lines::default();
             let _ = l.scan_alone(&t, Scrolled::START, &mut Uris::default());
             for run in l.lines() {
@@ -5046,8 +5049,11 @@ mod tests {
     fn core_links(bytes: &[u8]) -> bool {
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         (0..)
             .map_while(|y| t.row(baud_domain::Row::from_index(y)))
             .any(|row| {
@@ -5993,8 +5999,11 @@ mod tests {
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
         t.set_shell_token(Some(crate::ran::ShellToken::given(TOKEN).hash()));
-        t.write_at(BytePos::ZERO, &bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let rec = t.take_record();
         let marks = crate::ran::Fold::default()
             .part(&rec, BytePos::ZERO, BytePos::from_index(bytes.len()))
@@ -6407,8 +6416,11 @@ mod tests {
         let (mut pr, starts) = probes(f);
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"/etc/hosts\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(12));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"/etc/hosts\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut paths = Paths::new(None, Forms::DEFAULT);
         paths.set(Turned::On);
         paths.all_written_here();
@@ -6586,8 +6598,11 @@ mod tests {
         let (mut pr, _) = probes(Fake::default());
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"/etc/hosts\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(12));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"/etc/hosts\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut paths = Paths::new(None, Forms::DEFAULT);
         paths.set(Turned::On);
         let (mut lines, mut uris) = (Lines::default(), Uris::default());
@@ -6642,8 +6657,11 @@ mod tests {
         let mut t = Term::new(owned.storage(), &WS);
         let flood = "https://evil.example/q?x=1 ".repeat(1000);
         for c in flood.as_bytes().chunks(4096) {
-            t.write_at(BytePos::ZERO, c);
-            t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(c),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         let mut paths = Paths::new(None, Forms::DEFAULT);
         paths.set(Turned::On);
@@ -6789,8 +6807,11 @@ mod tests {
         let (mut pr, starts) = probes(Fake::default());
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"/etc/hosts\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(12));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"/etc/hosts\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut paths = Paths::new(None, Forms::DEFAULT);
         let (mut lines, mut uris) = (Lines::default(), Uris::default());
         let t0 = Instant::now();
@@ -6837,8 +6858,11 @@ mod tests {
         let (mut pr, starts) = probes(Fake::default());
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"/etc/hosts\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(12));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"/etc/hosts\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut paths = Paths::new(None, c.link.rules.forms());
         paths.set_rules(c.link.rules.clone());
         paths.set(c.link.paths_read());
@@ -6886,8 +6910,11 @@ mod tests {
             let (mut pr, _) = probes(f);
             let mut owned = Owned::new(&WS);
             let mut t = Term::new(owned.storage(), &WS);
-            t.write_at(BytePos::ZERO, b"/etc/hosts\r\n");
-            t.feed(BytePos::ZERO, ReadLen::from_index(12));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b"/etc/hosts\r\n"),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let mut paths = Paths::new(None, Forms::DEFAULT);
             paths.set(Turned::On);
             paths.all_written_here();
@@ -6953,8 +6980,11 @@ mod tests {
         let (mut pr, _) = probes(f);
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"/etc/hosts\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(12));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"/etc/hosts\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut paths = Paths::new(None, Forms::DEFAULT);
         paths.set(Turned::On);
         paths.all_written_here();
@@ -7031,8 +7061,11 @@ mod tests {
         let (mut pr, _) = probes(Fake::with(&[]));
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"plain words\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(13));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"plain words\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut paths = Paths::new(None, Forms::DEFAULT);
         paths.set(Turned::On);
         paths.all_written_here();
@@ -7085,8 +7118,11 @@ mod tests {
         let (mut pr, _) = probes(f);
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"/etc/hosts\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(12));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"/etc/hosts\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut paths = Paths::new(None, Forms::DEFAULT);
         paths.set(Turned::On);
         paths.all_written_here();
@@ -7192,8 +7228,11 @@ mod tests {
         let (mut pr, _) = probes(f);
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"/etc/hosts\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(12));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"/etc/hosts\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut paths = Paths::new(None, Forms::DEFAULT);
         paths.set(Turned::On);
         paths.all_written_here();
@@ -7272,8 +7311,11 @@ mod tests {
         let (mut pr, _) = probes(f);
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"plain\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(7));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"plain\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         // Paths off, the read linked: its group is named for a link's
         // origin alone, nothing looked up.
         let mut paths = Paths::new(None, Forms::DEFAULT);
@@ -7373,8 +7415,11 @@ mod tests {
             Screen::Normal => Vec::new(),
         };
         bytes.extend_from_slice(text);
-        t.write_at(BytePos::ZERO, &bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut paths = Paths::new(
             None,
             Forms {
@@ -7396,8 +7441,11 @@ mod tests {
             // Another group in front writes: a read of its, on the last row.
             if step > 0 && read(step) != read(step - 1) {
                 let b = b"\x1b[4;1Hx";
-                t.write_at(BytePos::ZERO, b);
-                t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(b),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
                 let line = s.line(Rows::ZERO, t.cursor().0);
                 let span = LineSpan::on(paths.surface(t.screen()), line, line);
                 pr.read_taken(
@@ -7722,8 +7770,11 @@ mod tests {
             let (mut pr, starts) = probes(f);
             let mut owned = Owned::new(&WS);
             let mut t = Term::new(owned.storage(), &WS);
-            t.write_at(BytePos::ZERO, b"x\r\n");
-            t.feed(BytePos::ZERO, ReadLen::from_index(3));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b"x\r\n"),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let mut paths = Paths::new(None, Forms::DEFAULT);
             assert_eq!(paths.marks(), Marks::Off);
             let (mut lines, mut uris) = (Lines::default(), Uris::default());
@@ -7775,8 +7826,11 @@ mod tests {
         let (mut pr, _) = probes(f);
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"x\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(3));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"x\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut paths = Paths::new(None, Forms::DEFAULT);
         let (mut lines, mut uris) = (Lines::default(), Uris::default());
         let s = Scrolled::START;
@@ -7907,8 +7961,11 @@ mod tests {
             let mut owned = Owned::new(&WS);
             let mut t = Term::new(owned.storage(), &WS);
             let bytes = b"/etc/hosts\r\n\r\nx";
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let mut paths = Paths::new(None, Forms::DEFAULT);
             paths.set(Turned::On);
             paths.all_written_here();
@@ -8057,8 +8114,11 @@ mod tests {
             let mut owned = Owned::new(&WS);
             let mut t = Term::new(owned.storage(), &WS);
             let bytes = b"file://localhost/etc/hosts\r\n";
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let mut paths = Paths::new(None, Forms::DEFAULT);
             assert_eq!(paths.marks(), Marks::Off);
             let (mut lines, mut uris) = (Lines::default(), Uris::default());
@@ -8144,8 +8204,11 @@ mod tests {
         for (k, bytes) in reads.iter().enumerate() {
             use crate::reads::Part;
             let began = s.line(Rows::ZERO, t.cursor().0);
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let ended = s.line(Rows::ZERO, t.cursor().0);
             let now = t0 + Duration::from_millis(u64::try_from(k).expect("a count"));
             let (writers, linked) = match sampler.read(now, bytes) {
@@ -8350,8 +8413,11 @@ mod tests {
                 // Back to the primary screen, and the README's text written
                 // there as plain output, for the read against the folder.
                 let b = [b"\x1b[?1049l".as_slice(), README].concat();
-                t.write_at(BytePos::ZERO, &b);
-                t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(&b),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
                 return Moved::Yes;
             }
             Moved::No
@@ -8400,8 +8466,11 @@ mod tests {
                     };
                     live.lock().unwrap().insert(7, (names, at));
                     let b = b"\x1b[3;1Hdocs/guide/new.md";
-                    t.write_at(BytePos::ZERO, b);
-                    t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+                    let _ = t.feed_slot(
+                        &mut <[u8]>::to_vec(b),
+                        BytePos::ZERO,
+                        baud_domain::HostTime::ZERO,
+                    );
                     return Moved::Yes;
                 }
                 Moved::No
@@ -8530,8 +8599,11 @@ mod tests {
         };
         let feed = |t: &mut Term<'_>, bytes: &[u8]| {
             for c in bytes.chunks(4096) {
-                t.write_at(BytePos::ZERO, c);
-                t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(c),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
         };
         let me = Pid::try_from(std::process::id()).expect("a pid");
@@ -10058,8 +10130,11 @@ mod tests {
         let text: Vec<u8> = (0..MOVED + 10)
             .flat_map(|i| format!("{i:03}{}\r\n", "y".repeat(27)).into_bytes())
             .collect();
-        t.write_at(BytePos::ZERO, &text);
-        t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&text),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let _ = t.take_record();
         let _ = counts.numbered(&t, None);
         let line = |n: usize| AbsLine::at(Rows::of_count(n));
@@ -10140,8 +10215,11 @@ mod tests {
         let text: Vec<u8> = (0..moved + 10)
             .flat_map(|i| format!("{i:05}{}\r\n", "y".repeat(25)).into_bytes())
             .collect();
-        t.write_at(BytePos::ZERO, &text);
-        t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&text),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let _ = t.take_record();
         let _ = counts.numbered(&t, None);
         let line = |n: usize| AbsLine::at(Rows::of_count(n));
@@ -10272,8 +10350,11 @@ mod tests {
         let (mut pr, _) = probes(named_groups());
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
-        t.write_at(BytePos::ZERO, b"plain\r\n");
-        t.feed(BytePos::ZERO, ReadLen::from_index(7));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"plain\r\n"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         // Printed paths off: each batch names the groups kept, at once.
         let mut paths = Paths::new(None, Forms::DEFAULT);
         let (mut lines, mut uris) = (Lines::default(), Uris::default());
@@ -10534,8 +10615,11 @@ mod tests {
             let mut owned = Owned::new(&ws);
             let mut t = Term::new(owned.storage(), &ws);
             let _ = t.take_record();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let rec = t.take_record();
             let lines =
                 crate::paths::CoreLines::of(Some((t.history_mark().line(), Scrolled::START)))
@@ -11477,8 +11561,11 @@ mod tests {
             use crate::reads::Part;
             let _ = sampler.read(t0 + GROUP_EVERY * k, bytes);
             let _ = t.take_record();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             // The part's verdict, read with its record (`Writers::recorded`).
             let w = sampler
                 .unasked()
@@ -12835,8 +12922,11 @@ mod tests {
         let mut counts = crate::keep::Counts::new(&t);
         for n in 0..lines.index() {
             let line = format!("line {n:02}\r\n");
-            t.write_at(BytePos::ZERO, line.as_bytes());
-            t.feed(BytePos::ZERO, ReadLen::from_index(line.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(line.as_bytes()),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         let _ = t.take_record();
         match late {
@@ -12946,8 +13036,11 @@ mod tests {
         );
         let mut owned = Owned::new(&ws);
         let mut t = Term::new(owned.storage(), &ws);
-        t.write_at(BytePos::ZERO, &wide);
-        t.feed(BytePos::ZERO, ReadLen::from_index(wide.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&wide),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mark = t.history_mark();
         let _ = t.resize(&narrow);
         assert!(
@@ -13085,8 +13178,11 @@ mod tests {
         let mut t = Term::new(owned.storage(), &WS);
         t.set_control_string_end(end);
         let _ = t.take_record();
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.take_record()
             .marks()
             .iter()
@@ -13634,11 +13730,17 @@ mod tests {
             let mut owned = Owned::new(&ws);
             let mut t = Term::new(owned.storage(), &ws);
             let prompt = b"$ /etc/passwd";
-            t.write_at(BytePos::ZERO, prompt);
-            t.feed(BytePos::ZERO, ReadLen::from_index(prompt.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(prompt),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let _ = t.take_record();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let w = Writers {
                 record: Some(t.take_record()),
                 top: Some(t.history_mark().line()),
@@ -14098,8 +14200,11 @@ mod tests {
             let mut owned = Owned::new(&ws);
             let mut t = Term::new(owned.storage(), &ws);
             let _ = t.take_record();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let rec = t.take_record();
             let lines =
                 crate::paths::CoreLines::of(Some((t.history_mark().line(), Scrolled::START)))
@@ -14194,8 +14299,11 @@ mod tests {
             let mut owned = Owned::new(&ws);
             let mut t = Term::new(owned.storage(), &ws);
             let _ = t.take_record();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let rec = t.take_record();
             let lines =
                 crate::paths::CoreLines::of(Some((t.history_mark().line(), Scrolled::START)))
@@ -14366,8 +14474,11 @@ mod tests {
         let mut counts = crate::keep::Counts::new(&t);
         let bytes = b"/etc/hosts\r\n";
         let _ = t.take_record();
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let w = Writers::default()
             .part(BytePos::ZERO, BytePos::from_index(bytes.len()))
             .recorded(Some(taken_of(
@@ -14421,8 +14532,11 @@ mod tests {
             let began = s.line(Rows::ZERO, t.cursor().0);
             let _ = sampler.read(t0 + GROUP_EVERY * k, bytes);
             let _ = t.take_record();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let w = sampler
                 .unasked()
                 .part(BytePos::ZERO, BytePos::from_index(bytes.len()))
@@ -14933,8 +15047,11 @@ mod tests {
         let text: Vec<u8> = (0..3_000)
             .flat_map(|i| format!("{i:05}{}\r\n", "z".repeat(145)).into_bytes())
             .collect();
-        t.write_at(BytePos::ZERO, &text);
-        t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&text),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let _ = t.take_record();
         let mut counts = crate::keep::Counts::new(&t);
         let _ = counts.numbered(&t, None);
@@ -14970,8 +15087,11 @@ mod tests {
                     baud_core::Depth::DEFAULT,
                 );
                 let mut plain = Term::new(plain_owned.storage(), &wide);
-                plain.write_at(BytePos::ZERO, &text);
-                plain.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+                let _ = plain.feed_slot(
+                    &mut <[u8]>::to_vec(&text),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
                 if ws.ws_col == wide.ws_col {
                     let _ = plain.resize(&narrow);
                 }
@@ -15441,8 +15561,11 @@ mod tests {
         let text: Vec<u8> = (0..6)
             .flat_map(|i| format!("{i}{}\r\n", "y".repeat(29)).into_bytes())
             .collect();
-        t.write_at(BytePos::ZERO, &text);
-        t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&text),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let _ = t.take_record();
         let _ = counts.numbered(&t, None);
         paths.all_written_here();
@@ -15504,8 +15627,11 @@ mod tests {
         let text: Vec<u8> = (0..10)
             .flat_map(|i| format!("{i}{}\r\n", "z".repeat(29)).into_bytes())
             .collect();
-        t.write_at(BytePos::ZERO, &text);
-        t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&text),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let _ = t.take_record();
         let _ = counts.numbered(&t, None);
         for n in 0..10 {

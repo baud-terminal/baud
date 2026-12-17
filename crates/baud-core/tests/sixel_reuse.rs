@@ -36,8 +36,11 @@ fn feed_cut(t: &mut Term, data: &[u8], cuts: &[usize]) {
     let mut at = 0;
     for &end in cuts.iter().chain(core::iter::once(&data.len())) {
         if end > at {
-            t.write_at(BytePos::ZERO, &data[at..end]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(end - at));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&data[at..end]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             at = end;
         }
     }
@@ -216,8 +219,11 @@ fn stored(data: &[u8], chunk: usize) -> Vec<Image> {
     let mut at = 0;
     while at < data.len() {
         let n = chunk.min(data.len() - at);
-        t.write_at(BytePos::ZERO, &data[at..at + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&data[at..at + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         at += n;
         let imgs = t.images();
         if imgs.generation() == epoch {

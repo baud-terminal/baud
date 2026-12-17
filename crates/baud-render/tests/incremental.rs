@@ -55,7 +55,7 @@ fn incremental_frames_equal_full_repaints_at_every_read_boundary() {
 #[test]
 fn a_glyph_reaching_into_another_row_repaints_it() {
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen};
+    use baud_domain::BytePos;
     let data = font("JetBrainsMono-Regular.ttf");
     let faces = [Face::parse(&data).unwrap()];
     let mut inc = renderer(&faces);
@@ -78,8 +78,11 @@ fn a_glyph_reaching_into_another_row_repaints_it() {
     .iter()
     .enumerate()
     {
-        t.write_at(BytePos::ZERO, bytes.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         paint(&mut inc, &mut t, &mut a, Damage::Incremental);
         paint(&mut full, &mut t, &mut b, Damage::Full);
         assert!(
@@ -146,7 +149,7 @@ fn the_painted_bands_hold_every_pixel_a_frame_changes() {
 #[test]
 fn a_moved_joining_form_repaints_its_row() {
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen};
+    use baud_domain::BytePos;
     let data = font("JetBrainsMono-Regular.ttf");
     let courier = std::fs::read("/System/Library/Fonts/Supplemental/Courier New.ttf")
         .expect("Courier New, which macOS ships");
@@ -165,8 +168,11 @@ fn a_moved_joining_form_repaints_its_row() {
     );
     let mut was: Option<Vec<u32>> = None;
     for (step, bytes) in [row.as_str(), "\u{0628}"].iter().enumerate() {
-        t.write_at(BytePos::ZERO, bytes.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         paint(&mut inc, &mut t, &mut a, Damage::Incremental);
         paint(&mut full, &mut t, &mut b, Damage::Full);
         assert!(
@@ -193,7 +199,7 @@ fn a_moved_joining_form_repaints_its_row() {
 #[test]
 fn a_changed_word_repaints_the_row_of_the_letter_that_reads_it() {
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen};
+    use baud_domain::BytePos;
     let data = font("JetBrainsMono-Regular.ttf");
     let syriac = std::fs::read("/System/Library/Fonts/Supplemental/NotoSansSyriac-Regular.ttf")
         .expect("Noto Sans Syriac, which macOS ships");
@@ -211,8 +217,11 @@ fn a_changed_word_repaints_the_row_of_the_letter_that_reads_it() {
     let over = format!("\x1b[1;{cols}H\u{0712}");
     let mut was: Option<Vec<u32>> = None;
     for (step, bytes) in [row.as_str(), over.as_str()].iter().enumerate() {
-        t.write_at(BytePos::ZERO, bytes.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         paint(&mut inc, &mut t, &mut a, Damage::Incremental);
         paint(&mut full, &mut t, &mut b, Damage::Full);
         assert!(
@@ -242,7 +251,7 @@ fn a_changed_word_repaints_the_row_of_the_letter_that_reads_it() {
 #[test]
 fn a_frame_reads_only_the_rows_that_changed_for_joining() {
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen};
+    use baud_domain::BytePos;
     let data = font("JetBrainsMono-Regular.ttf");
     let faces = [Face::parse(&data).unwrap()];
     let mut r = renderer(&faces);
@@ -254,8 +263,11 @@ fn a_frame_reads_only_the_rows_that_changed_for_joining() {
     // write, which is a write to the layout whatever it stores.
     let mut step = |bytes: &str| {
         if !bytes.is_empty() {
-            t.write_at(BytePos::ZERO, bytes.as_bytes());
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes.as_bytes()),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         paint(&mut r, &mut t, &mut c, Damage::Incremental);
         let w = r.bidi_work();
@@ -285,7 +297,7 @@ fn a_frame_reads_only_the_rows_that_changed_for_joining() {
 #[test]
 fn joins_kept_with_bdsm_reset_follow_the_screen() {
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, Col, ReadLen, Row};
+    use baud_domain::{BytePos, Col, Row};
     let data = font("JetBrainsMono-Regular.ttf");
     let courier = std::fs::read("/System/Library/Fonts/Supplemental/Courier New.ttf")
         .expect("Courier New, which macOS ships");
@@ -324,8 +336,11 @@ fn joins_kept_with_bdsm_reset_follow_the_screen() {
     ];
     let shown = steps.into_iter().map(|s| (s, None));
     for (i, (bytes, look)) in shown.chain(veiled).enumerate() {
-        t.write_at(BytePos::ZERO, bytes.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         inc.set_find(&t, look.clone());
         paint(&mut inc, &mut t, &mut a, Damage::Incremental);
         let mut fresh = renderer(&faces);
@@ -347,7 +362,7 @@ fn joins_kept_with_bdsm_reset_follow_the_screen() {
 #[test]
 fn a_turned_mirror_repaints_its_row() {
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen};
+    use baud_domain::BytePos;
     let data = font("JetBrainsMono-Regular.ttf");
     let faces = [Face::parse(&data).unwrap()];
     let mut inc = renderer(&faces);
@@ -362,8 +377,11 @@ fn a_turned_mirror_repaints_its_row() {
     let text = format!("\x1b[?25l\x1b[8h\u{5D0}{}", "\u{2211}".repeat(2 * cols - 1));
     let mut was: Option<Vec<u32>> = None;
     for (step, bytes) in [text.as_str(), "\x1b[1;1Hx"].iter().enumerate() {
-        t.write_at(BytePos::ZERO, bytes.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         paint(&mut inc, &mut t, &mut a, Damage::Incremental);
         paint(&mut full, &mut t, &mut b, Damage::Full);
         assert!(

@@ -40,8 +40,11 @@ fn wrapped_in(pieces: &[&[u8]]) -> [(WrappedAt, Wrap); 2] {
     let mut owned = Owned::new(&TWENTY);
     let mut t = Term::new(owned.storage(), &TWENTY);
     for piece in pieces {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let vp = t.view(Rows::ZERO);
     [0, 1].map(|y| {
@@ -218,8 +221,11 @@ fn erasing_the_row_whole_clears_the_mark() {
 fn margins_after(bytes: &[u8], back: usize) -> [Option<(usize, usize)>; 2] {
     let mut owned = Owned::new(&TWENTY);
     let mut t = Term::new(owned.storage(), &TWENTY);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let vp = t.view(Rows::of_count(back));
     [0, 1].map(|y| {
         vp.margins(Row::from_index(y))
@@ -237,8 +243,11 @@ fn a_wrap_at_side_margins_keeps_the_margins() {
         let mut owned = Owned::new(&TWENTY);
         let mut t = Term::new(owned.storage(), &TWENTY);
         for piece in bytes.chunks(read) {
-            t.write_at(BytePos::ZERO, piece);
-            t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(piece),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         let m = t.view(Rows::ZERO).margins(Row::ZERO).expect("recorded");
         assert_eq!((m.left().index(), m.right().index()), (3, 19), "{read}");
@@ -291,8 +300,11 @@ fn rows_after(bytes: &[u8], read: usize) -> [(Option<(usize, usize)>, Wrap); 4] 
     let mut owned = Owned::new(&TWENTY);
     let mut t = Term::new(owned.storage(), &TWENTY);
     for piece in bytes.chunks(read) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let vp = t.view(Rows::ZERO);
     [0, 1, 2, 3].map(|y| {

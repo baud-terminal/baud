@@ -16,7 +16,7 @@ const WS: WinSize = WinSize {
 /// One read fed as an embedder feeds it, the rest of a held read after
 /// it: each part, with the mode it was parsed under.
 fn parts(t: &mut Term<'_>, bytes: &[u8]) -> Vec<(Vec<u8>, LogMode)> {
-    t.write_at(BytePos::ZERO, bytes);
+    let mut slot = bytes.to_vec();
     let mut out = Vec::new();
     let mut next = Some(Rest {
         at: BytePos::ZERO,
@@ -24,7 +24,8 @@ fn parts(t: &mut Term<'_>, bytes: &[u8]) -> Vec<(Vec<u8>, LogMode)> {
     });
     while let Some(r) = next {
         let mode = t.log_mode();
-        t.feed(r.at, r.len);
+        let end = r.at.index() + r.len.index();
+        let _ = t.feed_slot(&mut slot[..end], r.at, baud_domain::HostTime::ZERO);
         next = t.take_held();
         let end = next.map_or(r.at.index() + r.len.index(), |n| n.at.index());
         out.push((bytes[r.at.index()..end].to_vec(), mode));

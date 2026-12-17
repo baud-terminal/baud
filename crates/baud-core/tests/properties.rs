@@ -1628,8 +1628,11 @@ fn drive_at(bytes: &[u8], chunk: usize, a: AmbiguousWidth) -> Seen {
     let mut i = 0;
     while i < bytes.len() {
         let n = chunk.min(bytes.len() - i);
-        t.write_at(BytePos::ZERO, &bytes[i..i + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes[i..i + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         i += n;
     }
     (
@@ -1658,8 +1661,11 @@ fn drive_atomwise(prog: &[usize], a: AmbiguousWidth) -> Seen {
     t.set_ambiguous_width(a);
     for &i in prog {
         let b = ALPHABET[i].bytes;
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     (
         support::screen(&t),
@@ -1972,11 +1978,17 @@ fn fed_after(setup: &[u8], name: &str, f: &dyn Fn(&Term<'_>)) {
     let mut owned = Owned::new(&w).with_clipboard(CLIP);
     let mut t = Term::new(owned.storage(), &w);
     if !setup.is_empty() {
-        t.write_at(BytePos::ZERO, setup);
-        t.feed(BytePos::ZERO, ReadLen::from_index(setup.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(setup),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
-    t.write_at(BytePos::ZERO, &bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     f(&t);
 }
 
@@ -2810,8 +2822,7 @@ proptest! {
         let cut = cut.min(prog.len());
         let feed = |t: &mut Term<'_>, p: &[usize]| {
             let b = bytes_of(p);
-            t.write_at(BytePos::ZERO, &b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(&mut <[u8]>::to_vec(&b), BytePos::ZERO, baud_domain::HostTime::ZERO);
         };
         feed(&mut t, &prog[..cut]);
         prop_assert_eq!(t.links_unread(), baud_domain::Cells::of(0), "after {} atoms", cut);
@@ -2841,8 +2852,7 @@ proptest! {
         let w = ws();
         let mut owned = Owned::new(&w);
         let mut t = Term::new(owned.storage(), &w);
-        t.write_at(BytePos::ZERO, &b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(&mut <[u8]>::to_vec(&b), BytePos::ZERO, baud_domain::HostTime::ZERO);
         // At the pitch, not the width: indexed by `COLS`, every probe past
         // row 0 landed inside row 0 -- blank, unmarked, vacuous -- for as
         // long as the pitch was wider than `ROWS * COLS`, and a narrower
@@ -3023,8 +3033,7 @@ proptest! {
         let (mut before, _) = rows3(&t, &last);
         for pair in at.windows(2) {
             let (lo, hi) = (pair[0], pair[1]);
-            t.write_at(BytePos::ZERO, &b[lo..hi]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(hi - lo));
+            let _ = t.feed_slot(&mut <[u8]>::to_vec(&b[lo..hi]), BytePos::ZERO, baud_domain::HostTime::ZERO);
             let (now, written) = rows3(&t, &last);
             let mut changed = 0;
             for (old, new) in before.iter().zip(&now) {
@@ -3086,8 +3095,11 @@ fn a_mark_and_a_flag_pinned_at_the_margin_agree_atom_by_atom_and_resolve() {
     let w = ws();
     let mut owned = Owned::new(&w);
     let mut t = Term::new(owned.storage(), &w);
-    t.write_at(BytePos::ZERO, &b);
-    t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&b),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let stride = t.stride().index();
     let cells = support::screen(&t);
     for y in 0..ROWS {
@@ -3155,8 +3167,11 @@ fn a_mark_after_a_letter_in_the_last_column_agrees_atom_by_atom_and_resolves() {
     let w = ws();
     let mut owned = Owned::new(&w);
     let mut t = Term::new(owned.storage(), &w);
-    t.write_at(BytePos::ZERO, &b);
-    t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&b),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let stride = t.stride().index();
     let cells = support::screen(&t);
     for y in 0..ROWS {
@@ -3515,8 +3530,11 @@ fn every_linked_cell_is_read_after(prog: &[usize], cut: usize) {
     let cut = cut.min(prog.len());
     let feed = |t: &mut Term<'_>, p: &[usize]| {
         let b = bytes_of(p);
-        t.write_at(BytePos::ZERO, &b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     feed(&mut t, &prog[..cut]);
     assert_eq!(

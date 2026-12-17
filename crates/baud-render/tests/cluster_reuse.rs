@@ -15,15 +15,18 @@
 
 mod support;
 
-use baud_core::{BytePos, Col, NCLUSTER, Owned, ReadLen, Row, Term};
+use baud_core::{BytePos, Col, NCLUSTER, Owned, Row, Term};
 use baud_domain::{ClusterSlot, ClusterStore, Codepoint, Content};
 use baud_font::Face;
 use baud_render::Damage;
 use support::*;
 
 fn feed(t: &mut Term<'_>, b: &[u8]) {
-    t.write_at(BytePos::ZERO, b);
-    t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn base(c: char) -> Content {

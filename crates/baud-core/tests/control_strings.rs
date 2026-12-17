@@ -53,8 +53,11 @@ fn every_control_string_is_consumed_and_the_text_after_it_is_not() {
 
         let mut bytes = body.to_vec();
         bytes.extend_from_slice(b"AFTER");
-        t.write_at(BytePos::ZERO, &bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
 
         let row = t.row(Row::from_index(0)).expect("a row on the grid");
         let text: String = row
@@ -84,8 +87,11 @@ fn a_control_string_survives_a_read_boundary() {
         let mut s = Owned::new(&ws);
         let mut t = Term::new(s.storage(), &ws);
         for part in body.chunks(chunk) {
-            t.write_at(BytePos::ZERO, part);
-            t.feed(BytePos::ZERO, ReadLen::from_index(part.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(part),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         let row = t.row(Row::from_index(0)).expect("a row on the grid");
         let text: String = row
@@ -116,8 +122,11 @@ fn fed_under<R>(e: ControlStringEnd, b: &[u8], size: usize, f: impl FnOnce(&Term
     let mut t = Term::new(s.storage(), &ws);
     t.set_control_string_end(e);
     for part in b.chunks(size) {
-        t.write_at(BytePos::ZERO, part);
-        t.feed(BytePos::ZERO, ReadLen::from_index(part.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(part),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     f(&t)
 }

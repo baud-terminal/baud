@@ -378,7 +378,7 @@ impl Latch {
 mod tests {
     use super::*;
     use baud_core::Owned;
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     const WS: WinSize = WinSize {
         ws_col: 20,
@@ -403,8 +403,11 @@ mod tests {
         let mut t = Term::new(owned.storage(), &WS);
         t.set_control_string_end(end);
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         feed(&mut t, before);
         let _ = t.take_record();

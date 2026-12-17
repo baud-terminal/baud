@@ -10,7 +10,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, Cols, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{
     Argb, Blend, Damage, LineStyle, LinkLine, MessageColours, MessagePaint, Metrics, PxSize,
@@ -98,8 +98,11 @@ fn drawn(theme: Theme, video: &[u8], colours: MessageColours) -> (Drawn, Drawn) 
         video,
     ]
     .concat();
-    t.write_at(BytePos::ZERO, &bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut r = Renderer::new(
         Stack::new(&faces).unwrap(),
         PxSize::of(14.0).unwrap(),

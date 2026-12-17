@@ -9,7 +9,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Theme, WordWrap};
 use support::{Canvas, font};
@@ -62,19 +62,28 @@ fn last_frame(faces: &[Face<'_>], name: &str, wrap: WordWrap) -> Canvas {
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
     // The cursor is hidden so that a frame is the cells alone.
-    t.write_at(BytePos::ZERO, b"\x1b[?25l");
-    t.feed(BytePos::ZERO, ReadLen::from_index(6));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[?25l"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut r = renderer(faces, &ws, wrap);
     let mut canvas = Canvas::for_renderer(&r);
     let mut damage = Damage::Full;
     let mut at = 0;
     for n in reads {
-        t.write_at(BytePos::ZERO, &raw[at..at + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&raw[at..at + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         at += n;
         // The shells show the cursor again as they draw: keep it hidden.
-        t.write_at(BytePos::ZERO, b"\x1b[?25l");
-        t.feed(BytePos::ZERO, ReadLen::from_index(6));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"\x1b[?25l"),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let seal = t.seal_writes();
         r.render(&t, seal, &mut canvas.target(), damage);
         damage = Damage::Incremental;
@@ -86,8 +95,11 @@ fn last_frame(faces: &[Face<'_>], name: &str, wrap: WordWrap) -> Canvas {
 fn empty_frame(faces: &[Face<'_>], ws: &WinSize, wrap: WordWrap) -> Canvas {
     let mut owned = Owned::new(ws);
     let mut t = Term::new(owned.storage(), ws);
-    t.write_at(BytePos::ZERO, b"\x1b[?25l");
-    t.feed(BytePos::ZERO, ReadLen::from_index(6));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[?25l"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut r = renderer(faces, ws, wrap);
     let mut canvas = Canvas::for_renderer(&r);
     let seal = t.seal_writes();

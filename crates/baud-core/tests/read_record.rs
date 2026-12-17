@@ -9,7 +9,7 @@
 mod support;
 use baud_core::*;
 use baud_domain::{
-    BytePos, CommandRuns, LineIdx, MarkBack, MarkLen, ReadLen, Rows, ShellTokenHash, ShellTokenHex,
+    BytePos, CommandRuns, LineIdx, MarkBack, MarkLen, Rows, ShellTokenHash, ShellTokenHex,
     TokenSeen, WinSize,
 };
 
@@ -20,8 +20,11 @@ const WS: WinSize = WinSize {
 
 /// One read of `bytes`, whole.
 fn read(t: &mut Term<'_>, bytes: &[u8]) -> ReadRecord {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     t.take_record()
 }
 

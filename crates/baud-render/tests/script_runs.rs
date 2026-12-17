@@ -6,7 +6,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Theme};
 use support::*;
@@ -48,8 +48,11 @@ fn painted(faces: &[Face<'_>], text: &str) -> (Vec<u32>, usize, u64) {
     // subject is where a script run is cut, which a right-to-left run
     // shaped a cell at a time (UAX #9 3.5) would hide.
     let bytes = format!("\x1b[8l{text}");
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     paint(&mut r, &mut t, &mut c, Damage::Full);
     let cell_w = usize::try_from(r.metrics().cell_w.value()).unwrap();
     (c.pixels, cell_w, r.cache_stats().misses.value())
@@ -282,8 +285,11 @@ fn a_runs_cache_key_carries_its_selection() {
     let mut owned = Owned::new(&TWO);
     let mut t = Term::new(owned.storage(), &TWO);
     let text = "α\u{2500}--\r\na\u{2500}--";
-    t.write_at(BytePos::ZERO, text.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(text.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     paint(&mut r, &mut t, &mut c, Damage::Full);
     let s = r.cache_stats();
     assert_eq!(

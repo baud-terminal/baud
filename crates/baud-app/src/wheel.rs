@@ -276,7 +276,7 @@ fn owed(term: &mut Term<'_>, sink: &mut impl FnMut(&[u8])) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use baud_core::{BytePos, ImagePx, Owned, ReadLen, WinSize};
+    use baud_core::{BytePos, ImagePx, Owned, WinSize};
 
     const WS: WinSize = WinSize {
         ws_row: 40,
@@ -296,8 +296,11 @@ mod tests {
         b"\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1015h\x1b[?1006h\x1b[?2004h\x1b[?1004h";
 
     fn feed(t: &mut Term<'_>, b: &[u8]) {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// **The wheel across reaches a program tracking the mouse as buttons

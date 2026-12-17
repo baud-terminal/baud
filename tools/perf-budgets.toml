@@ -44,8 +44,8 @@ plants = "00000 00200 00512 00768 01536 02112 03072 04112 08208"
 rustc = "rustc 1.101.0-nightly (249c1e4e3 2026-11-05)"
 
 # Ingest: each read `ingest2` hands the core, `ingest2::one_read`, summed
-# over one rep's reads: the bytes written where a read lands, then
-# `Term::feed` and everything it calls, a `READ_CHUNK` at a time. The
+# over one rep's reads: the bytes copied into the slot a read lands in,
+# then `Term::feed_slot` and everything it calls, a `READ_CHUNK` at a time. The
 # function is out of line and its arguments opaque to the optimiser, so
 # the timed loop around it is neither counted nor compiled into it: a
 # change to the harness alone moves no `Ir` here, as the `harness` control
@@ -329,7 +329,7 @@ d1-128.llmr = { value = 570, set_in = "2026-12-17, x86_64", reason = "ratchet: l
 d1-128.llmw = { value = 525, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
 
 [turn.less.x86_64]
-ir = { value = 989559, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
+ir = { value = 993136, set_in = "2026-12-17, x86_64", reason = "L1c2 (the read's bytes reach the parse as their own slice): the parse loop inlined into paced_one holds fewer values in registers; raised from 989559; paced_one's 64-bit stack loads +5171 Ir, 837 of them the parse state's pointer, net +3330" }
 d1-64.d1mw = { lo = 4199, hi = 4207, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
 d1-64.d1mr = { value = 2330, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }
 d1-64.llmr = { value = 766, set_in = "2026-12-16, x86_64", reason = "the turn holds its one sniff now: its reads through pty::TurnReads, then one sniff and one reads::paced call; over development's paced plus sniff, Ir cat +0.12%, cat-cjk +0.03%, less +0.09%, git-log +0.14%" }

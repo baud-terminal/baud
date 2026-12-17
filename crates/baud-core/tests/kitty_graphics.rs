@@ -37,8 +37,11 @@ fn with_under<R>(end: ControlStringEnd, pixels: usize, f: impl FnOnce(&mut Term<
 
 /// Feed `bytes` as one read, keeping the replies.
 fn feed(t: &mut Term<'_>, bytes: &[u8], replies: &mut Vec<u8>) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     replies.extend_from_slice(t.reply());
     t.clear_reply();
 }

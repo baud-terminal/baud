@@ -1,15 +1,16 @@
 use crate::*;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-/// Where a byte sits in the caller's arena: an index, not a stream offset.
+/// Where a byte sits in the bytes being parsed: an index, not a stream offset.
 ///
-/// **`baud-core` uses it as an arena index and nothing more.** `Term::write_at`
-/// places a read at `arena[base..]` and `Term::feed` parses it from there, so
-/// a position names a byte only until the next read lands on it. It is neither
-/// monotonic nor unique: the app, the benches and the tests' `support::feed`
-/// place every read at [`BytePos::ZERO`], and the look-back that finds a
-/// placing hide (`baud-core`'s `placed.rs`) subtracts the read's base to tell
-/// the read's own bytes from the stream's tail before it.
+/// **`baud-core` uses it as an index into a read's slot and nothing more.**
+/// `Term::feed_slot` parses a slot from a position, and the positions it
+/// reports count from the slot's first byte, so a position names a byte only
+/// while the slot holds that read. It is neither monotonic nor unique: the
+/// app, the benches and the tests' `support::feed` feed every read from
+/// [`BytePos::ZERO`] (a held rest from its own position), and the look-back
+/// that finds a placing hide (`baud-core`'s `placed.rs`) subtracts the read's
+/// base to tell the read's own bytes from the stream's tail before it.
 ///
 /// **An absolute stream offset is the model's meaning, and the model is not
 /// built.** [`Run`] and the [`Source`] slots read it as an offset into the
@@ -19,10 +20,6 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 /// No public field and no arithmetic operators, so nothing adds one position
 /// to another: a move is named ([`BytePos::advance`],
 /// [`BytePos::advance_read`]) and so is a distance ([`BytePos::gap`]).
-///
-/// An arena position has no public field and no arithmetic operators: one
-/// position is never added to another; a move is named (advance, advance_read)
-/// and a distance is a saturating ByteGap (gap).
 ///
 /// ```compile_fail,E0369
 /// let p = baud_domain::BytePos::ZERO;
@@ -43,7 +40,7 @@ pub struct BytePos(pub(crate) u64);
 
 impl BytePos {
     pub const ZERO: BytePos = BytePos(0);
-    /// The position of byte `n` of the arena.
+    /// The position of byte `n` of a read's slot.
     pub fn from_index(n: usize) -> BytePos {
         BytePos(n as u64)
     }

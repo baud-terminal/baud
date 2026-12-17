@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn the_launch_answer_keeps_a_programs_colours_and_a_change_drops_them() {
         use baud_core::{Owned, Term};
-        use baud_domain::{BytePos, ReadLen, WinSize};
+        use baud_domain::{BytePos, WinSize};
         const WS: WinSize = WinSize {
             ws_row: 4,
             ws_col: 20,
@@ -125,8 +125,11 @@ mod tests {
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         let dark = baud_render::Theme::dark();
         let light = baud_render::Theme::light();

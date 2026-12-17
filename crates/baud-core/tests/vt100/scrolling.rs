@@ -153,8 +153,11 @@ fn small_at_every_read(bytes: &[u8]) -> Landed {
         let mut t = Term::new(s.storage(), &WS);
         let mut reply = Vec::new();
         for piece in bytes.chunks(read) {
-            t.write_at(BytePos::ZERO, piece);
-            t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(piece),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             reply.extend_from_slice(t.reply());
             t.clear_reply();
         }
@@ -510,8 +513,11 @@ fn a_full_screen_scroll_moves_the_grid() {
             bytes.push(b'a' + (i % 26) as u8);
             bytes.extend_from_slice(b"\r\n");
         }
-        t.write_at(BytePos::ZERO, &bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
 
         let col0: Vec<char> = (0..4)
             .map(|y| {
@@ -539,10 +545,10 @@ fn su_scrolls_the_full_screen() {
         let ws = support::CORPUS;
         let mut st = Owned::new(&ws);
         let mut t = Term::new(st.storage(), &ws);
-        t.write_at(BytePos::ZERO, b"one\r\ntwo\r\nthree\x1b[1S");
-        t.feed(
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b"one\r\ntwo\r\nthree\x1b[1S"),
             BytePos::ZERO,
-            ReadLen::from_index((b"one\r\ntwo\r\nthree\x1b[1S").len()),
+            baud_domain::HostTime::ZERO,
         );
         let row0: String = t.row(Row::from_index(0)).expect("a row on the grid")[..3]
             .iter()

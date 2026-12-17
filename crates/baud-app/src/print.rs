@@ -382,7 +382,7 @@ pub fn pdf(
 mod tests {
     use super::*;
     use baud_core::{Owned, PrintRun};
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     const WS: WinSize = WinSize {
         ws_row: 4,
@@ -390,8 +390,11 @@ mod tests {
     };
 
     fn feed(t: &mut Term<'_>, b: &[u8]) {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// **The core has a printer only with printing on and one listed**, and

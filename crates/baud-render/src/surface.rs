@@ -311,7 +311,7 @@ mod tests {
     use super::*;
     use crate::{Blend, PxSize, Renderer, Stack, Theme};
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, Cols, ReadLen, WinSize};
+    use baud_domain::{BytePos, Cols, WinSize};
     use baud_font::Face;
 
     const WS: WinSize = WinSize {
@@ -387,8 +387,11 @@ mod tests {
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
         let open = b"\x1b[2$~";
-        t.write_at(BytePos::ZERO, open);
-        t.feed(BytePos::ZERO, ReadLen::from_index(open.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(open),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut r = Renderer::new(
             Stack::new(&faces).unwrap(),
             PxSize::of(14.0).unwrap(),

@@ -9,7 +9,7 @@ mod support;
 use core::time::Duration;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Cols, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::{
     Argb, BellFlash, BellKind, BellShown, Blend, Damage, Kind, PxSize, Rang, Renderer, Stack,
@@ -29,8 +29,11 @@ const LENGTH: Duration = Duration::from_millis(100);
 const SCENE: &[u8] = b"A\x1b[41mB\x1b[30;47mC\x1b[0m\r\nD\x1b[2;12H";
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn renderer<'f>(faces: &'f [Face<'f>], blend: Blend) -> Renderer<'f, 'f> {

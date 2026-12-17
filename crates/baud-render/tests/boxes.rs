@@ -20,7 +20,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{AmbiguousWidth, BytePos, Codepoint, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{AmbiguousWidth, BytePos, Codepoint, Cols, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::boxes::{self, Cell, Shape, Weight};
 use baud_render::{Blend, CellSpan, Damage, PxSize, Renderer, Stack, Theme};
@@ -526,8 +526,11 @@ fn a_frame_drawn_across_cells_has_no_seam() {
         // Hide the cursor: a block cursor on the last cell reverses its
         // strokes, which is not a seam.
         let bytes = "\x1b[?25l┌─┐\r\n│ │\r\n└─┘".as_bytes();
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut canvas = support::Canvas::for_renderer(&r);
         support::paint(&mut r, &mut t, &mut canvas, Damage::Full);
         if std::env::var("BOXES_DUMP").is_ok() {
@@ -624,8 +627,11 @@ fn the_sampler_renders() {
     text.push_str("\r\n");
     push_range(&mut text, 0x2800, 7);
     let bytes = text.as_bytes();
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut canvas = support::Canvas::for_renderer(&r);
     support::paint(&mut r, &mut t, &mut canvas, Damage::Full);
     let n = r.atlas_stats().synthesised.value();
@@ -776,8 +782,11 @@ fn painted(
     let mut t = Term::new(owned.storage(), &ws);
     t.set_ambiguous_width(policy);
     let bytes = format!("\x1b[?25l{text}");
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut canvas = support::Canvas::for_renderer(&r);
     support::paint(&mut r, &mut t, &mut canvas, Damage::Full);
     let m = r.metrics();

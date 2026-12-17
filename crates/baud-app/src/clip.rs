@@ -373,7 +373,7 @@ fn describe(why: Refusal, host: Host) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use baud_core::{BytePos, Owned, ReadLen, Selections, WinSize};
+    use baud_core::{BytePos, Owned, Selections, WinSize};
 
     const WS: WinSize = WinSize {
         ws_row: 24,
@@ -390,8 +390,11 @@ mod tests {
         assert!(selected_to_pasteboard(&t, On));
         assert!(!selected_to_pasteboard(&t, Off));
         let b = b"\x1b[?1041h";
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert!(selected_to_pasteboard(&t, On));
         assert!(selected_to_pasteboard(&t, Off), "?1041 is the program's");
         let made = crate::app_source::split("Selected::Made => {")
@@ -558,8 +561,11 @@ mod tests {
         let mut warned = Vec::new();
         for _ in 0..3 {
             let b = b"\x1b]52;c;aGk=\x07";
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             if let Some((d, w)) = clips.poll(&t, Osc52::Off) {
                 assert_eq!(d, Decision::Refused(Refusal::Off));
                 warned.extend(w);
@@ -574,8 +580,11 @@ mod tests {
         let mut s = Owned::new(&WS).with_clipboard(ClipboardBudget::of_text(64));
         let mut t = Term::new(s.storage(), &WS);
         let b = b"\x1b]52;c;aGk=\x07";
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut clips = Clips::new(&t);
         assert_eq!(clips.poll(&t, Osc52::Write), None);
     }
@@ -730,8 +739,11 @@ mod tests {
     }
 
     fn feed(t: &mut Term<'_>, b: &[u8]) {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     const PRIMARY_ONLY: &str = "[clipboard]\nselect = \"primary\"\n";
@@ -817,8 +829,11 @@ mod tests {
         let mut t = Term::new(s.storage(), &WS);
         let mut clips = Clips::for_wayland(&t);
         let b = b"\x1b]52;q;aGk=\x07";
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let (d, warn) = clips.poll(&t, Osc52::Write).expect("a write");
         assert_eq!(d, Decision::Refused(Refusal::NotThePasteboard));
         let warn = warn.expect("said once");
@@ -862,8 +877,11 @@ mod tests {
         let mut t = Term::new(s.storage(), &WS);
         let mut clips = Clips::new(&t);
         let b = b"\x1b]52;c;aGVsbG8=\x07";
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let line = clips.core_refusals(&t, budget).expect("one refusal");
         assert!(
             line.contains("5 bytes") && line.contains("4-byte") && line.contains("body_kb"),

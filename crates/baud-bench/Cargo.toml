@@ -168,8 +168,8 @@ colour-in-match = ["baud-core/colour-in-match"]
 probe-double-intern = ["baud-core/probe-double-intern"]
 probe-double-intern-full = ["baud-core/probe-double-intern-full"]
 probe-double-parse = ["baud-core/probe-double-parse"]
-# The harness alone: the chunk is copied into the arena and never parsed, so
-# the reported rate is what `write_at` costs. Every arm pays it, and a ceiling
+# The harness alone: the chunk is copied into its slot and never parsed, so
+# the reported rate is what that copy costs. Every arm pays it, and a ceiling
 # arm that runs at thousands of MB/s is measuring it as much as the loop.
 harness-only = []
 new-double-put = ["baud-core/probe-double-put"]

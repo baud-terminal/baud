@@ -9,7 +9,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, Cols, Row, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::effect::{Effect, Ignition, Seed, Vfx};
 use baud_render::plasma;
@@ -75,8 +75,11 @@ fn frame(r: &mut Renderer<'_, '_>, (row, col): (usize, usize), look: Option<Vfx>
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let cup = format!("\x1b[{};{}H", row + 1, col + 1).into_bytes();
-    t.write_at(BytePos::ZERO, &cup);
-    t.feed(BytePos::ZERO, ReadLen::from_index(cup.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&cup),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     r.set_trail(look.map(TrailLook::Vfx));
     let (w, h) = r.pixel_size();
     let mut pixels = vec![0u32; px(w) * px(h)];

@@ -67,7 +67,10 @@ fn main() {
         .with_images(ImageBudget { pixels: 95 << 18 });
     let mut t = Term::new(owned.storage(), &ws);
     t.set_cell_size(ImagePx::of(10), ImagePx::of(20));
-    let (fed, per_rep) = timed(&mut t, &data, reps);
+    // The slot a read lands in, made once here and lent to `timed`, so its
+    // allocation and zero fill are outside the function the gate counts.
+    let mut slot = vec![0u8; READ_CHUNK];
+    let (fed, per_rep) = timed(&mut t, &data, &mut slot, reps);
 
     let mut rates: Vec<f64> = per_rep
         .iter()
@@ -92,11 +95,15 @@ fn main() {
     );
 }
 
+/// **What a timed run gives back**: the bytes fed, and each rep's seconds
+/// and bytes.
+type Timed = (usize, Vec<(f64, usize)>);
+
 /// The timed loop: `reps` passes over `data`, `READ_CHUNK` at a time,
 /// each read's deferred decode stepped to completion before the next, so
 /// a PNG or `o=z` image is stored inside the rep.
 #[inline(never)]
-fn timed(t: &mut Term<'_>, data: &[u8], reps: usize) -> (usize, Vec<(f64, usize)>) {
+fn timed(t: &mut Term<'_>, data: &[u8], slot: &mut [u8], reps: usize) -> Timed {
     let mut fed = 0usize;
     let mut per_rep = Vec::with_capacity(reps);
     for _ in 0..reps {
@@ -104,8 +111,8 @@ fn timed(t: &mut Term<'_>, data: &[u8], reps: usize) -> (usize, Vec<(f64, usize)
         let mut at = 0usize;
         while at < data.len() {
             let n = READ_CHUNK.min(data.len() - at);
-            t.write_at(BytePos::ZERO, &data[at..at + n]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            slot[..n].copy_from_slice(&data[at..at + n]);
+            let _ = t.feed_slot(&mut slot[..n], BytePos::ZERO, baud_domain::HostTime::ZERO);
             while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}
             at += n;
             fed += n;

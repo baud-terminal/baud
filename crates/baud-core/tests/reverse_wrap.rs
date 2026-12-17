@@ -12,7 +12,7 @@
 //! stops at the top margin (`[[source: vt510-decom]]`).
 mod support;
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Col, ReadLen, Row, WinSize};
+use baud_domain::{BytePos, Col, Row, WinSize};
 
 const WS: WinSize = WinSize {
     ws_row: 8,
@@ -30,8 +30,11 @@ fn cursor(bytes: &str) -> (usize, usize) {
         let mut owned = Owned::new(&WS);
         let mut t = Term::new(owned.storage(), &WS);
         for piece in b.chunks(chunk) {
-            t.write_at(BytePos::ZERO, piece);
-            t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(piece),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         let (r, c): (Row, Col) = t.cursor();
         seen.push((r.index(), c.index()));

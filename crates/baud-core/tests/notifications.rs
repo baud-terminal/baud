@@ -74,8 +74,11 @@ fn feed_in(t: &mut Term<'_>, bytes: &[u8], chunk: Reads) {
     let mut at = 0;
     while at < bytes.len() {
         let n = chunk.0.min(bytes.len() - at);
-        t.write_at(BytePos::ZERO, &bytes[at..at + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes[at..at + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         at += n;
     }
 }
@@ -728,8 +731,11 @@ fn a_held_alive_is_answered_from_the_table_the_embedder_leaves() {
             t.clear_notices();
             t.set_notice_hold(NoticeHold::On);
             let bytes = b"\x1b]99;i=m:p=alive;\x1b\\xy\x1b]99;i=n:p=alive;\x1b\\";
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             assert_eq!(t.reply(), b"", "nothing until the embedder answers");
             assert_eq!(t.notices_alive_asked(), NoticeAsked::Owed);
             let rest = t.take_held().expect("the read stopped at the question");
@@ -746,7 +752,11 @@ fn a_held_alive_is_answered_from_the_table_the_embedder_leaves() {
             t.clear_reply();
             assert!(!t.answer_notices_alive(), "answered once");
             assert_eq!(t.reply(), b"");
-            t.feed(rest.at, rest.len);
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                rest.at,
+                baud_domain::HostTime::ZERO,
+            );
             assert_eq!(t.reply(), b"", "the second waits too");
             assert_eq!(t.notices_alive_asked(), NoticeAsked::Owed, "stopped again");
             assert_eq!(t.take_held().map_or(0, |r| r.len.index()), 0);

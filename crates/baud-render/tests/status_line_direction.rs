@@ -13,7 +13,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Col, Cols, PackedCell, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, Cols, PackedCell, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Damage, PxSize, Renderer, Reorder, Stack, Theme};
 use support::{Canvas, font};
@@ -26,8 +26,11 @@ const WS: WinSize = WinSize {
 const HEBREW: &str = "\u{5D0}\u{5D1}\u{5D2}!";
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn text(cells: &[PackedCell]) -> String {

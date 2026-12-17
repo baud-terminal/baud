@@ -7,7 +7,7 @@
 mod support;
 
 use baud_core::{CacheGeometry, Depth, Owned, Term};
-use baud_domain::{BytePos, Codepoint, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Codepoint, Col, Cols, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{
     Argb, Blend, Caret, Current, Damage, Find, FindLook, PxSize, Renderer, Stack, Target, Theme,
@@ -21,8 +21,11 @@ const WS: WinSize = WinSize {
 };
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn query(q: &str) -> Vec<Codepoint> {

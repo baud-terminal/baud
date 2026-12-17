@@ -15,7 +15,7 @@ use baud_bench::host::screen_check::{
 };
 use baud_bench::host::{Live, vt_reply};
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, ReadLen, WinSize};
+use baud_domain::{BytePos, WinSize};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -252,8 +252,11 @@ fn scratch() -> PathBuf {
 /// One read into `t`.
 fn feed(t: &mut Term<'_>, chunk: &[u8]) {
     for c in chunk.chunks(4096) {
-        t.write_at(BytePos::ZERO, c);
-        t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(c),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

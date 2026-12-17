@@ -7,7 +7,7 @@
 //! each letter shapes to alone, so neither does.
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Theme};
 
@@ -34,8 +34,11 @@ fn exceptions(text: &[u8]) -> baud_render::Exceptions {
     .expect("metrics");
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
-    t.write_at(BytePos::ZERO, text);
-    t.feed(BytePos::ZERO, ReadLen::from_index(text.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(text),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     r.convert(&t, Rows::ZERO, Damage::Full).exceptions
 }
 

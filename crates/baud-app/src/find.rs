@@ -349,7 +349,7 @@ pub(crate) fn selection_of(term: &Term<'_>, scrolled: Scrolled, m: Found) -> Opt
 mod tests {
     use super::*;
     use baud_core::{CacheGeometry, Depth, Owned};
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
     use baud_render::Current;
 
     const WS: WinSize = WinSize {
@@ -358,8 +358,11 @@ mod tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     fn with_term<R>(f: impl FnOnce(&mut Term<'_>) -> R) -> R {

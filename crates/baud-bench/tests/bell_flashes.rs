@@ -38,7 +38,7 @@ use std::time::Duration;
 
 use baud_bench::flash::{Census, Outcome, Rate, Report, Scale};
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::bell::{ease_in_out, tint_alpha};
 use baud_render::{
@@ -65,8 +65,11 @@ const SECONDS: u32 = 2;
 const STILL: u32 = RATE / 2;
 
 fn feed(t: &mut Term<'_>, b: &[u8]) {
-    t.write_at(BytePos::ZERO, b);
-    t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// Every row written to its last column: code in the palette's colours,

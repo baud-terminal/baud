@@ -217,7 +217,7 @@
 use baud_bench::PixelHash;
 use baud_core::{Owned, Term};
 use baud_domain::Chan;
-use baud_domain::{BytePos, Cols, ImageBudget, ImagePx, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, ImageBudget, ImagePx, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Backdrop, Blend, CursorPhase, Damage, PxSize, Renderer, Stack, Target, Theme};
 use std::time::Duration;
@@ -534,8 +534,11 @@ mod cells {
             let mut spent = std::time::Duration::ZERO;
             while at < data.len() {
                 let n = read.index().min(data.len() - at);
-                t.write_at(BytePos::ZERO, &data[at..at + n]);
-                t.feed(BytePos::ZERO, ReadLen::from_index(n));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(&data[at..at + n]),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
                 at += n;
                 let before = cells.built();
                 let f0 = std::time::Instant::now();
@@ -775,7 +778,7 @@ fn main() {
         cells::run(
             &fresh,
             &data,
-            ReadLen::from_index(read),
+            baud_domain::ReadLen::from_index(read),
             baud_render::Tally::of(reps),
             &ws,
             damage,
@@ -859,14 +862,20 @@ fn main() {
         // set at power-on.
         if std::env::var("FRAME_BIDI").as_deref() == Ok("explicit") {
             let bdsm = b"\x1b[8l";
-            t.write_at(BytePos::ZERO, bdsm);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bdsm.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bdsm),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         // `FRAME_STRING=1`: a string begun and ended, no cell in it.
         if std::env::var("FRAME_STRING").as_deref() == Ok("1") {
             let sds = b"\x1b[1]\x1b[0]";
-            t.write_at(BytePos::ZERO, sds);
-            t.feed(BytePos::ZERO, ReadLen::from_index(sds.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(sds),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             assert!(t.strings_seen(), "the string was begun");
         }
         let mut rep = Rep {
@@ -913,8 +922,11 @@ fn main() {
         // `FRAME_FOLDER`: the folder reported before the recording.
         if let Ok(folder) = std::env::var("FRAME_FOLDER") {
             let osc = format!("\x1b]7;file://frame.example{folder}\x07");
-            t.write_at(BytePos::ZERO, osc.as_bytes());
-            t.feed(BytePos::ZERO, ReadLen::from_index(osc.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(osc.as_bytes()),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             printed.set_names(link::MachineNames::one("frame.example"));
             let _ = printed.observe(
                 &t,
@@ -962,8 +974,11 @@ fn main() {
             };
             let before = t.rotation();
             if n > 0 {
-                t.write_at(BytePos::ZERO, &data[at..at + n]);
-                t.feed(BytePos::ZERO, ReadLen::from_index(n));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(&data[at..at + n]),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
             if let baud_core::Moved::Retired(k) = t.moved_since(before) {
                 scrolled = scrolled.advanced(k);
@@ -1134,8 +1149,11 @@ fn main() {
         let mut t = Term::new(owned.storage(), &ws);
         let mut tail = data.clone();
         tail.extend_from_slice(b"\x1b[1 q\x1b[?25h");
-        t.write_at(BytePos::ZERO, &tail);
-        t.feed(BytePos::ZERO, ReadLen::from_index(tail.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&tail),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut target = Target::new(&mut pixels, w, w, h).unwrap();
         let seal = t.seal_writes();
         rb.render(&t, seal, &mut target, Damage::Full);
@@ -1183,8 +1201,11 @@ fn main() {
         let mut rt = fresh();
         let mut owned = Owned::new(&ws);
         let mut t = Term::new(owned.storage(), &ws);
-        t.write_at(BytePos::ZERO, &data);
-        t.feed(BytePos::ZERO, ReadLen::from_index(data.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&data),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut target = Target::new(&mut pixels, w, w, h).unwrap();
         let seal = t.seal_writes();
         rt.render(&t, seal, &mut target, Damage::Full);
@@ -1280,8 +1301,11 @@ fn main() {
             }
             tail.extend_from_slice(b"\x1b\\");
         }
-        t.write_at(BytePos::ZERO, &tail);
-        t.feed(BytePos::ZERO, ReadLen::from_index(tail.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&tail),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let mut target = Target::new(&mut pixels, w, w, h).unwrap();
         let seal = t.seal_writes();
         ri.render(&t, seal, &mut target, Damage::Full);
@@ -1331,8 +1355,11 @@ fn main() {
         }
         tail.push(0x07);
         for c in tail.chunks(4096) {
-            t.write_at(BytePos::ZERO, c);
-            t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(c),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         let id = t
             .images()
@@ -1389,8 +1416,11 @@ fn main() {
         tail.extend_from_slice(b"\x1b[H");
         tail.extend_from_slice(&stream);
         for c in tail.chunks(1024) {
-            t.write_at(BytePos::ZERO, c);
-            t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(c),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             while t.decode_step(baud_domain::DecodeBudget::ALL) == baud_domain::DecodeProgress::More
             {
             }
@@ -1487,8 +1517,11 @@ fn main() {
         }
         let feed = |t: &mut Term<'_>, b: &[u8]| {
             for c in b.chunks(4096) {
-                t.write_at(BytePos::ZERO, c);
-                t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(c),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
         };
         feed(&mut t, &tail);
@@ -1549,8 +1582,11 @@ fn main() {
         let mut at = 0usize;
         while at < data.len() {
             let n = 4096.min(data.len() - at);
-            t.write_at(BytePos::ZERO, &data[at..at + n]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&data[at..at + n]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             at += n;
             let mut target = Target::new(&mut px0, w0, w0, h0).unwrap();
             let seal = t.seal_writes();
@@ -1615,8 +1651,11 @@ fn main() {
         let mut at = 0usize;
         while at < data.len() {
             let n = 4096.min(data.len() - at);
-            t.write_at(BytePos::ZERO, &data[at..at + n]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&data[at..at + n]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             at += n;
             let mut target = Target::new(&mut px, w0, w0, h0).unwrap();
             let seal = t.seal_writes();

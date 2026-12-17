@@ -282,8 +282,11 @@ fn charset_handling_is_chunk_invariant() {
         let mut i = 0;
         while i < seq.len() {
             let n = chunk.min(seq.len() - i);
-            t.write_at(BytePos::ZERO, &seq[i..i + n]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&seq[i..i + n]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             i += n;
         }
         assert_eq!(support::screen(&t), whole, "differed at chunk {chunk}");
@@ -333,8 +336,11 @@ fn uk_is_designated_not_aliased_to_ascii() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     let feed = |t: &mut Term, b: &[u8]| {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     assert_eq!(t.charset(), Charset::Ascii, "ASCII by default");
     feed(&mut t, b"\x1b(A");
@@ -450,8 +456,11 @@ fn an_unlisted_multi_byte_final_is_counted() {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, b"\x1b(%z");
-    t.feed(BytePos::ZERO, ReadLen::from_index((b"\x1b(%z").len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b(%z"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.charset_unsupported, 1, "counted");
     assert_eq!(
         t.charset(),
@@ -650,8 +659,11 @@ fn a_cell_written_under_ungated_german_keeps_its_glyph_when_g0_is_designated_aga
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     let feed = |t: &mut Term, b: &[u8]| {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index((b).len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     };
     // Write `[` under German at 1;1, designate ASCII into G0, then write a `z`
     // at each of columns 2-13 of the same row under ASCII.
@@ -797,8 +809,11 @@ fn left_by(reads: &[&[u8]]) -> ([u32; 3], (Row, Col), Vec<u8>, bool) {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     for r in reads {
-        t.write_at(BytePos::ZERO, r);
-        t.feed(BytePos::ZERO, ReadLen::from_index(r.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(r),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let cells = support::screen(&t);
     let cp = |i: usize| cells[i].content.as_codepoint().map_or(0, |c| c.value());

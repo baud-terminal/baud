@@ -7,7 +7,7 @@
 //! `.` is an erased cell.
 
 use baud_core::{BidiDirection, Owned, Term};
-use baud_domain::{BytePos, Col, PackedCell, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, PackedCell, Row, Rows, WinSize};
 use baud_render::{CursorSide, Reorder};
 
 const WS: WinSize = WinSize {
@@ -18,8 +18,11 @@ const WS: WinSize = WinSize {
 const HEBREW: &str = "\u{5D0}\u{5D1}\u{5D2}!";
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn row_of(t: &Term<'_>, o: &mut Reorder, r: usize) -> String {

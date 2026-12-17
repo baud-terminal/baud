@@ -15,7 +15,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Blink, BlinkPhases, Damage, Metrics, PxSize, Renderer, Stack, Theme};
 use support::font;
@@ -46,8 +46,11 @@ fn painted_in(bytes: &[u8], size: f32, blink: BlinkPhases) -> (Vec<u32>, usize, 
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let all = [b"\x1b[?25l".as_slice(), bytes].concat();
-    t.write_at(BytePos::ZERO, &all);
-    t.feed(BytePos::ZERO, ReadLen::from_index(all.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&all),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     r.set_blink(blink);
     let mut c = support::Canvas::for_renderer(&r);
     support::paint(&mut r, &mut t, &mut c, Damage::Full);

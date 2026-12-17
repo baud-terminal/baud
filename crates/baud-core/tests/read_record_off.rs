@@ -8,7 +8,7 @@
 mod support;
 
 use baud_core::*;
-use baud_domain::{BytePos, ReadLen, WinSize};
+use baud_domain::{BytePos, WinSize};
 
 const WS: WinSize = WinSize {
     ws_col: 20,
@@ -26,8 +26,11 @@ fn without_the_feature_every_record_vouches_for_nothing() {
             b"\x1b[2;6r\x1b[3S",
             b"\x1b]7;file:///tmp\x07\x1b]133;A\x07",
         ] {
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let rec = t.take_record();
             assert_eq!(rec.renumbered(), Some(Renumbered::Unrecorded), "{bytes:?}");
             assert_eq!(rec.encoding(), ReadEncoding::Other, "{bytes:?}");

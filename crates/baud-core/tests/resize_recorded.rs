@@ -22,7 +22,7 @@
 //! > A resize never changes the top line. Only feeding bytes may.
 mod support;
 use baud_core::{Owned, PackedCell, Resized, Term};
-use baud_domain::{BytePos, ReadLen, Row, WinSize};
+use baud_domain::{BytePos, Row, WinSize};
 
 /// One recorded gesture: the bytes, and the size each run of them
 /// arrived at.
@@ -207,8 +207,11 @@ fn replay(f: &Fixture, mut each: impl FnMut(&Term<'_>, usize)) {
         let bytes = &f.raw[at..at + len];
         at += len;
         if !bytes.is_empty() {
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         each(&t, i);
     }
@@ -471,8 +474,11 @@ fn a_resize_holds_the_bottom_line() {
             let bytes = &f.raw[at..at + len];
             at += len;
             for chunk in bytes.chunks(4096) {
-                t.write_at(BytePos::ZERO, chunk);
-                t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(chunk),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
         }
         assert!(
@@ -686,8 +692,11 @@ fn the_prompt_to_cursor_distance_holds_across_every_resize() {
             let bytes = &f.raw[at..at + len];
             at += len;
             if !bytes.is_empty() {
-                t.write_at(BytePos::ZERO, bytes);
-                t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(bytes),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
         }
         // **The control is against a `prompt_row` that never answers.** Ten
@@ -1049,8 +1058,11 @@ fn a_narrow_drag_through_a_full_ring_counts_the_rows_it_drops() {
         }
         let bytes = &f.raw[at..at + len];
         at += len;
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     assert_eq!(narrowings, 40, "the drag narrowed forty times");
     assert!(lost > 1000, "most of the history went: {lost} lines");
@@ -1059,7 +1071,10 @@ fn a_narrow_drag_through_a_full_ring_counts_the_rows_it_drops() {
         "a dropped line is one row or more"
     );
     let total = t.reflow_dropped();
-    t.write_at(BytePos::ZERO, b"\x1bc");
-    t.feed(BytePos::ZERO, ReadLen::from_index(2));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1bc"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.reflow_dropped(), total, "a reset keeps the count");
 }

@@ -10,7 +10,8 @@
 //! caught it because the gate lived beside the other core and compared against
 //! *its* example. Moving the gate is what found it.
 
-use baud_core::{BytePos, Owned, ReadLen, Term, WinSize};
+use baud_core::{BytePos, Owned, Term, WinSize};
+use baud_domain::HostTime;
 
 fn main() {
     // Storage is the caller's, and its size is the geometry: no allocator on
@@ -24,11 +25,11 @@ fn main() {
     let mut term = Term::new(store.storage(), &ws);
 
     // Feed bytes exactly as they arrive from read(2) -- split anywhere. The
-    // core never copies on the parse path: a read writes into the arena and
-    // `feed` parses it in place.
+    // core never copies on the parse path.
     let bytes = b"\x1b[1;32mhello\x1b[m";
-    term.write_at(BytePos::ZERO, bytes);
-    term.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    // The read's own buffer: the terminal parses it where it lies.
+    let mut read = bytes.to_vec();
+    let _ = term.feed_slot(&mut read, BytePos::ZERO, HostTime::ZERO);
 
     // A terminal is not write-only: drain anything it owes the host.
     let owed = term.reply().len(); // e.g. the answer to a DSR

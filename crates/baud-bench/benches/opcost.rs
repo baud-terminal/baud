@@ -135,8 +135,11 @@ fn main() {
             let mut at = 0usize;
             while at < data.len() {
                 let n = READ_CHUNK.min(data.len() - at);
-                t.write_at(BytePos::ZERO, &data[at..at + n]);
-                t.feed(BytePos::ZERO, ReadLen::from_index(n));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(&data[at..at + n]),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
                 at += n;
             }
             let secs = t0.elapsed().as_secs_f64();

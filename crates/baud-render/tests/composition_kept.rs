@@ -7,7 +7,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Codepoint, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Codepoint, Col, Cols, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{
     Blend, Caret, Composition, Damage, Hints, Instance, Measure, PxSize, Renderer, Stack, Tally,
@@ -248,8 +248,11 @@ fn made<'f, 'a>(faces: &'f [Face<'a>]) -> Renderer<'f, 'a> {
 
 /// `bytes` fed to the terminal, as one read.
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// **One CPU frame of the live view onto `px`**, the writes sealed first

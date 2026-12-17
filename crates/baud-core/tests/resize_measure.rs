@@ -101,8 +101,11 @@ fn fingerprint(t: &Term<'_>) -> u64 {
 
 fn feed_at(t: &mut Term<'_>, bytes: &[u8], read: usize) {
     for chunk in bytes.chunks(read.max(1)) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

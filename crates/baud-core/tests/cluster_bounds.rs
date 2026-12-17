@@ -19,8 +19,7 @@
 mod support;
 
 use baud_core::{
-    Back, BytePos, CacheGeometry, Col, Depth, NCLUSTER, Owned, PackedCell, ReadLen, Row, Term,
-    WinSize,
+    Back, BytePos, CacheGeometry, Col, Depth, NCLUSTER, Owned, PackedCell, Row, Term, WinSize,
 };
 
 /// Genesis 1:1-5 with vowel points and no cantillation, the public-domain
@@ -80,8 +79,11 @@ fn feed_cut(t: &mut Term<'_>, bytes: &[u8], cuts: &[usize]) {
     let mut at = 0;
     for &end in cuts.iter().chain([&bytes.len()]) {
         if end > at {
-            t.write_at(BytePos::ZERO, &bytes[at..end]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(end - at));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&bytes[at..end]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             at = end;
         }
     }

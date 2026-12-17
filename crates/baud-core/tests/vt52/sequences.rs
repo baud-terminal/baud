@@ -168,8 +168,11 @@ fn print_functions_without_a_printer_are_counted() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     let prog = b"\x1b[?2l\x1bW\x1bX\x1b^\x1b_\x1b]\x1bV";
-    t.write_at(BytePos::ZERO, prog);
-    t.feed(BytePos::ZERO, ReadLen::from_index(prog.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(prog),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(
         t.print_refusals().no_printer,
         6,
@@ -234,8 +237,11 @@ fn vt52_is_chunk_invariant() {
         let mut i = 0;
         while i < seq.len() {
             let n = chunk.min(seq.len() - i);
-            t.write_at(BytePos::ZERO, &seq[i..i + n]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&seq[i..i + n]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             i += n;
         }
         assert_eq!(support::screen(&t), whole, "differed at chunk {chunk}");

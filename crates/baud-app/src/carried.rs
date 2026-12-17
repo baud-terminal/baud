@@ -414,7 +414,7 @@ pub(crate) fn rebase<M: Moment>(
 pub(crate) mod tests {
     use super::*;
     use baud_core::Owned;
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     const WS: WinSize = WinSize {
         ws_col: 40,
@@ -422,8 +422,11 @@ pub(crate) mod tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// A line of a numbered file, from 1.
@@ -792,7 +795,7 @@ pub(crate) mod captures {
     use crate::effects::trail_cursor;
     use crate::trail::Count;
     use baud_core::{Owned, Term};
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     /// The frames a second the replay draws, the display link's on this
     /// Mac.
@@ -951,8 +954,11 @@ pub(crate) mod captures {
             }
         }
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         drive(raw, &ws, (&reads, &keys), feed, frame)
     }

@@ -73,31 +73,39 @@ fn a_cursor_moved_and_hidden_is_placed() {
     });
 }
 
-/// **A read anywhere in the arena looks back through the tail.** An embedder
-/// may place each read where it likes (`Term::write_at`), and the arena holds
-/// whatever an earlier read left in front of this one: the move in one read
-/// at the arena's start and the hide in the next, placed further on, must
-/// find the move in the tail and not in the arena's stale bytes.
+/// **A read fed from anywhere in its slot looks back through the tail.** An
+/// embedder may feed a read from any position in its slot (`Term::feed_slot`'s
+/// `from`), and the slot holds whatever is in front of that position: the move
+/// in one read and the hide in the next, fed from 200, must find the move in
+/// the tail and not in the slot's bytes before 200.
 #[test]
-fn a_read_anywhere_in_the_arena_looks_back_through_the_tail() {
-    use baud_domain::{BytePos, ReadLen};
+fn a_read_fed_from_anywhere_in_its_slot_looks_back_through_the_tail() {
+    use baud_domain::BytePos;
     let mut owned = Owned::new(&support::CORPUS);
     let mut t = Term::new(owned.storage(), &support::CORPUS);
     let (cup, hide) = (b"\x1b[3;7H", b"\x1b[?25l");
-    t.write_at(BytePos::ZERO, cup);
-    t.feed(BytePos::ZERO, ReadLen::from_index(cup.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(cup),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let far = BytePos::from_index(200);
-    t.write_at(far, hide);
-    t.feed(far, ReadLen::from_index(hide.len()));
+    let mut slot = [0u8; 206];
+    slot[200..].copy_from_slice(hide);
+    let _ = t.feed_slot(&mut slot, far, baud_domain::HostTime::ZERO);
     assert_eq!(t.placed_cursor(), at(2, 6), "the hide's read at 200");
     // The control: the same read at 200 after text, not a move, places
-    // nothing -- so it is the tail being read and not a lucky arena byte.
+    // nothing -- so it is the tail being read and not a lucky slot byte.
     let mut owned = Owned::new(&support::CORPUS);
     let mut t = Term::new(owned.storage(), &support::CORPUS);
-    t.write_at(BytePos::ZERO, b"ab");
-    t.feed(BytePos::ZERO, ReadLen::from_index(2));
-    t.write_at(far, hide);
-    t.feed(far, ReadLen::from_index(hide.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"ab"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
+    let mut slot = [0u8; 206];
+    slot[200..].copy_from_slice(hide);
+    let _ = t.feed_slot(&mut slot, far, baud_domain::HostTime::ZERO);
     assert_eq!(t.placed_cursor(), None, "text before the hide's read");
 }
 

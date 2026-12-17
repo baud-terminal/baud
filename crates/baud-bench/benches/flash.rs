@@ -154,8 +154,8 @@ fn main() {
     use baud_bench::flash::{Area, Census, Outcome, Rate, Report, Scale};
     use baud_core::{DynamicColor, Owned, Term};
     use baud_domain::{
-        BytePos, CacheGeometry, Chan, Col, Cols, Depth, HostTime, PackedCell, ReadLen, Row, RowRot,
-        Rows, WinSize,
+        BytePos, CacheGeometry, Chan, Col, Cols, Depth, HostTime, PackedCell, Row, RowRot, Rows,
+        WinSize,
     };
     use baud_font::{Face, Px};
     use baud_present_macos::journal::SetIx;
@@ -381,9 +381,11 @@ fn main() {
 
     impl World<'_, '_, '_> {
         fn feed(&mut self, bytes: &[u8]) {
-            self.term.write_at(BytePos::ZERO, bytes);
-            self.term
-                .feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = self.term.feed_slot(
+                &mut bytes.to_vec(),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
 
         fn go(&mut self, (row, col): (Row, Col)) {

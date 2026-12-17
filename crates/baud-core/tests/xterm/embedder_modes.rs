@@ -55,10 +55,10 @@ fn they_do_not_collide_with_other_modes() {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, b"\x1b[?2004h\x1b[?2026h");
-    t.feed(
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[?2004h\x1b[?2026h"),
         BytePos::ZERO,
-        ReadLen::from_index((b"\x1b[?2004h\x1b[?2026h").len()),
+        baud_domain::HostTime::ZERO,
     );
     assert!(t.cursor_visible(), "DECTCEM must be untouched");
 }
@@ -94,10 +94,10 @@ fn decrqm_reports_them_as_implemented() {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, b"\x1b[?2004h\x1b[?2004$p\x1b[?2026$p");
-    t.feed(
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"\x1b[?2004h\x1b[?2004$p\x1b[?2026$p"),
         BytePos::ZERO,
-        ReadLen::from_index((b"\x1b[?2004h\x1b[?2004$p\x1b[?2026$p").len()),
+        baud_domain::HostTime::ZERO,
     );
     assert_eq!(t.reply(), b"\x1b[?2004;1$y\x1b[?2026;2$y");
 }

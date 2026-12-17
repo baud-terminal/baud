@@ -4708,7 +4708,7 @@ mod tests {
     use crate::link::admit;
     use crate::tool::tool;
     use baud_core::Owned;
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     /// Where a driver's lines still to be named stand, as `set_pending`
     /// takes them from a test that hands spans on directly.
@@ -4760,8 +4760,11 @@ mod tests {
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
         for c in bytes.chunks(4096) {
-            t.write_at(BytePos::ZERO, c);
-            t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(c),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
     }
 
@@ -9248,8 +9251,11 @@ mod tests {
             let mut owned = Owned::new(&ws);
             let mut t = Term::new(owned.storage(), &ws);
             let _ = t.take_record();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let rec = t.take_record();
             let lines = CoreLines::of(Some((t.history_mark().line(), Scrolled::START)))
                 .part(Some(t.history_mark().line()));
@@ -9295,8 +9301,11 @@ mod tests {
             let mut owned = Owned::new(&ws);
             let mut t = Term::new(owned.storage(), &ws);
             let _ = t.take_record();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let rec = t.take_record();
             let lines = CoreLines::of(Some((t.history_mark().line(), Scrolled::START)))
                 .part(Some(t.history_mark().line()));
@@ -9341,8 +9350,11 @@ mod tests {
             let mut owned = Owned::new(&ws);
             let mut t = Term::new(owned.storage(), &ws);
             let _ = t.take_record();
-            t.write_at(BytePos::ZERO, bytes);
-            t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(bytes),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             t.take_record()
         };
         let mut p = Paths::new(None, Forms::DEFAULT);
@@ -10134,14 +10146,17 @@ mod joined_rows {
         AtRest, Chord, Clicks, Gesture, Hover, Press, Spot, Under, gesture, under_with,
     };
     use baud_core::{Focus, Owned};
-    use baud_domain::{BytePos, Col, Cols, ReadLen, Row, WinSize};
+    use baud_domain::{BytePos, Col, Cols, Row, WinSize};
 
     type Runs = Vec<(Row, Col, Col)>;
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
         for c in bytes.chunks(4096) {
-            t.write_at(BytePos::ZERO, c);
-            t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(c),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
     }
 

@@ -31,8 +31,11 @@ fn seen(bytes: &[u8], cuts: &[usize], amb: AmbiguousWidth) -> Seen {
     let mut at = 0;
     for &end in cuts.iter().chain([bytes.len()].iter()) {
         let chunk = &bytes[at..end];
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         at = end;
     }
     let mut cells = Vec::new();

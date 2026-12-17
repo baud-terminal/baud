@@ -91,8 +91,11 @@ fn term(owned: &mut Owned) -> Term<'_> {
 
 /// Feed `bytes` as one read; the replies it left.
 fn feed(t: &mut Term<'_>, bytes: &[u8]) -> Vec<u8> {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let r = t.reply().to_vec();
     t.clear_reply();
     r
@@ -204,7 +207,7 @@ fn held(
     assert_eq!(t.kitty_file_asked(), None);
     r.extend_from_slice(t.reply());
     t.clear_reply();
-    t.feed(rest.at, rest.len);
+    let _ = t.feed_slot(&mut read.clone(), rest.at, baud_domain::HostTime::ZERO);
     r.extend_from_slice(t.reply());
     t.clear_reply();
     settle(&mut t, &mut r);

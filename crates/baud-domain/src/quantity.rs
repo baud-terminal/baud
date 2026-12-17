@@ -60,8 +60,9 @@ impl Width {
 /// 64 KB chunk lost exactly one byte per read, which is the same failure
 /// small enough to look like noise.
 ///
-/// Bounded by the arena rather than by a word size, so the ceiling is the one
-/// the caller can actually observe.
+/// Bounded by the read's slot rather than by a word size, so the ceiling is
+/// the one the caller can actually observe: the slot's length, which the
+/// caller makes.
 ///
 /// A read length is never clamped or wrapped: it is shortened only by less,
 /// which saturates, and converts one way from ByteLen, never back.
@@ -1202,6 +1203,23 @@ impl WalkSteps {
     /// The steps taken.
     pub const fn get(self) -> u64 {
         self.0
+    }
+}
+
+/// **The number of slots a ring holds**: at least one. A count of ring
+/// slots, not a repeat count.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SlotCount(core::num::NonZeroUsize);
+
+impl SlotCount {
+    /// `n` slots; `None` for zero.
+    pub fn new(n: usize) -> Option<SlotCount> {
+        core::num::NonZeroUsize::new(n).map(SlotCount)
+    }
+
+    /// The count, as the ring makes its slots.
+    pub fn get(self) -> usize {
+        self.0.get()
     }
 }
 

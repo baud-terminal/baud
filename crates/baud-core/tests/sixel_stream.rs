@@ -552,8 +552,11 @@ fn shown(data: &[u8], cuts: &[usize]) -> Shown {
     let mut at = 0;
     for &end in cuts.iter().chain(core::iter::once(&data.len())) {
         if end > at {
-            t.write_at(BytePos::ZERO, &data[at..end]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(end - at));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&data[at..end]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             at = end;
         }
     }
@@ -651,8 +654,11 @@ fn shown_at(data: &[u8], budget: ImageBudget) -> Shown {
     let mut owned = Owned::new(&ws).with_images(budget);
     let mut t = Term::new(owned.storage(), &ws);
     for read in data.chunks(READ_CHUNK) {
-        t.write_at(BytePos::ZERO, read);
-        t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(read),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let im = t.images();
     let placed = im
@@ -855,8 +861,11 @@ fn a_resize_inside_a_body_frees_room_the_rest_of_it_can_use() {
             t.set_cell_size(ImagePx::of(8), ImagePx::of(16));
             let feed = |t: &mut Term, d: &[u8]| {
                 for c in d.chunks(read) {
-                    t.write_at(BytePos::ZERO, c);
-                    t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+                    let _ = t.feed_slot(
+                        &mut <[u8]>::to_vec(c),
+                        BytePos::ZERO,
+                        baud_domain::HostTime::ZERO,
+                    );
                 }
             };
             feed(&mut t, b"\x1b[?1049h\x1b[1;1H");
@@ -1058,8 +1067,11 @@ fn the_generators_reach_every_outcome() {
         let mut t = Term::new(owned.storage(), &WS);
         t.set_cell_size(ImagePx::of(8), ImagePx::of(16));
         for read in prog.chunks(READ_CHUNK) {
-            t.write_at(BytePos::ZERO, read);
-            t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(read),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         }
         let im = t.images();
         placed += usize::from(im.placements().count() > 0);

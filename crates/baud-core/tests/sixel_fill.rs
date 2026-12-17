@@ -49,15 +49,21 @@ fn with_fed<R>(bytes: &[u8], chunk: usize, cell: bool, f: impl FnOnce(&mut Term<
     // DA lists Sixel, so `?80` is recorded.
     t.set_sixel_claim(SixelClaim::Yes);
     for part in bytes.chunks(chunk.max(1)) {
-        t.write_at(BytePos::ZERO, part);
-        t.feed(BytePos::ZERO, ReadLen::from_index(part.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(part),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     f(&mut t)
 }
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn placed(t: &Term<'_>) -> Option<Placed> {

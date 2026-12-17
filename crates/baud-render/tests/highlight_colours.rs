@@ -12,7 +12,7 @@ mod support;
 
 use baud_core::{Owned, Term};
 use baud_domain::themefile::CellPaint;
-use baud_domain::{BytePos, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Col, Cols, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Argb, Blend, Damage, Highlight, PxSize, Region, Renderer, Stack, Target, Theme};
 use support::font;
@@ -26,8 +26,11 @@ const PAGE: Argb = Argb(0xFF_2F_5F_9F);
 const TEXT: Argb = Argb(0xFF_FF_D7_5F);
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// A full block in red, so its middle pixel is the text colour, and a

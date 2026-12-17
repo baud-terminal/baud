@@ -130,7 +130,7 @@ fn main() {
     use baud_core::{Depth, Owned, Screen, Term, grid_stride};
     use baud_domain::PackedCell;
     use baud_domain::{
-        BytePos, Chan, Cols, FrameGen, ReadLen, Row, RowBlock, RowRot, Rows, SwapEpoch, WinSize,
+        BytePos, Chan, Cols, FrameGen, Row, RowBlock, RowRot, Rows, SwapEpoch, WinSize,
     };
     use baud_font::{Face, Px};
     use baud_present_macos::journal::{FrameTag, Journal, SetIx, Wheel};
@@ -819,8 +819,11 @@ fn main() {
                     if at < data.len() {
                         if Instant::now() >= due {
                             let n = 4096.min(data.len() - at);
-                            t.write_at(BytePos::ZERO, &data[at..at + n]);
-                            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+                            let _ = t.feed_slot(
+                                &mut <[u8]>::to_vec(&data[at..at + n]),
+                                BytePos::ZERO,
+                                baud_domain::HostTime::ZERO,
+                            );
                             at += n;
                             due += read_every;
                             dirty = true;
@@ -1047,8 +1050,11 @@ fn main() {
                 // `frame`'s does.
                 if std::env::var("FRAME_BIDI").as_deref() == Ok("explicit") {
                     let bdsm = b"\x1b[8l";
-                    t.write_at(BytePos::ZERO, bdsm);
-                    t.feed(BytePos::ZERO, ReadLen::from_index(bdsm.len()));
+                    let _ = t.feed_slot(
+                        &mut <[u8]>::to_vec(bdsm),
+                        BytePos::ZERO,
+                        baud_domain::HostTime::ZERO,
+                    );
                 }
                 let (styles, mut styles_mem): (Vec<_>, Vec<_>) = (0..Wheel::SETS)
                     .map(|_| g.styles(&t).expect("shared styles"))
@@ -1093,8 +1099,11 @@ fn main() {
                     if at < data.len() {
                         if Instant::now() >= due {
                             let n = 4096.min(data.len() - at);
-                            t.write_at(BytePos::ZERO, &data[at..at + n]);
-                            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+                            let _ = t.feed_slot(
+                                &mut <[u8]>::to_vec(&data[at..at + n]),
+                                BytePos::ZERO,
+                                baud_domain::HostTime::ZERO,
+                            );
                             at += n;
                             due += read_every;
                             dirty = true;
@@ -1114,8 +1123,11 @@ fn main() {
                         if let Some(pair) = caret {
                             if !shown {
                                 let tail = b"\x1b[1 q\x1b[?25h";
-                                t.write_at(BytePos::ZERO, tail);
-                                t.feed(BytePos::ZERO, ReadLen::from_index(tail.len()));
+                                let _ = t.feed_slot(
+                                    &mut <[u8]>::to_vec(tail),
+                                    BytePos::ZERO,
+                                    baud_domain::HostTime::ZERO,
+                                );
                                 shown = true;
                             }
                             r.set_cursor_blink(pair[idle_left % 2]);
@@ -1615,8 +1627,11 @@ the first cpu {:.1}, copy {:.2}",
                             // A block, shown: a recording may end with the
                             // cursor hidden, as btop's does.
                             let tail = b"\x1b[1 q\x1b[?25h";
-                            t.write_at(BytePos::ZERO, tail);
-                            t.feed(BytePos::ZERO, ReadLen::from_index(tail.len()));
+                            let _ = t.feed_slot(
+                                &mut <[u8]>::to_vec(tail),
+                                BytePos::ZERO,
+                                baud_domain::HostTime::ZERO,
+                            );
                             shown = true;
                         }
                         r.set_cursor_blink(pair[idle_left % 2]);
@@ -1637,8 +1652,11 @@ the first cpu {:.1}, copy {:.2}",
                 }
                 if !idle {
                     let n = 4096.min(data.len() - at);
-                    t.write_at(BytePos::ZERO, &data[at..at + n]);
-                    t.feed(BytePos::ZERO, ReadLen::from_index(n));
+                    let _ = t.feed_slot(
+                        &mut <[u8]>::to_vec(&data[at..at + n]),
+                        BytePos::ZERO,
+                        baud_domain::HostTime::ZERO,
+                    );
                     at += n;
                 }
                 // A `FRAME_IMAGES` frame's write, outside the timing: the
@@ -1681,8 +1699,11 @@ the first cpu {:.1}, copy {:.2}",
                     }
                     let was = t.images().generation();
                     for piece in bytes.chunks(4096) {
-                        t.write_at(BytePos::ZERO, piece);
-                        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+                        let _ = t.feed_slot(
+                            &mut <[u8]>::to_vec(piece),
+                            BytePos::ZERO,
+                            baud_domain::HostTime::ZERO,
+                        );
                     }
                     shot = Shot {
                         epoch: match t.images().generation() != was {

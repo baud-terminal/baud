@@ -31,8 +31,11 @@ fn replies(bytes: &[u8]) -> Vec<u8> {
     let ws = support::CORPUS;
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     t.reply().to_vec()
 }
 
@@ -260,8 +263,11 @@ fn sgr_26_is_recorded_but_changes_no_geometry() {
     let mut s = Owned::new(&ws);
     let mut t = Term::new(s.storage(), &ws);
     let bytes = b"\x1b[26mABC";
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index((bytes).len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let (_, col) = t.cursor();
     assert_eq!(
         col,

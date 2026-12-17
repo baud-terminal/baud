@@ -93,10 +93,10 @@ fn one_publish_races_a_take() {
 /// wrote into a slot the parser holds changes them.
 #[test]
 fn the_read_ring_delivers_every_byte_once_in_order() {
-    use baud_domain::{Count, HostTime, ReadLen};
+    use baud_domain::{HostTime, ReadLen, SlotCount};
     use baud_pipeline::{ReadRing, SlotLen};
     loom::model(|| {
-        let ring = ReadRing::new(Count::of(2), SlotLen::new(2).unwrap(), || ()).unwrap();
+        let ring = ReadRing::new(SlotCount::new(2).unwrap(), SlotLen::new(2).unwrap(), || ());
         let (mut read, mut parse) = ring.split();
         let reader = thread::spawn(move || {
             for n in 1..=3u8 {

@@ -1,5 +1,5 @@
 //! **Milliseconds per kitty graphics transmission, end to end**, for note
-//! V's V19 steps 5-6: a full-window picture fed through `Term::feed` as
+//! V's V19 steps 5-6: a full-window picture fed through `Term::feed_slot` as
 //! `kitten icat` sends it and decoded by `Term::decode_step` to completion.
 //!
 //! Two arms from one PNG: `f=100`, the file's own bytes, and `f=32`, its
@@ -14,7 +14,7 @@
 //!
 //!     cargo bench -p baud-bench --bench kitty_image -- <rounds> <reps> <read> <png>
 
-use baud_core::{BytePos, Owned, ReadLen, Term};
+use baud_core::{BytePos, Owned, Term};
 use baud_domain::png::Png;
 use baud_domain::{DecodeBudget, DecodeProgress, ImageBudget, ImagePx, WinSize};
 use std::time::{Duration, Instant};
@@ -103,8 +103,11 @@ fn main() {
             for _ in 0..reps {
                 let start = Instant::now();
                 for piece in stream.chunks(read) {
-                    t.write_at(BytePos::ZERO, piece);
-                    t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+                    let _ = t.feed_slot(
+                        &mut <[u8]>::to_vec(piece),
+                        BytePos::ZERO,
+                        baud_domain::HostTime::ZERO,
+                    );
                 }
                 let fed = Instant::now();
                 let mut n = 0;
@@ -115,8 +118,11 @@ fn main() {
                 hash[a] = fnv(&t);
                 steps[a] = n;
                 assert_eq!(t.images().placements().count(), 1, "stored and placed");
-                t.write_at(BytePos::ZERO, clear);
-                t.feed(BytePos::ZERO, ReadLen::from_index(clear.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(clear),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
                 t.clear_reply();
                 if round > 0 {
                     times[a][0].push(done - start);

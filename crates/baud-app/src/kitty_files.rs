@@ -955,7 +955,7 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use baud_core::{BytePos, Owned, ReadLen, Term, WinSize};
+    use baud_core::{BytePos, Owned, Term, WinSize};
     use baud_domain::{ImageBudget, ImagePx, KittyPastLimit};
     use std::os::fd::AsRawFd;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1050,8 +1050,11 @@ mod tests {
         if let Some(f) = files {
             t.set_kitty_files(Box::leak(Box::new(f)));
         }
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         while t.decode_step(baud_domain::DecodeBudget::ALL) == baud_domain::DecodeProgress::More {}
         let r = t.reply().to_vec();
         let imgs = t.images();
@@ -1612,8 +1615,11 @@ mod tests {
         let mut t = Term::new(owned.storage(), &WS);
         t.set_kitty_files(Box::leak(Box::new(d.files())));
         let s = apc("a=T,i=1,t=f,f=100", bytes_of(&big));
-        t.write_at(BytePos::ZERO, &s);
-        t.feed(BytePos::ZERO, ReadLen::from_index(s.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&s),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(t.reply(), FILE_ERR);
     }
 
@@ -1681,8 +1687,11 @@ mod tests {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
             while let Ok(chunk) = rx.recv_timeout(deadline - std::time::Instant::now()) {
                 seen.extend_from_slice(&chunk);
-                t.write_at(BytePos::ZERO, &chunk);
-                t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(&chunk),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
                 while t.decode_step(baud_domain::DecodeBudget::ALL)
                     == baud_domain::DecodeProgress::More
                 {}
@@ -1757,8 +1766,11 @@ mod tests {
         for &to in cuts.iter().chain([bytes.len()].iter()) {
             let read = &bytes[from..to];
             from = to;
-            t.write_at(BytePos::ZERO, read);
-            t.feed(BytePos::ZERO, ReadLen::from_index(read.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(read),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             while t.decode_step(baud_domain::DecodeBudget::ALL) == baud_domain::DecodeProgress::More
             {
             }

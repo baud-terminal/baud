@@ -1418,7 +1418,7 @@ mod tests {
     /// flagged form fails.
     #[test]
     fn ctrl_d_is_encoded_by_the_core() {
-        use baud_domain::{BytePos, ReadLen, WinSize};
+        use baud_domain::{BytePos, WinSize};
         let ws = WinSize {
             ws_col: 80,
             ws_row: 24,
@@ -1426,8 +1426,11 @@ mod tests {
         let pressed = |first: &[u8], step: Step| {
             let mut owned = baud_core::Owned::new(&ws);
             let mut t = baud_core::Term::new(owned.storage(), &ws);
-            t.write_at(BytePos::ZERO, first);
-            t.feed(BytePos::ZERO, ReadLen::from_index(first.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(first),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             t.clear_reply();
             assert!(t.key(key_event(step).expect("a key")), "encoded");
             t.reply().to_vec()
@@ -1626,7 +1629,7 @@ mod tests {
     /// fifteen more wide ones takes a second row.
     #[test]
     fn each_line_of_hello_is_one_row() {
-        use baud_domain::{BytePos, ReadLen, WinSize};
+        use baud_domain::{BytePos, WinSize};
         let ws = WinSize {
             ws_col: 80,
             ws_row: 24,
@@ -1635,8 +1638,11 @@ mod tests {
             let mut owned = baud_core::Owned::new(&ws);
             let mut t = baud_core::Term::new(owned.storage(), &ws);
             let b = line.as_bytes();
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             t.cursor().0.index() + 1
         };
         for line in HELLO.lines() {

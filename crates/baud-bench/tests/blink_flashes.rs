@@ -23,7 +23,7 @@
 
 use baud_bench::flash::{Census, Flashes, MOST, Rate, Report, Scale};
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, CursorPhase, Damage, PxSize, Renderer, Stack, Target, Theme};
 
@@ -60,8 +60,11 @@ fn count(theme: &Theme, pt: f32, scale: u32, phase: f64, seconds: f64) -> Report
     let mut t = Term::new(owned.storage(), &WS);
     // A blinking block in the middle cell, beside a letter on each side.
     let b = b"\x1b[1 q\x1b[2;2Hab\x1b[2;3H";
-    t.write_at(BytePos::ZERO, b);
-    t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let (w, h) = r.pixel_size();
     let mut census = Census::new(w, h, Scale(scale), Rate(RATE));
     let mut px = vec![0u32; usize::try_from(w.value() * h.value()).unwrap()];

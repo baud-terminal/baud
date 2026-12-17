@@ -41,8 +41,11 @@ fn run(data: &[u8], chunk: usize, room: Option<usize>, f: impl FnOnce(&Term, See
     let mut at = 0;
     while at < data.len() {
         let n = chunk.min(data.len() - at);
-        t.write_at(BytePos::ZERO, &data[at..at + n]);
-        t.feed(BytePos::ZERO, ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&data[at..at + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         at += n;
         if t.clipboard_writes() != last {
             last = t.clipboard_writes();

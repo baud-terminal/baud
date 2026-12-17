@@ -282,8 +282,11 @@ fn a_run_right_of_the_right_margin_wraps_to_the_left_margin() {
             let mut i = 0;
             while i < v.len() {
                 let n = chunk.min(v.len() - i);
-                t.write_at(BytePos::ZERO, &v[i..i + n]);
-                t.feed(BytePos::ZERO, ReadLen::from_index(n));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(&v[i..i + n]),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
                 i += n;
             }
             assert_eq!(support::screen(&t), want_grid, "{text} at chunk {chunk}");
@@ -714,8 +717,11 @@ fn side_margins_are_chunk_invariant() {
         let mut i = 0;
         while i < seq.len() {
             let n = chunk.min(seq.len() - i);
-            t.write_at(BytePos::ZERO, &seq[i..i + n]);
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(&seq[i..i + n]),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             i += n;
         }
         assert_eq!(support::screen(&t), whole, "differed at chunk {chunk}");

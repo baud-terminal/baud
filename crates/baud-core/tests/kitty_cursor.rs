@@ -25,8 +25,11 @@ fn fed(
     let mut t = Term::new(owned.storage(), &ws);
     t.set_cell_size(ImagePx::of(cell.0), ImagePx::of(cell.1));
     for piece in bytes.chunks(read.index()) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         while t.decode_step(baud_domain::DecodeBudget::ALL) == baud_domain::DecodeProgress::More {}
         t.clear_reply();
     }

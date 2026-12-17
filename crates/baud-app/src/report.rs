@@ -243,7 +243,7 @@ impl<T: Moment> Polled<T> {
 mod tests {
     use super::*;
     use crate::config::Osc52;
-    use baud_core::{BytePos, ClipboardBudget, Owned, ReadLen, Term, WinSize};
+    use baud_core::{BytePos, ClipboardBudget, Owned, Term, WinSize};
     use std::time::Instant;
 
     const WS: WinSize = WinSize {
@@ -252,8 +252,11 @@ mod tests {
     };
 
     fn feed(t: &mut Term<'_>, b: &[u8]) {
-        t.write_at(BytePos::ZERO, b);
-        t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(b),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     /// A frame of `rows` dirty rows and `instances` instances, converted

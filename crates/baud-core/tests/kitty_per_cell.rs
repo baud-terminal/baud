@@ -116,8 +116,11 @@ fn place() -> Vec<u8> {
 
 fn feed_reads(t: &mut Term<'_>, bytes: &[u8], read: ReadLen) {
     for chunk in bytes.chunks(read.index()) {
-        t.write_at(BytePos::ZERO, chunk);
-        t.feed(BytePos::ZERO, ReadLen::from_index(chunk.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(chunk),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}
         assert!(t.reply().is_empty(), "q=2: nothing is answered");
     }
@@ -276,8 +279,11 @@ fn the_table_holds_a_placement_for_every_cell_of_the_screen() {
         assert_eq!(t.images().placements().count(), slots, "every cell");
         assert_eq!(t.images().placements_refused, 0);
         let over = format!("\x1b_Ga=p,i={ID},p={},c=1,r=1,C=1\x1b\\", slots + 1);
-        t.write_at(BytePos::ZERO, over.as_bytes());
-        t.feed(BytePos::ZERO, ReadLen::from_index(over.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(over.as_bytes()),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         assert_eq!(
             String::from_utf8_lossy(t.reply()),
             format!(

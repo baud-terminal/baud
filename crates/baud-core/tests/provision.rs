@@ -257,7 +257,11 @@ fn a_terminal_larger_than_its_storage_takes_the_storage_rows() {
     );
     let mut t = Term::new(owned.storage(), &ws!(960, 254));
     assert_eq!(t.geometry().1, held);
-    t.write_at(BytePos::ZERO, b"\x1b[?1049h\x1b[254;1Hx\x1b[?1049l");
+    let _ = t.feed_slot(
+        &mut b"\x1b[?1049h\x1b[254;1Hx\x1b[?1049l".to_vec(),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.geometry().1, held);
 }
 

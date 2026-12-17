@@ -8,7 +8,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, Col, Cols, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Col, Cols, Row, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::{
     Argb, Backdrop, Blend, Damage, Instance, Leaving, PxSize, Renderer, Scrolled, Selection, Span,
@@ -17,8 +17,11 @@ use baud_render::{
 use support::font;
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// The shell's prompt mark: what makes the text above it finished.

@@ -9,7 +9,7 @@ mod support;
 use baud_core::{Owned, Term};
 use baud_domain::{
     BytePos, Chan, Cols, HostTime, ImageAlpha, ImageBudget, ImageMotion, ImagePx, KittyId, Pixel,
-    ReadLen, Rows, WinSize,
+    Rows, WinSize,
 };
 use baud_font::{Face, Px};
 use baud_render::{Blend, Damage, Leaving, LineEdge, PxSize, Renderer, Stack, Target, Theme};
@@ -21,8 +21,11 @@ const WS: WinSize = WinSize {
 };
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 fn renderer<'f, 'a>(faces: &'f [Face<'a>], band: Px, line: Option<LineEdge>) -> Renderer<'f, 'a> {

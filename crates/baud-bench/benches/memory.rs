@@ -12,7 +12,7 @@
 //! another's pages. Banded, the band is the most rows its table holds.
 
 use baud_core::{BandRows, Footprint, Owned, Provision, Term};
-use baud_domain::{BytePos, Depth, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Depth, Rows, WinSize};
 
 fn recording(name: &str) -> Vec<u8> {
     let p = format!(
@@ -24,8 +24,11 @@ fn recording(name: &str) -> Vec<u8> {
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for piece in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
     }
 }

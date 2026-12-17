@@ -1,5 +1,5 @@
-//! Caller-provided storage: the arena bytes come in through, and the cells
-//! they become.
+//! Caller-provided storage: the cells the bytes become, and the arena the
+//! echo's bytes are parsed in.
 //!
 //! **Nothing here allocates.** The core is `no_std` and `alloc`-free: a caller
 //! without an allocator hands in `&'static mut` slices from a linker section.
@@ -26,12 +26,12 @@ use baud_domain::*;
 /// for reads of 1 to 64 bytes and of 4096.
 pub const READ_CHUNK: usize = 4096;
 
-/// The arena the reads land in.
+/// The arena the echo's bytes are parsed in: a key the core draws under SRM
+/// reset ([`Term::key`](crate::Term::key)).
 ///
-/// 1 MiB, from a sweep on `baud-core2`'s ring, where reads advanced through
-/// the arena; it peaked there against a 2 MiB L2. Every caller outside the
-/// tests places each read at `BytePos::ZERO`, so on this core it is a ceiling
-/// on one read rather than a working set, and nothing walks it to re-sweep.
+/// A host read never lands here: it is parsed in its own slot
+/// ([`Term::feed_slot`](crate::Term::feed_slot)). So the arena is a ceiling
+/// on one echo, at its end, rather than a working set.
 pub const ARENA: usize = 1 << 20;
 
 /// The widest grid addressable. A `CSI 8 ; r ; c t` past it is clamped
@@ -93,8 +93,8 @@ pub fn grid_stride(geom: &CacheGeometry, cols: Cols) -> Stride {
 /// `Term` takes this by value and holds the borrows, so there is one lifetime
 /// on the parser rather than a borrow of a borrow.
 pub struct Storage<'b> {
-    /// Bytes as they arrived. A read writes here and the parser reads here;
-    /// nothing copies between.
+    /// The echo's bytes, placed by `Term::write_at` and parsed where they
+    /// lie. A host read is parsed in its own slot and never written here.
     pub(crate) arena: &'b mut [u8],
     /// **Every surface's cells, marks and generations**: the primary's ring
     /// (its rows and the lines behind them, of which the screen is a

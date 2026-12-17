@@ -28,8 +28,11 @@ fn after(bytes: &[u8], read: usize, setup: impl Fn(&mut Term<'_>)) -> (Vec<u8>, 
     let mut t = Term::new(s.storage(), &ws);
     setup(&mut t);
     for piece in bytes.chunks(read) {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let row: String = t.row(Row::from_index(0)).expect("row 0")[..8]
         .iter()
@@ -48,8 +51,11 @@ fn split(bytes: &[u8], at: usize, setup: impl Fn(&mut Term<'_>)) -> (Vec<u8>, St
     let mut t = Term::new(s.storage(), &ws);
     setup(&mut t);
     for piece in [&bytes[..at], &bytes[at..]] {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     let row: String = t.row(Row::from_index(0)).expect("row 0")[..8]
         .iter()
@@ -63,8 +69,11 @@ fn split(bytes: &[u8], at: usize, setup: impl Fn(&mut Term<'_>)) -> (Vec<u8>, St
 
 /// Feed `bytes` before the case, as DECSCL to a level.
 fn level(t: &mut Term<'_>, bytes: &[u8]) {
-    t.write_at(BytePos::ZERO, bytes);
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// Level 2 with seven-bit controls, `CSI 62 ; 1 " p`.

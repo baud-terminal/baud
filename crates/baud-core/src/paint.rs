@@ -308,7 +308,7 @@ pub(crate) struct Paint<'a, 'b, M: crate::bands::BandMode = crate::bands::OneBan
     /// **At the start of a read it is past every column, `MAX_COLS`, not the
     /// row's extent**: too high is only slower, so the writes on the read's
     /// first row take the repairing path until the cursor changes rows. The
-    /// extent, read in `Term::feed` and passed in, was the same screen and
+    /// extent, read in `Term::feed_slot` and passed in, was the same screen and
     /// cost `cat` 4.4% at the same instructions retired; a constant, as the
     /// zero was, reads 1-2% below the parent there with the ranges
     /// overlapping.
@@ -419,9 +419,9 @@ const _: () = assert!(
 );
 
 impl<'a, 'b, M: crate::bands::BandMode> Paint<'a, 'b, M> {
-    /// **One destructure, one view.** `arena` and `vp` are different fields of
-    /// the same `Storage`, so splitting the single `&mut` is what lets a run be
-    /// blitted straight out of the arena with no copy in between.
+    /// **One destructure, one view.** The read's bytes, `src`, come in beside
+    /// the `Storage` (the caller's slot, or the core's arena on the echo), so
+    /// a run is blitted straight out of them with no copy in between.
     ///
     /// One borrow per field it needs, and a config struct would defeat the
     /// purpose: this file measures `Cold` carried by value against `Cold`
@@ -449,9 +449,10 @@ impl<'a, 'b, M: crate::bands::BandMode> Paint<'a, 'b, M> {
         title_len: ByteLen,
         icon_len: ByteLen,
         link: LinkId,
+        src: &'a [u8],
     ) -> Paint<'a, 'b, M> {
         let Storage {
-            arena,
+            arena: _,
             depth,
             surfaces,
             cells3,
@@ -518,7 +519,7 @@ impl<'a, 'b, M: crate::bands::BandMode> Paint<'a, 'b, M> {
         let mut tmpl = M::lend(tmpl.reborrow(), style_log.band_slots());
         M::at(&mut tmpl, style_log.band());
         Paint {
-            arena,
+            arena: src,
             #[cfg(feature = "cell-table")]
             cells3,
             tmpl,
@@ -3264,7 +3265,7 @@ impl<'a, 'b, M: crate::bands::BandMode> Paint<'a, 'b, M> {
 }
 
 /// What moved the cursor down a line ([`Paint::line_feed`]): a byte the
-/// host sent, `LF` or `FF`, read back from the arena only when autoprint
+/// host sent, `LF` or `FF`, read back from the read's bytes only when autoprint
 /// needs the line's ending; `VT` with no line tabulation stop after it; or
 /// no byte at all, `OSC 133`'s fresh line, which prints nothing.
 #[derive(Clone, Copy, PartialEq, Eq)]

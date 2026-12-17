@@ -63,8 +63,11 @@ enum Lend {
 /// finish any deferred decode.
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for c in bytes.chunks(READ_CHUNK) {
-        t.write_at(BytePos::ZERO, c);
-        t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(c),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         t.clear_reply();
     }
     while t.decode_step(DecodeBudget::ALL) == DecodeProgress::More {}

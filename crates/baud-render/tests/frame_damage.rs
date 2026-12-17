@@ -9,8 +9,7 @@
 use baud_core::{NCLUSTER, Owned, Term};
 use baud_domain::{
     BytePos, ClusterSlot, ClusterStore, Codepoint, Cols, Content, CursorChange, DirtyRows,
-    FrameDamage, OverlayChanges, PackedCell, ReadLen, Row, RowExtent, Rows, Seal, WholeWhy,
-    WinSize,
+    FrameDamage, OverlayChanges, PackedCell, Row, RowExtent, Rows, Seal, WholeWhy, WinSize,
 };
 use baud_font::{Face, Px};
 use baud_render::cell_frame::{self, CellFrame, CellInputs, CellParts, build_with};
@@ -39,8 +38,11 @@ const HIDE: &[u8] = b"\x1b[?25l";
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for c in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, c);
-        t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(c),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

@@ -19,9 +19,7 @@
 //! joins be found again stays owed until a rejoin of every window row ends.
 
 use baud_core::{BidiSupport, Owned, Term};
-use baud_domain::{
-    BytePos, Codepoint, Col, Content, PackedCell, ReadLen, Row, Rows, WinSize, Wrap,
-};
+use baud_domain::{BytePos, Codepoint, Col, Content, PackedCell, Row, Rows, WinSize, Wrap};
 use baud_render::{BidiWork, Changes, Joins, LaidSeal, Rejoin, Reorder, Written};
 
 const WS: WinSize = WinSize {
@@ -31,8 +29,11 @@ const WS: WinSize = WinSize {
 const ROWS: u64 = 10;
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// Forty columns of digits and spaces: no strong letter.

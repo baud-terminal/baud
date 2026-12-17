@@ -89,8 +89,11 @@ fn fed(set: Setup, pieces: &[&[u8]], f: &dyn Fn(&mut Term<'_>)) {
         t.set_default_colors(ColorWord::from_rgb(fg), ColorWord::from_rgb((0, 0, 0)));
     }
     for p in pieces {
-        t.write_at(BytePos::ZERO, p);
-        t.feed(BytePos::ZERO, ReadLen::from_index(p.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(p),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     f(&mut t);
 }

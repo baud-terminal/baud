@@ -19,7 +19,7 @@
 //! row by row (`a_paragraph_cut_at_a_right_margin_inside_the_screen_is_drawn_row_by_row`).
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, PackedCell, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, PackedCell, Row, Rows, WinSize};
 use baud_render::Reorder;
 
 const WS: WinSize = WinSize {
@@ -28,8 +28,11 @@ const WS: WinSize = WinSize {
 };
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// Twenty Hebrew letters: the whole width of margins 11 to 30.

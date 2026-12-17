@@ -12,7 +12,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, PackedCell, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Cols, PackedCell, Row, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{Blend, Damage, DrawnRows, PxSize, Renderer, Reorder, Stack, Theme, WordWrap};
 use support::{Canvas, font};
@@ -30,8 +30,11 @@ const BIG: WinSize = WinSize {
 
 fn feed(t: &mut Term<'_>, bytes: &[u8]) {
     for c in bytes.chunks(4096) {
-        t.write_at(BytePos::ZERO, c);
-        t.feed(BytePos::ZERO, ReadLen::from_index(c.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(c),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 }
 

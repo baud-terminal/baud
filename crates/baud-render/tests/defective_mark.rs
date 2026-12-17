@@ -12,7 +12,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Col, PackedCell, ReadLen, Row, Rows};
+use baud_domain::{BytePos, Col, PackedCell, Row, Rows};
 use baud_font::Face;
 use baud_render::{Damage, Grain, Scrolled, Selection, Span, copy_for_shader};
 use support::{Canvas, WS, font, paint, renderer};
@@ -21,8 +21,11 @@ fn frame(faces: &[Face<'_>], bytes: &str) -> Vec<u32> {
     let mut r = renderer(faces);
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let mut c = Canvas::for_renderer(&r);
     paint(&mut r, &mut t, &mut c, Damage::Full);
     c.pixels
@@ -55,8 +58,11 @@ fn a_mark_after_a_control_copies_as_the_mark() {
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let bytes = "ab\x00\u{301}c";
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let view = t.viewport();
     let at = |c: usize| {
         Span::cell(
@@ -78,8 +84,11 @@ fn the_shader_copy_names_a_no_break_space_for_the_marks_cell() {
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let bytes = "ab\x00\u{301}";
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let src: Vec<PackedCell> = t.row(Row::ZERO).expect("a row")[..3].to_vec();
     let mut dst = src.clone();
     copy_for_shader(&t, &src, &mut dst);

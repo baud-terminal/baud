@@ -35,7 +35,7 @@
 
 use baud_bench::flash::{Census, Flashes, Outcome, Rate, Scale};
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Chan, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Chan, Cols, Rows, WinSize};
 use baud_font::{Face, Px};
 use baud_render::{
     Argb, Blend, Damage, FaceRole, FaceStyle, PxSize, Renderer, SplashLook, SplashPhase, Stack,
@@ -87,8 +87,11 @@ fn draw(theme: &Theme, phases: &[Option<SplashPhase>]) -> (Vec<Vec<u32>>, (Px, P
     let mut owned = Owned::new(&WS);
     let mut t = Term::new(owned.storage(), &WS);
     let hide = b"\x1b[?25l";
-    t.write_at(BytePos::ZERO, hide);
-    t.feed(BytePos::ZERO, ReadLen::from_index(hide.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(hide),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let (w, h) = r.pixel_size();
     let mut px = vec![0u32; usize::try_from(w.value() * h.value()).unwrap()];
     let mut frames = Vec::with_capacity(phases.len());

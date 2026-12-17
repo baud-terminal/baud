@@ -12,7 +12,7 @@
 mod support;
 
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Codepoint, Col, Content, PackedCell, ReadLen, Row, Rows, WinSize};
+use baud_domain::{BytePos, Codepoint, Col, Content, PackedCell, Row, Rows, WinSize};
 use baud_render::{Changes, CursorSide, Mirrored, Rejoin, Reorder, Written};
 
 const WS: WinSize = WinSize {
@@ -21,8 +21,11 @@ const WS: WinSize = WinSize {
 };
 
 fn feed(t: &mut Term<'_>, bytes: &str) {
-    t.write_at(BytePos::ZERO, bytes.as_bytes());
-    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes.as_bytes()),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 /// Row `r` as drawn after `bytes`, BDSM set first: each cell's character,

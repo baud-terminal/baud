@@ -21,7 +21,7 @@
 
 use baud_bench::flash::{Census, Flashes, Outcome, Rate, Scale};
 use baud_core::{Owned, Term};
-use baud_domain::{BytePos, Cols, ReadLen, Rows, WinSize};
+use baud_domain::{BytePos, Cols, Rows, WinSize};
 use baud_font::Face;
 use baud_render::{
     Blend, Damage, PxSize, Renderer, SLIDE_S, ScreenSlide, Stack, Target, Theme, Toward,
@@ -39,8 +39,11 @@ const RATE: u32 = 60;
 const FADE_FRAMES: u16 = 9;
 
 fn feed(t: &mut Term<'_>, b: &[u8]) {
-    t.write_at(BytePos::ZERO, b);
-    t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
 }
 
 #[derive(Clone, Copy, Debug)]

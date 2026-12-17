@@ -34,8 +34,11 @@ fn state_of(pieces: &[&[u8]]) -> State {
     let mut s = Owned::new(&WS);
     let mut t = Term::new(s.storage(), &WS);
     for piece in pieces {
-        t.write_at(BytePos::ZERO, piece);
-        t.feed(BytePos::ZERO, ReadLen::from_index(piece.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(piece),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
     (
         support::screen(&t),

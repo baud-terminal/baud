@@ -11,3 +11,4 @@ build = "build.rs"
 
 [dependencies]
 baud-core = { path = "../baud-core", features = ["alloc"] }
+baud-domain = { workspace = true }

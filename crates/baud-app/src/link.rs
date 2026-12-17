@@ -3270,7 +3270,7 @@ mod tests {
     /// row reads a spot.
     #[test]
     fn the_status_row_is_no_spot() {
-        use baud_domain::{BytePos, ReadLen, WinSize};
+        use baud_domain::{BytePos, WinSize};
         let ws = WinSize {
             ws_col: 20,
             ws_row: 6,
@@ -3285,8 +3285,11 @@ mod tests {
             link,
         ]
         .concat();
-        t.write_at(BytePos::ZERO, &bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         let rows = t.view(t.window_back()).rows();
         assert!(t.status_line().is_some(), "the status line is shown");
         let status = Row::from_index(rows.index());
@@ -4256,7 +4259,7 @@ mod tests {
     // --- The click, over a real grid -----------------------------------
 
     use baud_core::Owned;
-    use baud_domain::{BytePos, ReadLen, WinSize};
+    use baud_domain::{BytePos, WinSize};
 
     const WS: WinSize = WinSize {
         ws_col: 20,
@@ -4264,8 +4267,11 @@ mod tests {
     };
 
     fn feed(t: &mut Term<'_>, bytes: &[u8]) {
-        t.write_at(BytePos::ZERO, bytes);
-        t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(bytes),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
     }
 
     fn spot(scrolled: Scrolled, row: Row, col: Col) -> Spot {

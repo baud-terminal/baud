@@ -1586,7 +1586,7 @@ mod flow {
     /// is made false. The text already on the screen keeps its widths.
     #[test]
     fn a_saved_ambiguous_width_reaches_the_core_at_once() {
-        use baud_domain::{AmbiguousWidth, BytePos, ReadLen};
+        use baud_domain::{AmbiguousWidth, BytePos};
         let d = Dir::new("flow-ambiguous");
         let cfg = d.at("config.toml");
         std::fs::write(&cfg, "font_size = 13\n").unwrap();
@@ -1616,8 +1616,11 @@ mod flow {
             old.join_spacing_marks,
         );
         let feed = |t: &mut baud_core::Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         // U+00B1 is East Asian Ambiguous.
         feed(&mut term, "\u{b1}".as_bytes());
@@ -1634,7 +1637,7 @@ mod flow {
     /// its columns.
     #[test]
     fn a_saved_join_spacing_marks_reaches_the_core_at_once() {
-        use baud_domain::{BytePos, ReadLen, SpacingMarks};
+        use baud_domain::{BytePos, SpacingMarks};
         let d = Dir::new("flow-spacing-marks");
         let cfg = d.at("config.toml");
         std::fs::write(&cfg, "font_size = 13\n").unwrap();
@@ -1670,8 +1673,11 @@ mod flow {
             old.join_spacing_marks,
         );
         let feed = |t: &mut baud_core::Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         // कि: KA and VOWEL SIGN I, a spacing mark.
         feed(&mut term, "कि".as_bytes());
@@ -1690,7 +1696,7 @@ mod flow {
     /// macOS's glass and appearance and Linux's contrast, is the drivers'.
     #[test]
     fn a_saved_theme_file_reaches_the_core_and_a_programs_colours_stay() {
-        use baud_domain::{BytePos, ReadLen};
+        use baud_domain::BytePos;
         let d = Dir::new("flow-theme");
         let cfg = d.at("config.toml");
         std::fs::create_dir(d.at("themes")).unwrap();
@@ -1713,8 +1719,11 @@ mod flow {
         let mut owned = baud_core::Owned::new(&ws);
         let mut term = baud_core::Term::new(owned.storage(), &ws);
         let feed = |t: &mut baud_core::Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         // The theme files read; what they leave unset is said, and baud's.
         let halves_of = |c: &Config| {

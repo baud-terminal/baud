@@ -33,8 +33,11 @@ fn row_n(bytes: &[u8], chunk: usize, cols: usize, y: usize) -> String {
     let mut i = 0;
     while i < bytes.len() {
         let n = chunk.min(bytes.len() - i);
-        t.write_at(BytePos::from_index(0), &bytes[i..i + n]);
-        t.feed(BytePos::from_index(0), ReadLen::from_index(n));
+        let _ = t.feed_slot(
+            &mut <[u8]>::to_vec(&bytes[i..i + n]),
+            BytePos::ZERO,
+            baud_domain::HostTime::ZERO,
+        );
         i += n;
     }
     let w = t.stride().index();
@@ -176,8 +179,11 @@ fn reply_to(bytes: &[u8]) -> Vec<u8> {
     };
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
-    t.write_at(BytePos::from_index(0), bytes);
-    t.feed(BytePos::from_index(0), ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     t.reply().to_vec()
 }
 
@@ -224,12 +230,18 @@ fn a_reply_survives_until_it_is_cleared() {
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
     let q = b"\x1b[c";
-    t.write_at(BytePos::from_index(0), q);
-    t.feed(BytePos::from_index(0), ReadLen::from_index(q.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(q),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(t.reply(), b"\x1b[?1;2c");
     // A second read that says nothing must not erase what is owed.
-    t.write_at(BytePos::from_index(0), b"x");
-    t.feed(BytePos::from_index(0), ReadLen::from_index(1));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(b"x"),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     assert_eq!(
         t.reply(),
         b"\x1b[?1;2c",
@@ -248,8 +260,11 @@ fn after(bytes: &[u8]) -> (Vec<u8>, bool, bool, bool, bool, bool) {
     };
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
-    t.write_at(BytePos::from_index(0), bytes);
-    t.feed(BytePos::from_index(0), ReadLen::from_index(bytes.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(bytes),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     (
         t.reply().to_vec(),
         t.cursor_keys_application(),
@@ -369,8 +384,11 @@ fn shrinking_after_a_scroll_does_not_panic() {
     for i in 0..60 {
         prog.extend_from_slice(format!("row{i}\r\n").as_bytes());
     }
-    t.write_at(BytePos::ZERO, &prog);
-    t.feed(BytePos::ZERO, ReadLen::from_index(prog.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(&prog),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     // A live rotation, which is what makes this case reachable at all --
     // read through `row`, which applies it without undoing it.
     assert_ne!(t.rotation().index(), 0, "the screen has scrolled");
@@ -460,16 +478,22 @@ fn a_resize_while_parked_restores_the_primary_whole() {
     let mut owned = Owned::new(&ws);
     let mut t = Term::new(owned.storage(), &ws);
     let prog = b"PRIMARY TEXT THAT COMES BACK CLIPPED\x1b[?1049hALT";
-    t.write_at(BytePos::ZERO, prog);
-    t.feed(BytePos::ZERO, ReadLen::from_index(prog.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(prog),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let narrow = WinSize {
         ws_row: 12,
         ws_col: 20,
     };
     assert_eq!(t.resize(&narrow), Resized::Ok);
     let back = b"\x1b[?1049l";
-    t.write_at(BytePos::ZERO, back);
-    t.feed(BytePos::ZERO, ReadLen::from_index(back.len()));
+    let _ = t.feed_slot(
+        &mut <[u8]>::to_vec(back),
+        BytePos::ZERO,
+        baud_domain::HostTime::ZERO,
+    );
     let w = t.stride().index();
     let vp = t.viewport();
     let text: String = vp[..20]

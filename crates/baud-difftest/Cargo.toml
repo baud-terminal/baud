@@ -12,6 +12,7 @@ publish = false
 # `src/lib.rs` is empty.
 [dev-dependencies]
 baud-core = { path = "../baud-core", features = ["alloc"] }
+baud-domain = { workspace = true }
 # From crates.io rather than a sibling checkout, for the reason `multibench`'s
 # manifest already records: the absolute path it carried
 # (`/home/<user>/t/alacritty/alacritty_terminal`) made this crate unbuildable on

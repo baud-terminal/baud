@@ -610,7 +610,7 @@ mod tests {
     /// the cursor with no soft reset -- the region scrolls the text up.
     #[test]
     fn a_held_windows_line_goes_below_a_blank_row() {
-        use baud_core::{BytePos, Owned, ReadLen, Term};
+        use baud_core::{BytePos, Owned, Term};
         use baud_domain::{Col, WinSize};
         let ws = WinSize {
             ws_col: 60,
@@ -619,8 +619,11 @@ mod tests {
         let mut store = Owned::new(&ws);
         let mut t = Term::new(store.storage(), &ws);
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         // A scroll region of rows 2-3, the program's last words on its foot
         // and a new line after them, and reverse video and insert mode left
@@ -714,7 +717,7 @@ mod tests {
     /// colours -- the box is the selection's, which is no page's amber.
     #[test]
     fn a_held_line_is_drawn_in_bauds_pair_on_every_page() {
-        use baud_core::{BytePos, Owned, ReadLen, Term};
+        use baud_core::{BytePos, Owned, Term};
         use baud_domain::{Chan, WinSize};
         use baud_render::{Blend, Damage, Pair, PxSize, Renderer, Stack, Target, Theme};
         let ws = WinSize {
@@ -733,8 +736,11 @@ mod tests {
             let mut store = Owned::new(&ws);
             let mut t = Term::new(store.storage(), &ws);
             let feed = |t: &mut Term<'_>, b: &[u8]| {
-                t.write_at(BytePos::ZERO, b);
-                t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(b),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             };
             feed(
                 &mut t,
@@ -834,7 +840,7 @@ mod tests {
     #[test]
     fn a_plain_held_line_is_drawn_in_the_default_rendition() {
         use crate::config::{HeldLook, MessageHeld, MessagePlace};
-        use baud_core::{BytePos, Owned, ReadLen, Term};
+        use baud_core::{BytePos, Owned, Term};
         use baud_domain::WinSize;
         use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Target, Theme};
         let ws = WinSize {
@@ -854,8 +860,11 @@ mod tests {
             let mut store = Owned::new(&ws);
             let mut t = Term::new(store.storage(), &ws);
             for b in [screen, then] {
-                t.write_at(BytePos::ZERO, b);
-                t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+                let _ = t.feed_slot(
+                    &mut <[u8]>::to_vec(b),
+                    BytePos::ZERO,
+                    baud_domain::HostTime::ZERO,
+                );
             }
             let (cols, rows) = t.geometry();
             let mut r = Renderer::new(
@@ -932,7 +941,7 @@ mod tests {
     #[test]
     fn a_copys_words_at_the_bar_hide_the_line_until_they_go() {
         use crate::config::{HeldLook, MessageHeld, MessagePlace};
-        use baud_core::{BytePos, Owned, ReadLen, Term};
+        use baud_core::{BytePos, Owned, Term};
         use baud_domain::WinSize;
         use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Target, Theme};
         let ws = WinSize {
@@ -951,8 +960,11 @@ mod tests {
             let mut store = Owned::new(&ws);
             let mut t = Term::new(store.storage(), &ws);
             let b = b"\x1b[?25l$ hx missing.md\r\n";
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
             let mut r = Renderer::new(
                 Stack::new(&faces).expect("a stack"),
                 PxSize::of(14.0).expect("a size"),
@@ -1268,7 +1280,7 @@ mod tests {
     #[test]
     fn a_plain_held_line_draws_as_the_line_written_into_the_cells() {
         use crate::config::{HeldLook, MessageHeld, MessagePlace};
-        use baud_core::{BytePos, Owned, ReadLen, Term};
+        use baud_core::{BytePos, Owned, Term};
         use baud_domain::WinSize;
         use baud_render::{Blend, Damage, PxSize, Renderer, Stack, Target, Theme};
         let ws = WinSize {
@@ -1282,8 +1294,11 @@ mod tests {
         };
         let faces = [baud_font::Face::parse(crate::embedded::REGULAR.bytes).expect("the face")];
         let feed = |t: &mut Term<'_>, b: &[u8]| {
-            t.write_at(BytePos::ZERO, b);
-            t.feed(BytePos::ZERO, ReadLen::from_index(b.len()));
+            let _ = t.feed_slot(
+                &mut <[u8]>::to_vec(b),
+                BytePos::ZERO,
+                baud_domain::HostTime::ZERO,
+            );
         };
         for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
             let draw = |into_cells: bool| -> (Vec<u32>, usize, usize, usize) {
