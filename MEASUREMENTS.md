@@ -5932,3 +5932,56 @@ are.
 **What would have proven this wrong:** `cmp` reading the two arms
 identical (a vacuous A/B), the `%ymm` movemask absent from the avx2 binary,
 or `cells_written` differing between arms. None did.
+
+## The counter gate's build path, Linux x86_64, 2026-12-16
+
+The counter gate (`tools/scripts/perf-gate.sh`) builds its benches in the
+path of the recordings they read, and the path's name, as well as its
+length, moves the binary's layout. These are the figures read of one code
+at more than one build path, on the Threadripper host above, rustc
+1.101.0-nightly 249c1e4e3, through the gate's own runs. They are what was
+read across these paths, not a bound for any two. No reading here moves a
+miss figure by more than 0.751%. Every tree's gate builds at one path, the
+main checkout's `target/perf-gate/src`, where the baselines are read.
+
+**One commit at two paths of one length.** f28db1186, built at the main
+checkout's `target/perf-gate/src` (A) and at its `target/drift-bis/src` (B),
+each with its own cargo target beside it; B is a `git archive` of the
+commit. A's tree also held the gate's own change and uncommitted `baud-app`
+edits, which only the `turn` entries build.
+
+* ingest (6 entries) and sniff (4): every figure equal at A and B.
+* turn (4): `Ir` equal. The `D1mw` bands moved by up to 10 misses
+  (turn.less d1-64 [4175,4185] at A, [4167,4176] at B), which A's `baud-app`
+  edits may account for.
+* frame (6) and cells (6): every figure below moved, `Ir` by up to 0.020%
+  (cells.cat-1-full) and `D1mw` by up to 0.751% (cells.cat-1-incremental at
+  d1-128). Each entry's `Ir` is one count, and each `D1mw` one figure:
+
+| entry | Ir at A | Ir at B | B against A | d1-64 D1mw at A | at B | B against A | d1-128 D1mw at A | at B | B against A |
+|---|---|---|---|---|---|---|---|---|---|
+| cells.btop-1-full-cells | 169958762 | 169961970 | +0.002% | 130892 | 130694 | -0.151% | 71214 | 71291 | +0.108% |
+| cells.btop-1-incremental-cells | 90637362 | 90637401 | +0.000% | 130698 | 130571 | -0.097% | 71328 | 71131 | -0.276% |
+| cells.cat-1-full-cells | 268291823 | 268239074 | -0.020% | 335854 | 337054 | +0.357% | 209632 | 210497 | +0.413% |
+| cells.cat-1-incremental-cells | 268574978 | 268555453 | -0.007% | 338832 | 337846 | -0.291% | 211775 | 210185 | -0.751% |
+| cells.yes-1-1-incremental-cells | 137419257 | 137418967 | -0.000% | 171045 | 170958 | -0.051% | 90584 | 90583 | -0.001% |
+| cells.yes-3-1-incremental-cells | 47311402 | 47311112 | -0.001% | 62299 | 62303 | +0.006% | 32918 | 32930 | +0.036% |
+| frame.btop-1-full | 3541556481 | 3541558864 | +0.000% | 10640227 | 10641372 | +0.011% | 5335576 | 5338502 | +0.055% |
+| frame.btop-1-incremental | 730244869 | 730247466 | +0.000% | 2113972 | 2114746 | +0.037% | 1068412 | 1069242 | +0.078% |
+| frame.cat-1-full | 3573492301 | 3573495226 | +0.000% | 10847292 | 10838467 | -0.081% | 5595385 | 5586134 | -0.165% |
+| frame.cat-1-incremental | 3528553997 | 3528556566 | +0.000% | 10618853 | 10614551 | -0.041% | 5484206 | 5481651 | -0.047% |
+| frame.yes-1-1-incremental | 108794154 | 108793630 | -0.000% | 409066 | 409035 | -0.008% | 207298 | 207445 | +0.071% |
+| frame.yes-3-1-incremental | 51065791 | 51065259 | -0.001% | 267759 | 267791 | +0.012% | 134885 | 135049 | +0.122% |
+
+**One entry at two paths of other lengths and names.** image-whole.icat,
+read on two commits of one branch, dca8d869dabd~1 and d0206f23277b, whose
+measured function runs the same instructions: `Ir` 1,512,908,724 at both.
+A is an issue tree's `target/perf-gate/src`, and B a check copy's,
+`target/image-codec-carry/perf/target/perf-gate/src` in the main checkout.
+An ingest-kind entry's `D1mw` is a band over the heap plants:
+
+| figure | at A | at B | B against A |
+|---|---|---|---|
+| Ir | 1512908724 | 1512908724 | equal |
+| d1-64 D1mw band | [522235,522237] | [522228,522230] | 7 misses lower, -0.001% |
+| d1-128 D1mw band | [258076,258078] | [258067,258069] | 9 misses lower, -0.003% |

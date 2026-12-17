@@ -97,12 +97,12 @@
 #     and the bench copy runs as `./<bench>` so its path is the same length
 #     wherever the gate runs.
 #
-# Ir is then the same in any checkout for the ingest, turn and sniff
-# entries. The frame and cells entries' Ir moves with the build path's
-# name as well as its length: two paths of one commit read up to 0.020%
-# apart, below every `Ir` threshold. The simulated miss counts follow the
-# same layout, so a checkout builds at one path of its own (below), and
-# its miss figures compare with figures read at that path.
+# Ir is then the same at any build path for the ingest, turn and sniff
+# entries. The frame and cells entries' Ir and miss counts move with the
+# build path's name as well as its length: MEASUREMENTS.md, "The gate's
+# build path", has each figure read across these paths. So every tree
+# builds at one path, the main checkout's (below), where the baselines are
+# read.
 #
 # `PERF_GATE_PLANT=<entry>,<counter>,<misses>[;...]` adds that many to the
 # measured figure before it is checked and says "planted";
@@ -307,26 +307,54 @@ fi
 
 # --- the build ---------------------------------------------------------------
 
-# **Every tree builds at one path.** The benches compile in the path of the
-# recordings they read (`CARGO_MANIFEST_DIR`), and a path of another name or
-# length moves the binary's layout: the simulated miss counts follow it by a
-# few percent on the small entries. So the tree's files (tracked, and new ones
-# git does not ignore) are copied, times kept, to `target/perf-gate/src`,
-# and the benches are built there, with `target/perf-gate/target` kept
-# between runs. The copy is a snapshot: an edit made to the checkout while
-# the benches build does not reach the measured binaries. It is the run's
-# own, removed when this script exits, and a copy a killed run left is
-# removed before the next one copies.
+# **Every tree builds at one path, the main checkout's.** The benches compile
+# in the path of the recordings they read (`CARGO_MANIFEST_DIR`), and a path
+# of another name or length moves the binary's layout, and the simulated miss
+# counts with it: MEASUREMENTS.md, "The gate's build path", has what was read
+# across these paths. So the tree's files (tracked, and new ones git does not
+# ignore) are copied to the main checkout's `target/perf-gate/src`, and the
+# benches are built there, with `target/perf-gate/target` kept between runs.
+# The baselines are read at that place, so every tree's figures, the merge
+# queue's among them, are like for like with them.
 #
-# **The merge queue's judge runs the gate in its merge tree**, whose path is
-# not the one the baselines were read at, so its miss figures there are not
-# like for like with them: a `D1mw` red there is read again at the
-# baselines' path before any figure is pinned again.
+# The main checkout is the work tree of the repository's common git dir,
+# which every worktree of the repository shares. A check's own copy of a
+# tree, a repository of its own that git ignores inside a work tree's
+# `target/`, builds where that work tree builds.
 #
-# **One run holds the place at a time.** A second run on the same place
-# waits for the first to exit, so neither replaces the other's tree or
-# binaries mid-measurement. The lock is held until this script exits.
-tree=$root/target/perf-gate
+# The copy is a snapshot: an edit made to the tree while the benches build
+# does not reach the measured binaries. It is the run's own, removed when
+# this script exits, and a copy a killed run left is removed before the next
+# one copies.
+#
+# **A file's time is when the place first held its content.** cargo takes a
+# source older than its last build as built, and the trees that share the
+# place hold one file at other times. So `target/perf-gate/built` keeps each
+# file's hash and that time: a file whose hash it holds keeps its time, and
+# any other takes the run's start. A binary is rebuilt exactly when a file
+# it was built from changed.
+#
+# **One run holds the place at a time.** A run from any tree waits for the
+# one before it to exit, so neither replaces the other's tree or binaries
+# mid-measurement. The lock is held until this script exits.
+here=$root
+while :; do
+  common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir) || {
+    echo "perf-gate: FAIL: $here is in no git repository"
+    exit 1
+  }
+  checkout=${common%/.git}
+  [ "$checkout" != "$common" ] || {
+    echo "perf-gate: FAIL: the common git dir $common is not a checkout's .git"
+    exit 1
+  }
+  outer=${checkout%/target/*}
+  if [ "$outer" = "$checkout" ] || ! git -C "$outer" check-ignore -q "$checkout" 2>/dev/null; then
+    break
+  fi
+  here=$outer
+done
+tree=$checkout/target/perf-gate
 kept=${PERF_GATE_KEEP:-$root/target/perf-gate.failed}
 mkdir -p "$tree"
 exec 9>"$tree.lock"
@@ -334,11 +362,29 @@ if ! flock -n 9; then
   echo "perf-gate: another run holds $tree; waiting for it to finish"
   flock 9
 fi
+echo "perf-gate: building at $tree/src"
 rm -rf "$tree/src"
 trap 'rm -rf "$work" "$tree/src"' EXIT
 mkdir -p "$tree/src"
 git -C "$root" ls-files -z --cached --others --exclude-standard |
   tar --null -C "$root" -T - -cf - | tar -C "$tree/src" -xf -
+start=$(date +%s)
+(cd "$tree/src" && find . -type f -print0 | xargs -0 -r sha256sum) >"$work/hashes"
+# sha256sum starts the line of a name it escapes with a backslash.
+if ! awk 'substr($0, 1, 1) == "\\" || index($0, "\t") { exit 1 }' "$work/hashes"; then
+  echo "perf-gate: FAIL: a file name in the tree holds a tab, a newline or a backslash"
+  exit 1
+fi
+touch "$tree/built"
+awk -F'\t' -v OFS='\t' -v start="$start" '
+  FILENAME == ARGV[1] { hash[$3] = $1; at[$3] = $2; next }
+  { h = substr($0, 1, 64); p = substr($0, 67); print h, (hash[p] == h ? at[p] : start), p }' \
+  "$tree/built" "$work/hashes" >"$work/built"
+cp "$work/built" "$tree/built"
+cut -f2 "$work/built" | sort -u | while read -r t; do
+  awk -F'\t' -v t="$t" '$2 == t { print $3 }' "$work/built" |
+    (cd "$tree/src" && xargs -d '\n' -r touch -m -d "@$t" --)
+done
 
 # Each bench a gate names, built once a set of features and copied out, so an
 # entry runs the binary its own features built: `<bench>` with none,

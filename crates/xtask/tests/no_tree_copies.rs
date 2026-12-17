@@ -11,6 +11,13 @@
 //! environment, a function's argument or a command's output does not
 //! resolve, and fails: the scripts refuse those destinations by not having
 //! them.
+//!
+//! One destination outside `<root>/target/` passes: the gate's shared build
+//! place, `<checkout>/target/perf-gate/src`, where `<checkout>` is the main
+//! checkout, read from git as the work tree of the repository's common git
+//! dir (`$(git rev-parse --path-format=absolute --git-common-dir)` with
+//! `/.git` taken off its end). Every tree's gate builds there, so every
+//! tree's figures are read at one path.
 
 use std::collections::HashMap;
 use std::fs;
@@ -28,6 +35,14 @@ const KNOWN: [(&str, &str); 1] = [("tools/scripts/check-fresh-shell.sh", "420a97
 
 /// What `<root>` resolves to while a destination is read.
 const ROOT: &str = "<root>";
+
+/// What the repository's common git dir resolves to: the main checkout's
+/// `.git`.
+const COMMON_GIT_DIR: &str = "<checkout>/.git";
+
+/// The one destination outside `<root>/target/` that passes: the gate's
+/// build place in the main checkout, shared by every tree.
+const SHARED_GATE_PLACE: &str = "<checkout>/target/perf-gate/src";
 
 /// One copy of the tree whose destination is not inside the build folder.
 #[derive(Debug, PartialEq, Eq)]
@@ -283,7 +298,20 @@ impl Script {
                     .chars()
                     .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                     .collect();
-                part = self.var(&name, depth)?;
+                let values = self.var(&name, depth)?;
+                // `${name%<suffix>}` with a literal suffix: each value with
+                // that suffix taken off its end, when it ends with it.
+                part = match inner[name.len()..].strip_prefix('%') {
+                    Some(suffix)
+                        if !suffix.is_empty() && !suffix.contains(['%', '$', '*', '?', '[']) =>
+                    {
+                        values
+                            .into_iter()
+                            .map(|v| v.strip_suffix(suffix).map(str::to_owned).unwrap_or(v))
+                            .collect()
+                    }
+                    _ => values,
+                };
                 rest = &after[end + 1..];
             } else if let Some(after) = rest.strip_prefix('$') {
                 let n = after
@@ -338,6 +366,25 @@ impl Script {
                 match t.as_slice() {
                     [template] => self.resolve(template, depth + 1),
                     _ => Err(format!("$({inner}) is placed by TMPDIR")),
+                }
+            }
+            // `git [-C <dir>] rev-parse --path-format=absolute
+            // --git-common-dir`, exactly: the common git dir of whichever
+            // repository holds <dir>, which is its main checkout's `.git`.
+            Some("git") => {
+                let tail = match w.get(1).map(String::as_str) {
+                    Some("-C") => w.get(3..),
+                    _ => w.get(1..),
+                };
+                match tail {
+                    Some([sub, format, dir])
+                        if sub == "rev-parse"
+                            && format == "--path-format=absolute"
+                            && dir == "--git-common-dir" =>
+                    {
+                        Ok(vec![COMMON_GIT_DIR.to_owned()])
+                    }
+                    _ => Err(format!("$({inner}) is a command's output")),
                 }
             }
             _ => Err(format!("$({inner}) is a command's output")),
@@ -457,25 +504,31 @@ fn outside(rel: &str, text: &str) -> Vec<Outside> {
                 .all(|p| [ROOT, "<root>/", "<root>/."].contains(&p.as_str()))
         })
     };
-    let check =
-        |line: NonZeroUsize, what: &'static str, dest: Option<&String>, out: &mut Vec<Outside>| {
-            let why = match dest {
-                None => Some("no destination: the working directory".to_owned()),
-                Some(d) => match script.resolve(d, 0) {
-                    Err(why) => Some(format!("{d}: {why}")),
-                    Ok(alts) => alts
-                        .iter()
-                        .find(|p| {
-                            !p.strip_prefix("<root>/target/")
+    let check = |line: NonZeroUsize,
+                 what: &'static str,
+                 dest: Option<&String>,
+                 out: &mut Vec<Outside>| {
+        let why = match dest {
+            None => Some("no destination: the working directory".to_owned()),
+            Some(d) => match script.resolve(d, 0) {
+                Err(why) => Some(format!("{d}: {why}")),
+                Ok(alts) => alts
+                    .iter()
+                    .find(|p| {
+                        p.as_str() != SHARED_GATE_PLACE
+                            && !p
+                                .strip_prefix("<root>/target/")
                                 .is_some_and(|r| !r.is_empty() && !r.split('/').any(|s| s == ".."))
-                        })
-                        .map(|p| format!("{d} is {p}, outside <root>/target/")),
-                },
-            };
-            if let Some(why) = why {
-                out.push(Outside { line, what, why });
-            }
+                    })
+                    .map(|p| {
+                        format!("{d} is {p}, outside <root>/target/ and not {SHARED_GATE_PLACE}")
+                    }),
+            },
         };
+        if let Some(why) = why {
+            out.push(Outside { line, what, why });
+        }
+    };
     let mut out = Vec::new();
     for (line, text) in &lines {
         let w = words(text);
@@ -658,6 +711,12 @@ git archive -o /tmp/x.tar HEAD
 rsync -a "$root/" /tmp/copy
 cp -R "$root" "$root/target/../copy"
 tar -C "$root" -cf - . | tar -C /tmp/t -x
+common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
+checkout=${common%/.git}
+git ls-files -z | tar --null -T - -cf - | tar -C "$checkout/target/perf-gate/src" -xf -
+git ls-files -z | tar --null -T - -cf - | tar -C "$checkout/target/other" -xf -
+git ls-files -z | tar --null -T - -cf - | tar -C "$checkout/target/perf-gate/src/x" -xf -
+git ls-files -z | tar --null -T - -cf - | tar -C "$common/target/perf-gate/src" -xf -
 "#;
     let got: Vec<(usize, &str)> = outside("tools/scripts/planted.sh", planted)
         .iter()
@@ -675,6 +734,9 @@ tar -C "$root" -cf - . | tar -C /tmp/t -x
             (27, "rsync of the root"),
             (28, "cp of the root"),
             (29, "a tar of the root into tar"),
+            (33, "the tree's files into tar"),
+            (34, "the tree's files into tar"),
+            (35, "the tree's files into tar"),
         ]
     );
     let why: Vec<String> = outside("tools/scripts/planted.sh", planted)
@@ -688,6 +750,10 @@ tar -C "$root" -cf - . | tar -C /tmp/t -x
     );
     assert!(
         why[2].contains("$TMPDIR comes from the environment"),
+        "{why:?}"
+    );
+    assert!(
+        why[9].contains("is <checkout>/target/other, outside <root>/target/ and not <checkout>/target/perf-gate/src"),
         "{why:?}"
     );
     let moved = planted.replace("/../..\" || exit 1", "\" || exit 1");

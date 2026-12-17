@@ -33,8 +33,8 @@
 # The tree (its tracked files and the new ones git does not ignore, as the
 # gate copies them) is copied to `target/perf-gate-controls/run/tree`, and
 # the bench changes are made there, never here. The gate runs in that copy
-# and builds at its `target/perf-gate`, so the baseline and every control
-# build at one path. The copy is the run's own: one run holds the place at
+# and builds where every tree's gate builds, the main checkout's
+# `target/perf-gate`, so the baseline and every control build at one path. The copy is the run's own: one run holds the place at
 # a time, a copy a killed run left is removed before the next one copies,
 # and the copy is removed when this script exits, after its logs are kept
 # in `target/perf-gate-controls/logs/<time>`, whose path is printed. Exits
