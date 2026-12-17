@@ -755,13 +755,13 @@ impl<M: crate::bands::BandMode> Paint<'_, '_, M> {
             .iter()
             .position(|&b| b == b';')
             .map_or(&rest[rest.len()..], |i| &rest[i + 1..]);
-        let whole = match cut {
-            crate::logging::Body::Cut => {
-                &fields[..fields.iter().rposition(|&b| b == b';').unwrap_or(0)]
-            }
-            crate::logging::Body::Whole => fields,
+        let seen = match cut {
+            crate::logging::Body::Cut => ShellTokenHash::in_mark_clipped(
+                &fields[..fields.iter().rposition(|&b| b == b';').unwrap_or(0)],
+            ),
+            crate::logging::Body::Whole => ShellTokenHash::in_mark(fields),
         };
-        let token = TokenSeen::of(self.cold.shell_token, ShellTokenHash::in_mark(whole));
+        let token = TokenSeen::of(self.cold.shell_token, seen);
         let runs = match mark {
             Semantic::OutputStart(c) => {
                 self.cold.command_lines.bump();

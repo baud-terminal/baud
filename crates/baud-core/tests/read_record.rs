@@ -9,8 +9,8 @@
 mod support;
 use baud_core::*;
 use baud_domain::{
-    BytePos, CommandRuns, LineIdx, MarkBack, MarkLen, Rows, ShellTokenHash, ShellTokenHex,
-    TokenSeen, WinSize,
+    BytePos, CommandRuns, LineIdx, MarkBack, MarkLen, Rows, Semantic, ShellTokenHash,
+    ShellTokenHex, TokenSeen, WinSize,
 };
 
 const WS: WinSize = WinSize {
@@ -447,6 +447,42 @@ fn a_cut_command_line_names_only_whole_words() {
     );
     let got = marks_of(Held::Token, b"", late.as_bytes())[0];
     assert_eq!((got.3, got.4), (TokenSeen::Other, CommandRuns::Here));
+}
+
+/// **Quoting a `cmdline=` value leaves open ends at a whole mark's next `;`
+/// and runs to a cut mark's end, read as the mark's own `CommandStart`
+/// reads it**:
+/// with the window's token held, the shell's `C` whose line leaves a `'`
+/// open before its `baud_token=` is `Shells`, and the same options cut at
+/// `OSC_MAX` keep the token inside the line, `Other`; each verdict is the
+/// one `CommandStart::token` gives, from `Semantic::parse` whole and
+/// `Semantic::parse_clipped` cut. Named break: read a cut mark's options
+/// as a whole mark's (`mark_recorded` calling `ShellTokenHash::in_mark`
+/// for a cut body) -- the cut mark is `Shells`.
+#[test]
+fn an_open_quote_ends_at_a_whole_marks_semicolon_and_runs_to_a_cuts_end() {
+    let t = core::str::from_utf8(TOKEN).expect("ascii");
+    let long = format!("133;C;cmdline='a;baud_token={t};{}", "p".repeat(OSC_MAX));
+    let whole = &long[..long.rfind(';').expect("a ;")];
+    let of_c = |mark: Semantic<'_>| match mark {
+        Semantic::OutputStart(c) => TokenSeen::of(Some(token()), c.token()),
+        other => panic!("{other:?}"),
+    };
+    for (body, want, seen) in [
+        (
+            whole,
+            TokenSeen::Shells,
+            of_c(Semantic::parse(&whole.as_bytes()[4..])),
+        ),
+        (
+            long.as_str(),
+            TokenSeen::Other,
+            of_c(Semantic::parse_clipped(&long.as_bytes()[4..OSC_MAX])),
+        ),
+    ] {
+        let got = marks_of(Held::Token, b"", format!("\x1b]{body}\x07").as_bytes())[0];
+        assert_eq!((got.3, seen), (want, want), "{body:.40}");
+    }
 }
 
 /// **A change of columns renumbers the primary's lines, a change of height

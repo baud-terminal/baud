@@ -701,6 +701,8 @@ const _: baud_domain::SearchLines = baud_domain::SearchLines {
 const _: fn(&baud_domain::ShellTokenHex) -> baud_domain::ShellTokenHash =
     baud_domain::ShellTokenHash::of;
 const _: fn(&[u8]) -> Option<baud_domain::ShellTokenHash> = baud_domain::ShellTokenHash::in_mark;
+const _: fn(&[u8]) -> Option<baud_domain::ShellTokenHash> =
+    baud_domain::ShellTokenHash::in_mark_clipped;
 // TokenSeen, CommandRuns, ELSEWHERE, CommandStart, MarkOpen, MarkLen, MarkBack
 const _: [baud_domain::TokenSeen; 3] = [
     baud_domain::TokenSeen::Absent,

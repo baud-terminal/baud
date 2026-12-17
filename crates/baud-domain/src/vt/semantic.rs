@@ -216,8 +216,9 @@ pub struct PromptOptions<'a> {
 }
 
 impl<'a> PromptOptions<'a> {
-    /// Every option read from the `;`-separated fields after the letter.
-    fn of(fields: &'a [u8]) -> PromptOptions<'a> {
+    /// Every option read from the `;`-separated fields after the letter, of
+    /// a mark whole or cut as `tail` says.
+    fn of(fields: &'a [u8], tail: Tail) -> PromptOptions<'a> {
         let mut o = PromptOptions {
             kind: PromptKind::Initial,
             redraw: None,
@@ -227,7 +228,7 @@ impl<'a> PromptOptions<'a> {
             move_keys: None,
             aid: Aid::EMPTY,
         };
-        for (name, v) in named(fields) {
+        for (name, v) in named(fields, tail) {
             match name {
                 b"k" => o.kind = kind(v).unwrap_or(o.kind),
                 b"redraw" => {
@@ -350,7 +351,7 @@ impl<'a> Semantic<'a> {
             b"C" => CommandRuns::of(fields),
             _ => CommandRuns::Nothing,
         };
-        Semantic::of(letter, fields, runs)
+        Semantic::of(letter, fields, runs, Tail::Whole)
     }
 
     /// **The mark named by the bytes after `133;`, cut at the bound**: its
@@ -363,24 +364,24 @@ impl<'a> Semantic<'a> {
             b"C" => CommandRuns::of_clipped(fields),
             _ => CommandRuns::Nothing,
         };
-        Semantic::of(letter, whole, runs)
+        Semantic::of(letter, whole, runs, Tail::Cut)
     }
 
-    /// The mark of `letter` with the whole options `fields`, a `C` naming
-    /// `runs`.
-    fn of(letter: &[u8], fields: &'a [u8], runs: CommandRuns) -> Semantic<'a> {
+    /// The mark of `letter` with the whole options `fields` of a mark whole
+    /// or cut as `tail` says, a `C` naming `runs`.
+    fn of(letter: &[u8], fields: &'a [u8], runs: CommandRuns, tail: Tail) -> Semantic<'a> {
         match letter {
             b"L" => Semantic::FreshLine,
-            b"A" => Semantic::Command(Opener::FreshLineNewPrompt, PromptOptions::of(fields)),
-            b"N" => Semantic::Command(Opener::NewCommand, PromptOptions::of(fields)),
-            b"P" => Semantic::Prompt(PromptOptions::of(fields).kind),
+            b"A" => Semantic::Command(Opener::FreshLineNewPrompt, PromptOptions::of(fields, tail)),
+            b"N" => Semantic::Command(Opener::NewCommand, PromptOptions::of(fields, tail)),
+            b"P" => Semantic::Prompt(PromptOptions::of(fields, tail).kind),
             b"B" => Semantic::Input(InputEnd::AtMark),
             b"I" => Semantic::Input(InputEnd::AtEndOfLine),
             b"C" => Semantic::OutputStart(CommandStart {
                 runs,
-                token: ShellTokenHash::in_mark(fields),
+                token: ShellTokenHash::in_options(fields, tail),
             }),
-            b"D" => Semantic::CommandDone(done(fields)),
+            b"D" => Semantic::CommandDone(done(fields, tail)),
             _ => Semantic::Other,
         }
     }
@@ -396,7 +397,8 @@ fn letter_of(rest: &[u8]) -> (&[u8], &[u8]) {
 
 /// `D [; exit-code options]`: the first field is the code when it is an
 /// integer, as Ghostty reads it, and an option otherwise.
-fn done(fields: &[u8]) -> Done {
+/// The mark is whole or cut as `tail` says.
+fn done(fields: &[u8], tail: Tail) -> Done {
     let (first, rest) = match fields.iter().position(|&b| b == b';') {
         Some(i) => (&fields[..i], &fields[i + 1..]),
         None => (fields, &fields[fields.len()..]),
@@ -408,7 +410,7 @@ fn done(fields: &[u8]) -> Done {
         err: None,
         aid: Aid::EMPTY,
     };
-    for (name, v) in named(options) {
+    for (name, v) in named(options, tail) {
         match name {
             b"err" => {
                 d.err = Some(match v {
@@ -426,8 +428,8 @@ fn done(fields: &[u8]) -> Done {
 
 /// The `name=value` fields of `s` ([`options`]); a field with no `=` names
 /// nothing.
-fn named(s: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
-    options(s).filter_map(|f| {
+fn named(s: &[u8], tail: Tail) -> impl Iterator<Item = (&[u8], &[u8])> {
+    options(s, tail).filter_map(|f| {
         let eq = f.iter().position(|&b| b == b'=')?;
         Some((&f[..eq], &f[eq + 1..]))
     })
@@ -439,13 +441,16 @@ fn named(s: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
 /// except a `cmdline=` value, one shell word as `printf %q` gives it
 /// (`[[source: kitty-shell-integration]]`), which spells a `;` of the
 /// command line after a `\` or inside quoting: that option ends at the
-/// first `;` outside its quoting ([`option_at`]). `cmdline_url=` escapes
-/// its `;` as `%3B`, so a `;` there separates. Every `;` that separates
-/// starts one more option, an empty one after a last `;`.
-fn options(s: &[u8]) -> impl Iterator<Item = &[u8]> {
+/// first `;` outside its quoting ([`option_at`]). A value whose quoting a
+/// whole mark leaves open is no such word, and ends at its first `;`; in a
+/// mark cut as `tail` says, the cut left it open, and it runs to the end.
+/// `cmdline_url=` escapes its `;` as `%3B`, so a `;` there separates.
+/// Every `;` that separates starts one more option, an empty one after a
+/// last `;`.
+fn options(s: &[u8], tail: Tail) -> impl Iterator<Item = &[u8]> {
     let mut rest = Some(s);
     core::iter::from_fn(move || {
-        let (option, after) = option_at(rest?);
+        let (option, after) = option_at(rest?, tail);
         rest = after;
         Some(option)
     })
@@ -464,8 +469,10 @@ enum Quoting {
 /// The option `s` starts with, and what follows the `;` that ends it,
 /// none when it runs to the end of `s`: at the first `;`, or for a
 /// `cmdline=` value at the first `;` not after a `\` and not inside
-/// `'...'`, `"..."` or `$'...'`. Quoting left open runs to the end.
-fn option_at(s: &[u8]) -> (&[u8], Option<&[u8]>) {
+/// `'...'`, `"..."` or `$'...'`. Quoting open at the end of `s` runs to
+/// the end when `tail` says the mark was cut there, and otherwise the
+/// option ends at its first `;`.
+fn option_at(s: &[u8], tail: Tail) -> (&[u8], Option<&[u8]>) {
     let value = s.strip_prefix(b"cmdline=");
     let mut i = s.len() - value.map_or(s.len(), <[u8]>::len);
     let mut inside = Quoting::Out;
@@ -484,8 +491,13 @@ fn option_at(s: &[u8]) -> (&[u8], Option<&[u8]>) {
             _ => (inside, i + 1),
         };
     }
-    match s.get(i) {
-        Some(_) => (&s[..i], s.get(i + 1..)),
+    let end = match (s.get(i), inside, tail) {
+        (Some(_), ..) => Some(i),
+        (None, Quoting::Out, _) | (None, _, Tail::Cut) => None,
+        (None, _, Tail::Whole) => s.iter().position(|&b| b == b';'),
+    };
+    match end {
+        Some(i) => (&s[..i], s.get(i + 1..)),
         None => (s, None),
     }
 }
@@ -619,12 +631,34 @@ impl ShellTokenHash {
         ShellTokenHash(h)
     }
 
-    /// **The token a mark's options carry**: the first `baud_token=` option
-    /// with a value, hashed when that value spells a token; none when there
-    /// is no such option or its value is not sixteen hex digits. `options`
-    /// is what follows the mark's letter, no more than its whole options.
+    /// **The token a whole mark's options carry**: the first `baud_token=`
+    /// option with a value, hashed when that value spells a token; none
+    /// when there is no such option or its value is not sixteen hex digits.
+    /// `options` is what follows the mark's letter, no more than its whole
+    /// options; a `cmdline=` value whose quoting is left open ends at its
+    /// first `;` ([`options`]).
     pub fn in_mark(options: &[u8]) -> Option<ShellTokenHash> {
-        named(options)
+        ShellTokenHash::in_options(options, Tail::Whole)
+    }
+
+    /// As [`ShellTokenHash::in_mark`], for the options of a mark cut at the
+    /// bound: a `cmdline=` value whose quoting is open runs to the end,
+    /// since the cut opened it.
+    ///
+    /// ```
+    /// use baud_domain::{ShellTokenHash, ShellTokenHex};
+    /// let hex = ShellTokenHex::parse(b"0123456789abcdef").expect("a token");
+    /// let options = b"cmdline='a;baud_token=0123456789abcdef";
+    /// assert_eq!(ShellTokenHash::in_mark(options), Some(ShellTokenHash::of(&hex)));
+    /// assert_eq!(ShellTokenHash::in_mark_clipped(options), None);
+    /// ```
+    pub fn in_mark_clipped(options: &[u8]) -> Option<ShellTokenHash> {
+        ShellTokenHash::in_options(options, Tail::Cut)
+    }
+
+    /// The token of a mark's options, the mark whole or cut as `tail` says.
+    fn in_options(options: &[u8], tail: Tail) -> Option<ShellTokenHash> {
+        named(options, tail)
             .find(|(name, v)| *name == b"baud_token" && !v.is_empty())
             .and_then(|(_, v)| ShellTokenHex::parse(v))
             .map(|t| ShellTokenHash::of(&t))
@@ -730,8 +764,8 @@ pub enum CommandRuns {
     Replaced,
 }
 
-/// Whether a command line, or a word of it, reached the bound it was cut
-/// at.
+/// Whether a mark, a command line, or a word of it, reached the bound it
+/// was cut at.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tail {
     Whole,
@@ -816,7 +850,7 @@ impl CommandRuns {
 /// carries one, its last option cut where `tail` says.
 fn command_of(fields: &[u8], tail: Tail) -> CommandRuns {
     let mut at = 0;
-    for f in options(fields) {
+    for f in options(fields, tail) {
         at += f.len() + 1;
         let line_tail = match at > fields.len() {
             true => tail,
@@ -1593,6 +1627,85 @@ mod tests {
         assert_eq!(
             CommandRuns::of_clipped(b"cmdline=ls;aid=12"),
             CommandRuns::Here
+        );
+    }
+
+    /// **A whole mark's `cmdline=` value that leaves its quoting open ends
+    /// at its first `;`**, as any other option does, so the options after
+    /// it are read -- a `C`'s `baud_token=` after an open `'`, `"` or `$'`,
+    /// an `A`'s `aid=`, a `D`'s `err=` -- and quoting that closes still
+    /// holds its `;`. Named break:
+    /// run open quoting to the end of a whole mark too -- the token, `aid=`
+    /// and `err=` go unread.
+    #[test]
+    fn a_whole_marks_open_quote_ends_at_its_first_semicolon() {
+        let token = ShellTokenHex::parse(b"0123456789abcdef").map(|t| ShellTokenHash::of(&t));
+        assert!(token.is_some(), "the control token parses");
+        for rest in [
+            &b"C;cmdline='a;baud_token=0123456789abcdef"[..],
+            b"C;cmdline=\"a;baud_token=0123456789abcdef",
+            b"C;cmdline=$'a;baud_token=0123456789abcdef",
+        ] {
+            match Semantic::parse(rest) {
+                Semantic::OutputStart(c) => {
+                    assert_eq!(c.token(), token, "{}", rest.escape_ascii())
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(
+            ShellTokenHash::in_mark(b"cmdline='a;baud_token=0123456789abcdef"),
+            token,
+            "a whole mark's options"
+        );
+        assert_eq!(opts(b"A;cmdline='x;aid=7").aid, Aid::of(b"7"));
+        assert_eq!(
+            status(b"D;1;cmdline='x;err=CANCEL", Ran::Output),
+            ExitStatus::Cancelled
+        );
+        assert_eq!(
+            ShellTokenHash::in_mark(b"cmdline='a;baud_token=0123456789abcdef'"),
+            None,
+            "the control: closed quoting holds its ;"
+        );
+    }
+
+    /// **A cut mark's `cmdline=` value whose quoting is open runs to the
+    /// cut**: the cut opened it, so what follows a `;` inside it is the
+    /// command line's -- no `baud_token=`, `aid=` or `err=` -- and a token
+    /// before the line is read. Named break: end open quoting at its first
+    /// `;` in a cut mark too -- the token inside the line is read.
+    #[test]
+    fn a_cut_marks_open_quote_runs_to_the_cut() {
+        let token = ShellTokenHex::parse(b"0123456789abcdef").map(|t| ShellTokenHash::of(&t));
+        assert!(token.is_some(), "the control token parses");
+        for (mark, want) in [
+            (
+                Semantic::parse_clipped(b"C;cmdline='a;baud_token=0123456789abcdef;x"),
+                None,
+            ),
+            (
+                Semantic::parse_clipped(b"C;baud_token=0123456789abcdef;cmdline='a;x"),
+                token,
+            ),
+        ] {
+            match mark {
+                Semantic::OutputStart(c) => assert_eq!(c.token(), want, "{mark:?}"),
+                other => panic!("{other:?}"),
+            }
+        }
+        match Semantic::parse_clipped(b"A;cmdline='x;aid=7;k") {
+            Semantic::Command(_, o) => assert_eq!(o.aid, Aid::EMPTY),
+            other => panic!("{other:?}"),
+        }
+        match Semantic::parse_clipped(b"D;1;cmdline='x;err=CANCEL;e") {
+            Semantic::CommandDone(d) => assert_eq!(d.err, None),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            ShellTokenHash::in_mark_clipped(b"cmdline='a;baud_token=0123456789abcdef"),
+            None,
+            "a cut mark's options"
         );
     }
 
