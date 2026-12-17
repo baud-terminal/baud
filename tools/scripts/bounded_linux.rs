@@ -11,6 +11,7 @@
 //! bounded-linux run -- COMMAND...         make the run's scope, `enter` it, and wait
 //! bounded-linux enter -- COMMAND...       inside that scope: leaf `main`, then COMMAND
 //! bounded-linux leaf MIB -- PROGRAM...    a bounded leaf of the run's own, then PROGRAM
+//! bounded-linux starter-unit CGROUP       the unit a run started there is bound to, for the tests
 //! ```
 //!
 //! `enter` and `leaf` end in `exec`, so the pid, the output and the status are
@@ -21,8 +22,10 @@
 //! make, and systemd removes them with the scope. `OOMPolicy=continue`, so a
 //! leaf's kill ends that test alone and the run goes on. `--collect`, so a
 //! failed run leaves no unit loaded. `BindsTo=` the unit the run was started
-//! from, so a stop of that unit stops the run too: the scope takes the run out
-//! of its starter's cgroup, and a kill of that cgroup would no longer reach it.
+//! from, where that is a unit of the user's own systemd (none from a login's
+//! session scope, which is the system's), so a stop of that unit stops the run
+//! too: the scope takes the run out of its starter's cgroup, and a kill of that
+//! cgroup would no longer reach it.
 //! That is why `run` waits rather than execs: its own process stays in the
 //! starter's unit, which would otherwise be left empty when the starter execs
 //! its way into the run, and end, and stop the run as it starts.
@@ -101,12 +104,21 @@ impl Cgroup {
                 .is_some_and(|rest| rest.starts_with('/'))
     }
 
-    /// The nearest systemd unit this cgroup lies in: the last component that
-    /// names a scope or a service.
+    /// The nearest unit of the user's own systemd this cgroup lies in: the
+    /// last component below `user@<uid>.service` that names a scope or a
+    /// service. None for a cgroup outside it, such as a login's
+    /// `session-<n>.scope` or a system service: those are units of the
+    /// system's manager, and a user's scope bound to one is refused.
     fn unit(&self) -> Option<&str> {
-        self.0
-            .rsplit('/')
+        let components: Vec<&str> = self.0.split('/').collect();
+        let manager = components
+            .iter()
+            .position(|c| c.starts_with("user@") && c.ends_with(".service"))?;
+        components[manager + 1..]
+            .iter()
+            .rev()
             .find(|c| c.ends_with(".scope") || c.ends_with(".service"))
+            .copied()
     }
 
     /// One write to a file of this cgroup's, opened without creating it: the
@@ -348,6 +360,13 @@ fn main() -> ExitCode {
         ["run", "--", ..] => run(&args[2..]),
         ["enter", "--", ..] => enter(&args[2..]),
         ["leaf", mib, "--"] => leaf(mib, &args[3..]),
+        ["starter-unit", cgroup] => {
+            let starter = Cgroup::named(cgroup);
+            if let Some(unit) = starter.as_ref().and_then(Cgroup::unit) {
+                println!("{unit}");
+            }
+            ExitCode::SUCCESS
+        }
         _ => refused("usage: bounded-linux run|enter -- COMMAND... | leaf MIB -- PROGRAM..."),
     }
 }

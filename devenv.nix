@@ -250,9 +250,11 @@ in
   # `test:features` checks each arm alone, which is how an arm is used.
   scripts.dev-test.exec = ''
     echo "Running tests..."
-    "$DEVENV_ROOT/tools/scripts/bounded" --run -- env RUSTFLAGS="-D warnings" cargo nextest run --release --no-fail-fast ${scope}; a=$?
-    RUSTFLAGS="-D warnings" cargo test --release --doc ${scope}; b=$?
-    [ "$a" -eq 0 ] && [ "$b" -eq 0 ]
+    "$DEVENV_ROOT/tools/scripts/bounded" --run -- bash -c ${lib.escapeShellArg ''
+      RUSTFLAGS="-D warnings" cargo nextest run --release --no-fail-fast ${scope}; a=$?
+      RUSTFLAGS="-D warnings" cargo test --release --doc ${scope}; b=$?
+      [ "$a" -eq 0 ] && [ "$b" -eq 0 ]
+    ''}
   '';
 
   scripts.dev-fmt.exec = ''
@@ -310,9 +312,11 @@ in
     # caught by the same gap and fixed only for itself.
     cargo check --quiet --all-targets ${scope} || { echo "FAILED: check"; exit 1; }
     echo "=== test ==="
-    "$DEVENV_ROOT/tools/scripts/bounded" --run -- env RUSTFLAGS="-D warnings" cargo nextest run --release --cargo-quiet --no-fail-fast ${scope}; a=$?
-    RUSTFLAGS="-D warnings" cargo test --release --quiet --doc ${scope}; b=$?
-    [ "$a" -eq 0 ] && [ "$b" -eq 0 ] || { echo "FAILED: test"; exit 1; }
+    "$DEVENV_ROOT/tools/scripts/bounded" --run -- bash -c ${lib.escapeShellArg ''
+      RUSTFLAGS="-D warnings" cargo nextest run --release --cargo-quiet --no-fail-fast ${scope}; a=$?
+      RUSTFLAGS="-D warnings" cargo test --release --quiet --doc ${scope}; b=$?
+      [ "$a" -eq 0 ] && [ "$b" -eq 0 ]
+    ''} || { echo "FAILED: test"; exit 1; }
     echo "=== bare metal ==="
     cargo build --release --quiet -p baud-core --target ${bareTarget} || { echo "FAILED: bare"; exit 1; }
     echo "=== linux ==="

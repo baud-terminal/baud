@@ -1153,6 +1153,59 @@ fn a_start_sweeps_the_leaves_of_tests_that_ended() {
     assert_eq!(leaves, "1", "leaves left after {STARTS} starts in turn");
 }
 
+/// The Linux half's built copy, built by starting a run once.
+#[cfg(target_os = "linux")]
+fn the_linux_half() -> PathBuf {
+    let scratch = Scratch::new();
+    let mut command = Command::new(the_script());
+    command.args(["--run", "--", "true"]).env_remove(RUN_SCOPE);
+    let ended = Running::start(command, &scratch).end(LIMIT);
+    assert_eq!(ended.status.code(), Some(0), "{}", ended.err_text());
+    the_script()
+        .parent()
+        .expect("the script's directory")
+        .join("../../target/bounded/bounded-linux")
+}
+
+/// **A run is bound only to a unit of the user's own systemd.** The run's
+/// scope is the user's, and a scope bound to a unit the user's manager does
+/// not run is refused, so the run would never start: a login's
+/// `session-<n>.scope` and a system service are the system's. A starter there
+/// gets a run bound to nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_run_is_bound_only_to_a_unit_of_the_users_own_systemd() {
+    if !has_runs_slice() {
+        eprintln!("skipped: no user runs.slice here");
+        return;
+    }
+    let linux = the_linux_half();
+    let bound_to = |cgroup: &str| {
+        let out = Command::new(&linux)
+            .args(["starter-unit", cgroup])
+            .output()
+            .expect("the Linux half");
+        assert!(out.status.success(), "{cgroup}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    let user = "/user.slice/user-1000.slice/user@1000.service";
+    for (starter, unit) in [
+        (
+            format!("{user}/runs.slice/team-run-a-1.scope"),
+            "team-run-a-1.scope",
+        ),
+        (
+            format!("{user}/app.slice/an-app.service/its-own"),
+            "an-app.service",
+        ),
+        ("/user.slice/user-1000.slice/session-3.scope".to_owned(), ""),
+        ("/system.slice/a-daemon.service".to_owned(), ""),
+        (user.to_owned(), ""),
+    ] {
+        assert_eq!(bound_to(&starter), unit, "a run started in {starter}");
+    }
+}
+
 /// A systemd unit name no other start of this binary takes.
 #[cfg(target_os = "linux")]
 fn a_unit_of_its_own() -> String {

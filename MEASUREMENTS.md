@@ -4811,13 +4811,15 @@ counted peak: the sampled run built in an issue tree, whose target/ that tree's 
 
 AMD Ryzen Threadripper 9980X, 188 GiB, 128 threads, Linux 7.3.7, NixOS. Taken on de4da107d with this section's
 change applied. One whole-workspace `cargo nextest run --release --workspace`, started as one run,
-`tools/scripts/bounded --run --`, through `team run --needs 27G`, the release build already in `target/`. Each test
-binary ran in a leaf cgroup of the run's scope. `/proc/meminfo` was read before the run, at its end inside the run,
-and 5 s after its scope ended; the leaves were counted in the scope's folder at the end.
+`tools/scripts/bounded --run --`, through `team run --needs 27G`, over a `target/` that held an earlier release
+build. Each test binary ran in a leaf cgroup of the run's scope. `/proc/meminfo` was read before the run, at its end
+inside the run, and 5 s after its scope ended; the leaves were counted in the scope's folder at the end.
 
 **Each start sweeping the leaves of tests that ended**, as committed: 9,852 tests passed and 115 were skipped, and 2
 leaves were left at the end. Percpu read 588,800 kB before, 419,328 kB at the end and 400,384 kB after: no growth.
-Slab read 12,969,060, 12,949,080 and 13,650,840 kB. The run scope's `memory.peak`, page cache included: 9.01 GiB.
+Slab read 12,969,060, 12,949,080 and 13,650,840 kB. The run scope's `memory.peak`, page cache included: 9.01 GiB. The
+run spent 565 s in its scope against nextest's 224 s; cargo ran quiet, so what it built in the rest is not known, and
+the peak may hold a build.
 
 **No sweep, the leaves kept to the scope's end**, an earlier build of the same change: 9,850 tests and 11,173 leaves
 at the end, one for each start, two list starts for each test binary and one for each test. Percpu rose from 413,696
