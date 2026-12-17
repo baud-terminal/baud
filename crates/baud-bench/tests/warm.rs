@@ -88,13 +88,16 @@ fn a_build_is_named_by_its_environment() {
 }
 
 /// A stand-in for team's `team run`, first on the build's PATH: it writes its
-/// words to `team.args` in the scene's folder, one a line, waits while
-/// `team.hold` is there, as a run waits for room, and then runs what follows
-/// the first `--`, as an admitted run does. No test of the warm build waits on
-/// the machine's own admission.
+/// words to `team.args` in the scene's folder, one a line, and its pid to
+/// `team.pid`, waits while `team.hold` is there, as a run waits for room, and
+/// then runs what follows the first `--` as its child and waits for it. A
+/// signal ends the stand-in alone and leaves that child running, the shape
+/// least kind to `warm.sh build`, which has to stop the whole build all the
+/// same. No test of the warm build waits on the machine's own admission.
 const TEAM_STAND_IN: &str = "#!/bin/sh
 dir=${0%/*}
 printf '%s\\n' \"$@\" >\"$dir/../team.args\"
+echo $$ >\"$dir/../team.pid\"
 while [ -e \"$dir/../team.hold\" ]; do
   sleep 0.05
 done
@@ -102,11 +105,21 @@ while [ \"$#\" -gt 0 ]; do
   word=$1
   shift
   if [ \"$word\" = -- ]; then
-    exec \"$@\"
+    \"$@\" &
+    wait \"$!\"
+    exit \"$?\"
   fi
 done
 exit 2
 ";
+
+/// How long a scene waits for a step of its build: a start, a line, a pid.
+#[cfg(target_os = "linux")]
+const SCENE_WAITS: Duration = Duration::from_secs(120);
+
+/// How long a scene waits between two reads of what it waits for.
+#[cfg(target_os = "linux")]
+const BETWEEN_READS: Duration = Duration::from_millis(50);
 
 /// A copy of the scripts in a folder of its own, `warm.sh build` running a
 /// fake build in it under the real `tools/scripts/bounded`, with
@@ -525,9 +538,13 @@ fn on_linux_a_signal_to_the_builds_group_stops_the_whole_build() {
     );
     assert_eq!(scene.refused(), []);
     assert_eq!(status.code(), Some(TERM_STATUS), "{status:?}");
+    // Both `build`s say so: the one the signal came to, and the one `team
+    // run` started, which ended on its own and was not killed.
     let out = read(&scene.dir.join("build.out"));
-    assert!(
-        out.contains(&format!("warm: the build ended with status {TERM_STATUS}")),
+    assert_eq!(
+        out.matches(&format!("warm: the build ended with status {TERM_STATUS}"))
+            .count(),
+        2,
         "{out}"
     );
 }
@@ -630,20 +647,43 @@ fn on_linux_a_build_runs_at_nice_19_and_idle_io() {
 #[cfg(target_os = "linux")]
 const WARM_NEED: &str = "14G";
 
+/// The parent of `pid`, the 4th field of `/proc/<pid>/stat`; none once there
+/// is no such process.
+#[cfg(target_os = "linux")]
+fn parent_of(pid: Pid) -> Option<Pid> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, fields) = stat.rsplit_once(") ")?;
+    fields.split(' ').nth(1)?.parse().ok()
+}
+
+/// The command line of the nearest process above `pid` whose command line
+/// starts with `word`, as `ps` prints it.
+#[cfg(target_os = "linux")]
+fn above_running(pid: Pid, word: &str) -> Option<String> {
+    let mut at = parent_of(pid)?;
+    loop {
+        let ps = Command::new("ps")
+            .args(["-o", "args=", "-p", &at.to_string()])
+            .output()
+            .ok()?;
+        let line = String::from_utf8_lossy(&ps.stdout).trim().to_owned();
+        if line.starts_with(word) {
+            return Some(line);
+        }
+        at = parent_of(at)?;
+    }
+}
+
 /// **Linux: each build is admitted by memory, and is a run.** Where team is
-/// installed, `warm.sh build` runs again as the command of a `team run`, which
-/// holds it until runs.slice has room for its need, under a name no other
-/// build has: `warm-`, its pid and the second it began. Admitted, it starts
-/// the build as `tools/scripts/bounded --run` inside its time bound.
+/// installed, `warm.sh build` starts `team run`, whose command is `warm.sh
+/// build` again, under a name no other build has: `warm-`, its pid and the
+/// second it began. Admitted, that starts the build as
+/// `tools/scripts/bounded --run` inside its time bound.
 #[cfg(target_os = "linux")]
 #[test]
 fn on_linux_a_build_starts_through_team_run_as_a_run() {
     let build = "echo $$ >'{dir}/sleeper.pid'; exec sleep 600";
-    let mut scene = Scene::start(
-        "admitted",
-        build,
-        &["sleeper.pid", ".devenv/state/warm.pid"],
-    );
+    let mut scene = Scene::start("admitted", build, &["sleeper.pid"]);
     let args = std::fs::read_to_string(scene.dir.join("team.args")).unwrap_or_default();
     let words: Vec<&str> = args.lines().collect();
     let name = words.get(2).copied().unwrap_or_default();
@@ -662,15 +702,12 @@ fn on_linux_a_build_starts_through_team_run_as_a_run() {
         ]
     );
 
-    let first = scene.pid(".devenv/state/warm.pid");
-    let ps = Command::new("ps")
-        .args(["-o", "args=", "-p", &first.to_string()])
-        .output()
-        .unwrap();
     let bounded = format!("{}/tools/scripts/bounded", scene.dir.display());
     assert_eq!(
-        String::from_utf8_lossy(&ps.stdout).trim(),
-        format!("timeout -k 2 1200 {bounded} --run -- bash -c {build}"),
+        above_running(scene.pid("sleeper.pid"), "timeout "),
+        Some(format!(
+            "timeout -k 2 1200 {bounded} --run -- bash -c {build}"
+        )),
         "the admitted build is not a run inside its time bound"
     );
     assert!(scene.run("pause").status.success());
@@ -688,19 +725,13 @@ fn on_linux_an_admitted_build_waits_for_a_test_run_begun_meanwhile() {
     let hold = scene.dir.join("team.hold");
     std::fs::write(&hold, "").unwrap();
     scene.spawn("echo $$ >'{dir}/sleeper.pid'; exec sleep 600");
-    let until = Instant::now() + Duration::from_secs(120);
-    while std::fs::read_to_string(scene.dir.join("team.args"))
-        .unwrap_or_default()
-        .is_empty()
-    {
-        assert!(Instant::now() < until, "the build never asked team run");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    scene.wait_for(&["team.pid"]);
 
     let dir = scene.dir.clone();
     scene.fake_test_run(&dir);
     std::fs::remove_file(&hold).unwrap();
     let sleeper = scene.dir.join("sleeper.pid");
+    let until = Instant::now() + SCENE_WAITS;
     while !read(&scene.dir.join("build.out")).contains("warm: waiting for the test run to end")
         && !sleeper.exists()
     {
@@ -708,7 +739,7 @@ fn on_linux_an_admitted_build_waits_for_a_test_run_begun_meanwhile() {
             Instant::now() < until,
             "the admitted build neither waited nor started"
         );
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(BETWEEN_READS);
     }
     assert!(
         !sleeper.exists(),
@@ -722,6 +753,31 @@ fn on_linux_an_admitted_build_waits_for_a_test_run_begun_meanwhile() {
     scene.wait_for(&["sleeper.pid"]);
     assert!(scene.run("pause").status.success());
     scene.ended();
+}
+
+/// **Linux: a pause stops a build still waiting for room.** The waiting `team
+/// run` carries the build's variable, so the pause's sweep ends it, and
+/// `warm.sh build` ends after it, having started nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_a_pause_stops_a_build_waiting_for_admission() {
+    let mut scene = Scene::new("waiting");
+    std::fs::write(scene.dir.join("team.hold"), "").unwrap();
+    scene.spawn("echo $$ >'{dir}/sleeper.pid'; exec sleep 600");
+    scene.wait_for(&["team.pid"]);
+    let waiting = scene.pid("team.pid");
+
+    let pause = scene.run("pause");
+    assert!(pause.status.success(), "{pause:?}");
+    assert!(
+        ends_within(waiting, REAPED_WITHIN),
+        "the run waiting for room survived the pause"
+    );
+    scene.ended();
+    assert!(
+        !scene.dir.join("sleeper.pid").exists(),
+        "a build started after the pause"
+    );
 }
 
 /// **Linux: a build is a run, so a program nextest starts in it runs.** nextest

@@ -4,7 +4,8 @@
 # limit: how many issue trees may be open at once. 4: each tree's `up` runs a warm build, which starts through
 #   `team run` and waits for runs.slice to have room for its 14G (tools/scripts/warm.sh). The build runs as a run in a
 #   scope of its own, beside the one `team run` admitted, so team holds its 14G on top of what the build holds while it
-#   runs, up to 10.2G for a cold build (MEASUREMENTS.md, "The warm build's memory"). Three cold builds at once already
+#   runs: 10.2G on the one cold build measured, which ended before pinBuild (MEASUREMENTS.md, "The warm build's
+#   memory"). Three cold builds at once already
 #   leave less than the judge's 32G of the 100G line until one ends, and more trees would make that the rule.
 # wip: the work-in-progress cap the live view shows as "in work N of 6", which inbox issues are pulled against.
 limit = "4"
