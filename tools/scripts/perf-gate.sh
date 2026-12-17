@@ -328,17 +328,16 @@ fi
 # this script exits, and a copy a killed run left is removed before the next
 # one copies.
 #
-# **A file's time is when the place first held its content.** cargo takes a
-# source older than its last build as built, and the trees that share the
-# place hold one file at other times. So `target/perf-gate/built` keeps each
-# file's hash and that time: a file whose hash it holds keeps its time, and
-# any other takes the run's start. A binary is rebuilt exactly when a file
-# it was built from changed. That holds while every build into
-# `target/perf-gate/cargo` goes through `built`, so nothing else builds
-# there: a gate that keeps each tree's file times builds into
-# `target/perf-gate/target` instead, and neither reads the other's binaries.
-# Built into another cargo target, the binaries read every figure the same
-# (MEASUREMENTS.md, "The counter gate's build path").
+# **A file's time is when the place first held its content.** cargo tells
+# what to rebuild by its sources' times, and the trees that share the place
+# hold one file at other times. So `target/perf-gate/built` keeps each
+# file's hash and that time: a file whose hash it holds keeps its time, so
+# a run from another tree rebuilds only what differs, and any other takes
+# the run's start. Only this gate builds into `target/perf-gate/cargo`; a
+# gate that keeps each tree's file times builds into
+# `target/perf-gate/target`. Built into another cargo target, the binaries
+# read every figure the same (MEASUREMENTS.md, "The counter gate's build
+# path").
 #
 # **One run holds the place at a time.** A run from any tree waits for the
 # one before it to exit, so neither replaces the other's tree or binaries
