@@ -1375,8 +1375,9 @@ fn a_kitty_query_read_on_a_wake_is_answered_on_that_wake() {
         !code.iter().any(|l| l.contains("decode_step")),
         "no decode step between them"
     );
-    // The Linux turn: each read fed as it arrives, then the flush, before
-    // the loop waits again; the only ways out end the program.
+    // The Linux turn: its reads fed together once it has read them, then
+    // the flush, before the loop waits again; the only ways out end the
+    // program.
     let linux = include_str!("../linux.rs");
     let turn = linux
         .split_once("    'run: loop {")
@@ -1384,7 +1385,7 @@ fn a_kitty_query_read_on_a_wake_is_answered_on_that_wake() {
         .map(|(b, _)| b)
         .expect("the Linux loop");
     let fed = turn
-        .find("d.feed(&bytes, (writers, linked));")
+        .find("d.feed(bytes, (writers, linked));")
         .expect("the Linux feed");
     let flushed = turn.find("d.flush_reply();").expect("the Linux flush");
     assert!(fed < flushed, "the Linux flush after the feed");

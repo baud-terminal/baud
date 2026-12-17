@@ -260,8 +260,9 @@ one a line: the bytes a read returned, or `-` for a read that found
 nothing. The sizes are those the app's pty master returned while that
 recording was played through it once, repeated or cut so the lengths add
 up to the recording's. `baud --turn-bench <recording> <cuts>` (the test-only
-`turn-bench` feature) gathers them into the batches the driver's drain
-makes, and `tools/scripts/perf-gate.sh` gates the turn and its sniff on them.
+`turn-bench` feature) plays them as the master and runs the driver's read
+turn on them, and `tools/scripts/perf-gate.sh` gates the turn and its sniff
+on them.
 
 ## Provenance
 

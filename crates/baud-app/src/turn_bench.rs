@@ -1,38 +1,39 @@
 //! **The Linux driver's read turn, fed from a recording** (the test-only
 //! `turn-bench` feature): `baud --turn-bench RECORDING CUTS` builds the
-//! terminal as `linux::run` does, with no window and no pty, gathers the
-//! reads `CUTS` lists into the batches `pty.rs`'s drain makes, feeds each
-//! through the turn `linux.rs` runs on a readable master, prints what it
-//! counted, and exits.
+//! terminal as `linux::run` does, with no window and no pty, plays the
+//! reads `CUTS` lists as the master ([`Played`]), runs on them the turn
+//! `linux.rs` runs on a readable master -- the reads through
+//! `pty::TurnReads`, then the turn's bytes sniffed once and fed as one, in
+//! one `reads::paced` call -- prints what it counted, and exits.
 //!
 //! `CUTS` is one read a line: its length in bytes, what `read(2)` returned
 //! on the master, or `-` for a read that found nothing (`EAGAIN`), which
-//! ends the batch. The lengths must add up to the recording's.
+//! ends the turn. The lengths must add up to the recording's.
 //!
-//! The turn is two out-of-line functions, [`sniff`] and [`paced`], whose
-//! symbols (`baud::turn_bench::sniff`, `baud::turn_bench::paced`) a
-//! callgrind `--toggle-collect` names. Every window-side action of the
-//! read's `after` is a counter here, and each is cleared from the core as
-//! the driver clears it.
+//! The turn is two out-of-line functions, [`sniff`] and [`turn`], whose
+//! symbols (`baud::turn_bench::sniff`, `baud::turn_bench::turn`) a
+//! callgrind `--toggle-collect` names; `turn` holds its sniff. Every
+//! window-side action of the read's `after` is a counter here, and each is
+//! cleared from the core as the driver clears it.
 //!
-//! The turn reads no clock: each batch is fed at the bench's start plus
-//! [`STEP`] for every batch before it, so the pace's decisions, and the
-//! instructions the turn runs, are the same on every run.
+//! The turn reads no clock: each turn runs at the bench's start plus
+//! [`STEP`] for every turn before it, its sniff at that time too, so the
+//! pace's decisions, and the instructions the turn runs, are the same on
+//! every run.
 
 use crate::probe::{GroupAsk, ReadLinked, Sampler, Watched, Writers};
-use crate::pty::{READ_BATCH, READ_CHUNK};
+use crate::pty::{Batch, READ_CHUNK, TurnBudget, TurnReads};
 use crate::reads::Pace;
 use baud_core::{Owned, Term};
-use baud_domain::{Row, WinSize};
+use baud_domain::{ReadLen, Row, WinSize};
 use std::ffi::OsString;
-use std::ops::Range;
 use std::time::{Duration, Instant};
 use zerocopy::IntoBytes;
 
 /// The flag that asks for the bench.
 const FLAG: &str = "--turn-bench";
 
-/// The time between two batches on the bench's clock.
+/// The time between two turns on the bench's clock.
 const STEP: Duration = Duration::from_millis(1);
 
 /// Where in its second the bench's clock starts.
@@ -52,7 +53,7 @@ const GRID: WinSize = WinSize {
 enum Cut {
     /// A read that returned this many bytes.
     Read(usize),
-    /// A read that found nothing: the drain ends there.
+    /// A read that found nothing: the turn ends there.
     Again,
 }
 
@@ -60,54 +61,78 @@ enum Cut {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 struct Count(usize);
 
-/// **One turn's bytes**: where they lie in the recording and how many reads
-/// filled them.
-#[derive(Clone, PartialEq, Eq, Debug)]
-struct Batch {
-    bytes: Range<usize>,
+/// **The master as the cuts file plays it**, read through [`TurnReads`]
+/// as the driver reads the pty's: each read returns the next cut, as much
+/// of it as the read's room holds, and what the turn's budget cut off a
+/// cut is the next read's, as `read(2)` leaves it waiting. A [`Cut::Again`]
+/// reads nothing, and so does every read once the cuts are played. The
+/// bytes are the recording's, put in the turn's buffer before the turn
+/// ([`Played::place`]) as the kernel puts them there, so the turn copies
+/// nothing the driver's does not.
+struct Played<'c> {
+    /// The cuts not yet read in full, the first maybe in part.
+    cuts: &'c [Cut],
+    /// What the reads have taken of the first cut.
+    part: ReadLen,
+    /// The recording's bytes not yet read.
+    rest: &'c [u8],
+    /// The reads that brought bytes.
     reads: Count,
 }
 
-/// **The reads gathered into turns as the drain gathers them**
-/// (`pty::drain_master`): before each read, a batch with no room for one
-/// more [`READ_CHUNK`] within [`READ_BATCH`] ends; a [`Cut::Again`] ends it
-/// too; and the last ends with the cuts. A drain that read nothing feeds
-/// nothing, so it is no batch.
-fn batches(cuts: &[Cut]) -> Vec<Batch> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut at = 0;
-    let mut reads = Count::default();
-    let mut close = |start: &mut usize, at: &mut usize, reads: &mut Count| {
-        if reads.0 > 0 {
-            out.push(Batch {
-                bytes: *start..*start + *at,
-                reads: *reads,
-            });
+impl<'c> Played<'c> {
+    fn new(cuts: &'c [Cut], recording: &'c [u8]) -> Self {
+        Played {
+            cuts,
+            part: ReadLen::ZERO,
+            rest: recording,
+            reads: Count::default(),
         }
-        *start += *at;
-        *at = 0;
-        *reads = Count::default();
-    };
-    let mut cuts = cuts.iter();
-    loop {
-        if at + READ_CHUNK > READ_BATCH {
-            close(&mut start, &mut at, &mut reads);
-            continue;
-        }
-        match cuts.next() {
-            Some(Cut::Read(n)) => {
-                at += n;
-                reads.0 += 1;
+    }
+
+    /// **The next turn's bytes put where its reads land**: the recording up
+    /// to the next [`Cut::Again`], or its end, at the front of `buf`, as much
+    /// as `buf` holds. What a turn reads never passes them.
+    fn place(&self, buf: &mut [u8]) -> ReadLen {
+        let whole: usize = self
+            .cuts
+            .iter()
+            .map_while(|c| match c {
+                Cut::Read(n) => Some(*n),
+                Cut::Again => None,
+            })
+            .sum();
+        let n = (whole - self.part.index()).min(buf.len());
+        buf[..n].copy_from_slice(&self.rest[..n]);
+        ReadLen::from_index(n)
+    }
+
+    /// **One read into `room`**, its bytes already there ([`Played::place`]).
+    fn read(&mut self, room: &mut [u8]) -> Batch {
+        let Some((cut, after)) = self.cuts.split_first() else {
+            return Batch::Bytes(ReadLen::ZERO);
+        };
+        match *cut {
+            Cut::Again => {
+                self.cuts = after;
+                Batch::Bytes(ReadLen::ZERO)
             }
-            Some(Cut::Again) => close(&mut start, &mut at, &mut reads),
-            None => {
-                close(&mut start, &mut at, &mut reads);
-                break;
+            Cut::Read(n) => {
+                let left = ReadLen::from_index(n).less(self.part);
+                let took = ReadLen::from_index(left.index().min(room.len()));
+                self.rest = &self.rest[took.index()..];
+                self.reads.0 += 1;
+                self.part = match took == left {
+                    true => {
+                        self.cuts = after;
+                        ReadLen::ZERO
+                    }
+                    false => self.part.plus(took),
+                };
+                Batch::Bytes(took)
             }
         }
     }
-    out
 }
 
 /// **The cuts file read**: a length from 1 to [`READ_CHUNK`] a line, or
@@ -128,7 +153,7 @@ fn parse_cuts(text: &str) -> Result<Vec<Cut>, String> {
         .collect()
 }
 
-/// **The sniff of one batch**, as the driver's readable-master turn does it:
+/// **The sniff of one turn**, as the driver's readable-master turn does it:
 /// the read asked about, and the writers taken with it. No master's group
 /// is known here, as for a master with no foreground group.
 #[inline(never)]
@@ -139,18 +164,33 @@ fn sniff(groups: &mut Sampler, bytes: &[u8], now: Instant) -> Taken {
     }
 }
 
-/// **One batch fed**, as the driver's `feed` calls `reads::paced`, with the
-/// pace kept across batches and `took` cleared each.
+/// **One turn on a readable master**, as the driver's loop runs it: the
+/// reads through [`TurnReads`] into `buf`, each after the last, then the
+/// turn's bytes sniffed once and fed as one, in one `reads::paced` call as
+/// the driver's `feed_turn` makes it, and nothing fed when the first read
+/// finds nothing. The pace is kept across turns and `took` cleared each.
+/// The read the lights are shown is the window's, left out with the rest
+/// of the window's side.
 #[inline(never)]
-fn paced(
+#[allow(clippy::too_many_arguments)]
+fn turn(
     term: &mut Term<'_>,
     pace: &mut Pace<Taken>,
     now: Instant,
-    (bytes, tag): (&[u8], Taken),
+    buf: &mut [u8],
+    master: &mut Played<'_>,
+    groups: &mut Sampler,
     side: &mut Side,
     took: &mut Vec<Taken>,
 ) {
     took.clear();
+    let got = TurnReads::new(&mut *buf, |b: &mut [u8]| master.read(b))
+        .fold(ReadLen::ZERO, |n, read| n.plus(ReadLen::of(read)));
+    if got.is_zero() {
+        return;
+    }
+    let bytes = &buf[..got.index()];
+    let tag = sniff(groups, bytes, now);
     let Side {
         stubs,
         replied,
@@ -202,7 +242,7 @@ impl Stubs {
     }
 }
 
-/// What a batch's feed writes besides the core: the stubs, the reply bytes
+/// What a turn's feed writes besides the core: the stubs, the reply bytes
 /// and the host log.
 struct Side {
     stubs: Stubs,
@@ -335,8 +375,6 @@ fn run(args: &[OsString]) -> Result<(), String> {
             data.len()
         ));
     }
-    let turns = batches(&cuts);
-
     // The terminal as `linux::run` builds it, with the default config's
     // budgets; only what needs a window, a bus or a display is left out.
     let cfg = crate::config::Config::defaults();
@@ -378,28 +416,44 @@ fn run(args: &[OsString]) -> Result<(), String> {
         // move every allocation after it.
         hostlog: crate::hostlog::HostLog::new(std::path::PathBuf::from("/")),
     };
-    // The buffer a drain fills, kept across turns as the driver keeps it,
-    // and placed on a boundary of `READ_CHUNK`, so how the turn's copies run
-    // does not follow where the heap put it.
-    let mut held_buf = vec![0u8; READ_BATCH + READ_CHUNK];
+    // The buffer a turn's reads land in, a budget long and kept across
+    // turns as the driver keeps it, and placed on a boundary of
+    // `READ_CHUNK`, so how the turn's reads run does not follow where the
+    // heap put it.
+    let mut held_buf = vec![0u8; TurnBudget::BYTES + READ_CHUNK];
     let at = held_buf.as_ptr().align_offset(READ_CHUNK);
-    let buf = &mut held_buf[at..at + READ_BATCH];
-    let mut reads = Count::default();
+    let buf = &mut held_buf[at..at + TurnBudget::BYTES];
+    let mut master = Played::new(&cuts, &data);
+    let mut turns = Count::default();
     let mut held = Count::default();
     let mut now = start()?;
-    for b in &turns {
-        let bytes = &mut buf[..b.bytes.len()];
-        bytes.copy_from_slice(&data[b.bytes.clone()]);
-        reads.0 += b.reads.0;
-        let tag = sniff(&mut groups, bytes, now);
-        paced(
+    while !master.cuts.is_empty() {
+        let placed = master.place(buf);
+        let unread = ReadLen::of(master.rest);
+        turn(
             &mut term,
             &mut pace,
             now,
-            (bytes, tag),
+            buf,
+            &mut master,
+            &mut groups,
             &mut side,
             &mut took,
         );
+        let read = unread.less(ReadLen::of(master.rest));
+        if read.index() > placed.index() {
+            return Err(format!(
+                "turn {}: read {} bytes past the {} placed",
+                turns.0 + 1,
+                read.index(),
+                placed.index()
+            ));
+        }
+        // A wake that read nothing fed nothing, and took no time.
+        if read.is_zero() {
+            continue;
+        }
+        turns.0 += 1;
         if pace.holds() {
             held.0 += 1;
         }
@@ -408,8 +462,8 @@ fn run(args: &[OsString]) -> Result<(), String> {
 
     let s = &side.stubs;
     println!("bytes: {}", data.len());
-    println!("reads: {}", reads.0);
-    println!("batches: {}", turns.len());
+    println!("reads: {}", master.reads.0);
+    println!("turns: {}", turns.0);
     println!("osc 52 copies: {}", s.copies.0);
     println!("width requests: {}", s.width_requests.0);
     println!("font requests: {}", s.font_requests.0);
@@ -427,43 +481,68 @@ fn run(args: &[OsString]) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn batch(bytes: Range<usize>, reads: Count) -> Batch {
-        Batch { bytes, reads }
+    /// **The reads of each turn**, as [`turn`] takes them from `cuts` over a
+    /// recording as long as they add up to: each turn's read lengths, after
+    /// checking that every read holds the recording's next bytes, that a
+    /// turn reads no further than [`Played::place`] put them, and that the
+    /// turns read the whole recording.
+    fn turns(cuts: &[Cut]) -> Vec<Vec<usize>> {
+        let whole: usize = cuts
+            .iter()
+            .map(|c| match c {
+                Cut::Read(n) => *n,
+                Cut::Again => 0,
+            })
+            .sum();
+        let recording: Vec<u8> = (0..whole)
+            .map(|i| u8::try_from(i % 251).expect("below 251"))
+            .collect();
+        let mut buf = vec![0u8; TurnBudget::BYTES];
+        let mut master = Played::new(cuts, &recording);
+        let mut at = 0;
+        let mut out = Vec::new();
+        while !master.cuts.is_empty() {
+            let placed = master.place(&mut buf);
+            let mut lens = Vec::new();
+            for read in TurnReads::new(&mut buf, |b: &mut [u8]| master.read(b)) {
+                assert_eq!(read, &recording[at..at + read.len()], "read {}", lens.len());
+                at += read.len();
+                lens.push(read.len());
+            }
+            assert!(lens.iter().sum::<usize>() <= placed.index(), "{lens:?}");
+            out.push(lens);
+        }
+        assert_eq!(at, recording.len(), "every byte read");
+        out
     }
 
-    /// **A batch holds reads while one more [`READ_CHUNK`] fits in
-    /// [`READ_BATCH`]**: sixteen full reads fill one exactly, and the
-    /// seventeenth starts the next.
+    /// **Sixteen full reads spend a turn**, and the seventeenth is the next
+    /// turn's.
     #[test]
-    fn full_reads_fill_a_batch_at_sixteen() {
+    fn full_reads_spend_a_turn_at_sixteen() {
         assert_eq!(
-            batches(&vec![Cut::Read(READ_CHUNK); 17]),
-            [
-                batch(0..READ_BATCH, Count(16)),
-                batch(READ_BATCH..READ_BATCH + READ_CHUNK, Count(1))
-            ]
+            turns(&[Cut::Read(READ_CHUNK); 17]),
+            [vec![READ_CHUNK; 16], vec![READ_CHUNK]]
         );
     }
 
-    /// **The boundary is the room for a whole read, not the bytes held**:
-    /// 1024-byte reads stop at 61, at 62,464 bytes, since a 62nd read could
-    /// return a full chunk past 64 KiB.
+    /// **Short reads fill a turn to its budget, as the driver's do**: the
+    /// 66th of 1,000-byte reads is offered the 536 bytes left of 65,536, and
+    /// the 464 it leaves are the next turn's first read.
     #[test]
-    fn short_reads_stop_where_a_full_one_would_not_fit() {
-        let b = batches(&vec![Cut::Read(1024); 62]);
+    fn short_reads_fill_the_turn_to_its_budget() {
+        let mut first = vec![1000; 65];
+        first.push(536);
         assert_eq!(
-            b,
-            [
-                batch(0..61 * 1024, Count(61)),
-                batch(61 * 1024..62 * 1024, Count(1))
-            ]
+            turns(&[Cut::Read(1000); 70]),
+            [first, vec![464, 1000, 1000, 1000, 1000]]
         );
     }
 
-    /// **`-` ends a batch early**, and a `-` with nothing read before it is
-    /// a wake that feeds nothing, so no batch.
+    /// **`-` ends a turn**, and a turn whose first read finds nothing reads
+    /// nothing.
     #[test]
-    fn again_ends_a_batch_and_an_empty_drain_is_none() {
+    fn again_ends_a_turn_and_a_wake_with_nothing_reads_nothing() {
         let cuts = [
             Cut::Again,
             Cut::Read(10),
@@ -472,33 +551,23 @@ mod tests {
             Cut::Again,
             Cut::Read(5),
         ];
-        assert_eq!(
-            batches(&cuts),
-            [batch(0..30, Count(2)), batch(30..35, Count(1))]
-        );
+        assert_eq!(turns(&cuts), [vec![], vec![10, 20], vec![], vec![5]]);
     }
 
-    /// **A full batch ends before the `-` after it is read**, as the drain
-    /// checks for room before it reads: the `-` is the next drain's, which
-    /// finds nothing.
+    /// **A spent turn ends before the `-` after it is read**: the `-` is the
+    /// next turn's, which finds nothing.
     #[test]
-    fn a_full_batch_ends_before_the_again_after_it() {
+    fn a_spent_turn_leaves_the_again_after_it_to_the_next() {
         let mut cuts = vec![Cut::Read(READ_CHUNK); 16];
         cuts.push(Cut::Again);
         cuts.push(Cut::Read(7));
-        assert_eq!(
-            batches(&cuts),
-            [
-                batch(0..READ_BATCH, Count(16)),
-                batch(READ_BATCH..READ_BATCH + 7, Count(1))
-            ]
-        );
+        assert_eq!(turns(&cuts), [vec![READ_CHUNK; 16], vec![], vec![7]]);
     }
 
-    /// No reads, no batches.
+    /// No cuts, no turns.
     #[test]
-    fn no_cuts_no_batches() {
-        assert_eq!(batches(&[]), []);
+    fn no_cuts_no_turns() {
+        assert_eq!(turns(&[]), Vec::<Vec<usize>>::new());
     }
 
     /// **The cuts file**: lengths, `-`, and a refusal naming the line for

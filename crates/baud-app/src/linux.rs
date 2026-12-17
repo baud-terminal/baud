@@ -109,7 +109,7 @@ use crate::config::Config;
 use crate::host::{FIRST_PRESENT, cell_px, describe, host_geometry, startup_first, startup_mark};
 use crate::pty::{Outbox, Pty, Ready, wait};
 use baud_core::{Focus, Owned, PointerHides, Resized, Term};
-use baud_domain::{Cols, DecodeProgress, Rows, WinSize};
+use baud_domain::{Cols, DecodeProgress, ReadLen, Rows, WinSize};
 use baud_font::Px;
 use baud_present_wayland::{
     Board, BufferScale, Changed, Copied, Event, PointerEvent, Presented, Shaped, Window,
@@ -503,8 +503,8 @@ struct Driver {
     /// and the last presentation it was told of: on Linux a key is shown
     /// when `wp_presentation` says its frame turned into light.
     latency: crate::latency::Latency,
-    /// **The buffer each turn drains the master into** (`Pty::drain_into`),
-    /// kept at `READ_BATCH` so a turn allocates nothing to read.
+    /// **The buffer a turn's reads of the master land in** (`pty::TurnReads`),
+    /// a turn's budget long and zeroed once, so a read writes nothing first.
     read_buf: Vec<u8>,
     /// What the last read left of the window's title, so a read that
     /// changed none of it builds no title (`title::ReadTitle`).
@@ -1107,7 +1107,7 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
         most,
         report: crate::report::Polled::new(Instant::now(), crate::report::Logged::now()),
         latency: crate::latency::Latency::from_env(),
-        read_buf: Vec::with_capacity(crate::pty::READ_BATCH),
+        read_buf: vec![0; crate::pty::TurnBudget::BYTES],
         read_title: crate::title::ReadTitle::new(),
         last_presented: None,
         presented_log: PresentedLog::from_env(),
@@ -1328,9 +1328,11 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
             }
         }
         if pty == Ready::Readable {
-            // **The master drained in one turn** (`Pty::drain_into`): every
-            // read it has, up to `READ_BATCH`, into the buffer the driver
-            // keeps, and the work a feed does done once for all of them.
+            // **The master read up to the turn's budget, then fed as one**
+            // (`pty::TurnReads`): each read lands after the last in the
+            // buffer the driver keeps, zeroed once, and the turn's reads go
+            // through one sniff and one feed, so the work a feed does is
+            // done once for all of them.
             // The keystroke instrument's echo is stamped at the first read,
             // and the clock read for it only while the instrument holds a
             // keystroke's record open.
@@ -1340,57 +1342,65 @@ pub fn run(given: Option<(crate::rules::Run, Option<crate::run_arg::Grid>)>) {
                 true => crate::pty::Stamp::Asked,
                 false => crate::pty::Stamp::Unasked,
             };
-            let mut bytes = std::mem::take(&mut d.read_buf);
-            let batch = d.pty.drain_into(&mut bytes, &mut stamp);
-            match batch {
+            let mut buf = std::mem::take(&mut d.read_buf);
+            let reader = d.pty.reader();
+            let mut reads =
+                crate::pty::TurnReads::new(&mut buf, |b: &mut [u8]| reader.read(b, &mut stamp));
+            let got = reads
+                .by_ref()
+                .fold(ReadLen::ZERO, |n, read| n.plus(ReadLen::of(read)));
+            let ended = reads.ended();
+            let bytes = &buf[..got.index()];
+            // A wake that found nothing to read feeds nothing: the paced and
+            // released reads are `feed_released`'s, below, every turn.
+            if !bytes.is_empty() {
+                // Which program wrote it, asked at the read: it may be gone
+                // by the batch (`Probes::read_taken`), and a read carrying a
+                // link always asks.
+                let master = d.pty.reads().master;
+                // No process watch here: a job that writes and ends between
+                // two reads is the residual race (`probe::Writers`).
+                let (writers, linked) = match d.groups.read(Instant::now(), bytes) {
+                    crate::probe::GroupAsk::Yes(l) => (
+                        d.groups.writers(
+                            master.and_then(crate::fg::group),
+                            crate::probe::Watched::Nothing,
+                        ),
+                        l,
+                    ),
+                    crate::probe::GroupAsk::No => {
+                        (d.groups.unasked(), crate::probe::ReadLinked::No)
+                    }
+                };
+                if let crate::pty::Stamp::At(at) = stamp {
+                    d.latency.echoed([at]);
+                }
+                let began = d.seat.cursor_on(&d.term);
+                let took = d.feed(bytes, (writers, linked));
+                d.latency.fed(crate::pty::host_now);
+                let ended = d.seat.cursor_on(&d.term);
+                // Filed under the reads this feed fed, a held one's own when
+                // its bytes go on, and none still held.
+                let lines = d.seat.counts().core_lines(&d.term);
+                d.probes.drain_taken(
+                    &mut d.seat.paths,
+                    &d.term,
+                    (began, ended),
+                    lines,
+                    took.iter().copied(),
+                    Instant::now(),
+                );
+            }
+            d.read_buf = buf;
+            match ended {
                 // The child let go of its terminal: the master leaves the
                 // poll, and the window decides below once the child is
                 // reaped too (`held.rs`).
-                crate::pty::Batch::Closed => d.pty.hung_up(),
-                // A wake that found nothing to read: the paced and released
-                // reads are `feed_released`'s, below, every turn.
-                crate::pty::Batch::Bytes(0) => {}
-                crate::pty::Batch::Bytes(_) => {
-                    // Which program wrote it, asked at the read: it may be
-                    // gone by the batch (`Probes::read_taken`), and a read
-                    // carrying a link always asks.
-                    let master = d.pty.reads().master;
-                    // No process watch here: a job that writes and ends
-                    // between two reads is the residual race
-                    // (`probe::Writers`).
-                    let (writers, linked) = match d.groups.read(Instant::now(), &bytes) {
-                        crate::probe::GroupAsk::Yes(l) => (
-                            d.groups.writers(
-                                master.and_then(crate::fg::group),
-                                crate::probe::Watched::Nothing,
-                            ),
-                            l,
-                        ),
-                        crate::probe::GroupAsk::No => {
-                            (d.groups.unasked(), crate::probe::ReadLinked::No)
-                        }
-                    };
-                    if let crate::pty::Stamp::At(at) = stamp {
-                        d.latency.echoed([at]);
-                    }
-                    let began = d.seat.cursor_on(&d.term);
-                    let took = d.feed(&bytes, (writers, linked));
-                    d.latency.fed(crate::pty::host_now);
-                    let ended = d.seat.cursor_on(&d.term);
-                    // Filed under the reads this feed fed, a held one's own
-                    // when its bytes go on, and none still held.
-                    let lines = d.seat.counts().core_lines(&d.term);
-                    d.probes.drain_taken(
-                        &mut d.seat.paths,
-                        &d.term,
-                        (began, ended),
-                        lines,
-                        took.iter().copied(),
-                        Instant::now(),
-                    );
-                }
+                Some(crate::pty::Ended::Closed) => d.pty.hung_up(),
+                // The master drained, or the turn's budget spent with more
+                // waiting, which the next wait finds at once.
+                Some(crate::pty::Ended::Again | crate::pty::Ended::Spent) | None => {}
             }
-            d.read_buf = bytes;
         }
         // A GPU pipeline built: the frame it held back is owed, though
         // nothing else changed.

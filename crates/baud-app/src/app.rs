@@ -9746,10 +9746,18 @@ mod drag_tests {
         );
         assert!(at < key.find("self.typed(e, ").expect("the key sent on"));
         // Linux.
-        assert!(LINUX.contains(concat!("crate::pty::Batch::Closed => ", "d.pty.hung_up(),")));
+        assert!(LINUX.contains(concat!(
+            "Some(crate::pty::Ended::Closed) => ",
+            "d.pty.hung_up(),"
+        )));
         assert!(!LINUX.contains(concat!("Chunk::Closed => ", "break 'run")));
         assert!(LINUX.contains(concat!("d.pty.", "polled_master(),")));
         assert!(LINUX.contains(concat!("d.pty.", "child_fd()")));
+        // The master is read through the pty's one reader, whose refused
+        // terminal reads nothing (`pty::MasterReader`), and never by the fd.
+        assert!(LINUX.contains(concat!("let reader = d.pty.", "reader();")));
+        assert!(LINUX.contains(concat!("reader.read(", "b, &mut stamp)")));
+        assert!(!LINUX.contains(concat!("crate::pty::", "read_one(")));
         assert!(LINUX.contains(concat!(
             "if d.ended() == Quit::Yes ",
             "|| d.quit == Quit::Yes {"

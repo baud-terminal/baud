@@ -31,6 +31,8 @@
 use crate::child_env::{ChildEnv, EnvName, LANG, LC_ALL, LC_CTYPE, PWD, SHELL};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use baud_domain::HostTime;
+#[cfg(target_os = "linux")]
+use baud_domain::ReadLen;
 use baud_domain::{InputEncoding, WinSize};
 use baud_font::Px;
 use std::ffi::{CString, OsStr, OsString};
@@ -488,18 +490,28 @@ impl Pty {
         }
     }
 
-    /// **The master drained into `buf`** ([`drain_master`]): one turn's
-    /// reads, up to [`READ_BATCH`]; nothing, and never an end, for a
-    /// refused terminal.
+    /// **What a turn reads the master through** ([`MasterReader`]): the
+    /// live master, or a refused terminal's nothing.
     #[cfg(target_os = "linux")]
-    pub fn drain_into(&self, buf: &mut Vec<u8>, stamp: &mut Stamp) -> Batch {
+    pub fn reader(&self) -> MasterReader {
         match self {
-            Pty::Live(l) => drain_master(l.master, buf, stamp),
-            Pty::Refused(_) => {
-                buf.clear();
-                Batch::Bytes(0)
-            }
+            Pty::Live(l) => MasterReader::Live(l.master),
+            Pty::Refused(_) => MasterReader::Refused,
         }
+    }
+
+    /// One read of a chunk into `buf` through [`Pty::reader`], cut to what
+    /// it placed: how a test reads the master without keeping a buffer.
+    #[cfg(all(target_os = "linux", test))]
+    pub fn read_cut(&self, buf: &mut Vec<u8>) -> Batch {
+        buf.resize(READ_CHUNK, 0);
+        let got = self.reader().read(buf, &mut Stamp::Unasked);
+        let n = match got {
+            Batch::Bytes(n) => n.index(),
+            Batch::Closed => 0,
+        };
+        buf.truncate(n);
+        got
     }
 
     /// What the reader took; nothing, and the stream open, for a refused
@@ -794,66 +806,184 @@ const LENT: usize = (4 << 20) / LENT_CHUNK;
 #[cfg(any(target_os = "linux", test))]
 pub const READ_CHUNK: usize = 4096;
 
-/// **What one turn of the loop drains from the master before it feeds the
-/// terminal**: sixteen reads of [`READ_CHUNK`], each as large as the tty
-/// hands back, so the work done once a feed -- the probes, the title, the
-/// lights -- is done once for up to 64 KiB rather than once for each read.
+/// **What one turn of the loop reads from the master before it waits
+/// again**: [`TurnBudget::BYTES`], sixteen reads of [`READ_CHUNK`] when the
+/// tty hands back whole ones, fed together once the turn has read them.
 /// **The bound is what keeps a program that writes without pause from
-/// starving keys and frames**: a drain to `EAGAIN` alone would never end
-/// for one, and 64 KiB is about 0.1 ms of the core's parse, after which the
-/// turn waits again with the keys and the compositor.
+/// starving keys and frames**: a turn that read to `EAGAIN` alone would
+/// never end for one, and 64 KiB is about 0.1 ms of the core's parse, after
+/// which the turn waits again with the keys and the compositor.
 #[cfg(target_os = "linux")]
-pub const READ_BATCH: usize = 16 * READ_CHUNK;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TurnBudget(ReadLen);
 
-/// What a drain of the master found.
+#[cfg(target_os = "linux")]
+impl TurnBudget {
+    /// The bytes one turn's reads may take.
+    pub const BYTES: usize = 16 * READ_CHUNK;
+
+    /// A turn's budget before its first read.
+    pub fn full() -> TurnBudget {
+        TurnBudget(ReadLen::from_index(Self::BYTES))
+    }
+
+    /// What the next read may take: a chunk, or what is left of the budget
+    /// if that is less, so the turn never reads past it.
+    pub fn room(self) -> ReadLen {
+        ReadLen::from_index(self.0.index().min(READ_CHUNK))
+    }
+
+    /// `n` bytes read and fed: whether the turn may read again.
+    pub fn spend(&mut self, n: ReadLen) -> Left {
+        self.0 = self.0.less(n);
+        match self.0.is_zero() {
+            true => Left::Spent,
+            false => Left::More,
+        }
+    }
+}
+
+/// Whether a turn may read again after a feed.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Left {
+    /// Budget remains.
+    More,
+    /// The turn has read its [`TurnBudget`].
+    Spent,
+}
+
+/// What one read of the master found.
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Batch {
-    /// The bytes the reads took, in the buffer, and how many reads it took:
-    /// none when the wait woke for something else.
-    Bytes(usize),
+    /// The bytes the read placed at the front of the buffer: none when the
+    /// master had nothing (`EAGAIN`).
+    Bytes(ReadLen),
     /// The child has gone and nothing more was read.
     Closed,
 }
 
-/// **The master drained into `buf`**: reads of [`READ_CHUNK`] until one
-/// finds nothing (`EAGAIN`, the master being non-blocking), the child has
-/// gone, or `buf` has no room for another, its capacity [`READ_BATCH`] when
-/// the caller keeps it. `buf` is cleared first and grows into its own
-/// capacity, so a caller that keeps one buffer allocates nothing a drain.
-/// Bytes read before the child went are delivered now, and the close is
-/// found by the next drain.
+/// How a turn on the master ended.
 #[cfg(target_os = "linux")]
-fn drain_master(fd: crate::sys::Fd, buf: &mut Vec<u8>, stamp: &mut Stamp) -> Batch {
-    buf.clear();
-    let mut reads = 0;
-    loop {
-        let at = buf.len();
-        if at + READ_CHUNK > READ_BATCH {
-            return Batch::Bytes(reads);
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ended {
+    /// A read found nothing: the master is drained.
+    Again,
+    /// The child has gone.
+    Closed,
+    /// The turn read its [`TurnBudget`] with the master still readable.
+    Spent,
+}
+
+/// **One turn's reads of the master, each read only when the turn asks for
+/// the next**: a read into the front of what is left of the turn's buffer,
+/// handed on, and the next read only once the turn has taken it, until a
+/// read finds nothing, the child has gone, or the [`TurnBudget`] is spent.
+/// Each read lands after the last, so every read already handed on stays
+/// as it was read. Bytes read before the child went are handed on, and the
+/// close is found by the next read.
+#[cfg(target_os = "linux")]
+pub struct TurnReads<'b, R> {
+    rest: &'b mut [u8],
+    left: TurnBudget,
+    read: R,
+    ended: Option<Ended>,
+}
+
+#[cfg(target_os = "linux")]
+impl<'b, R: FnMut(&mut [u8]) -> Batch> TurnReads<'b, R> {
+    /// A turn over `buf`, reading with `read`: no read reaches past `buf`,
+    /// so a `buf` shorter than [`TurnBudget::BYTES`] ends the turn sooner.
+    /// The driver keeps one a budget long, zeroed once when it is made.
+    pub fn new(buf: &'b mut [u8], read: R) -> Self {
+        TurnReads {
+            rest: buf,
+            left: TurnBudget::full(),
+            read,
+            ended: None,
         }
-        buf.resize(at + READ_CHUNK, 0);
-        match read_master(fd, &mut buf[at..]) {
-            Got::Bytes(b) => {
-                let n = b.len();
-                buf.truncate(at + n);
-                if *stamp == Stamp::Asked {
-                    *stamp = Stamp::At(host_now());
+    }
+
+    /// How the turn ended, once a read ended it.
+    pub fn ended(&self) -> Option<Ended> {
+        self.ended
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl<'b, R: FnMut(&mut [u8]) -> Batch> Iterator for TurnReads<'b, R> {
+    type Item = &'b [u8];
+
+    fn next(&mut self) -> Option<&'b [u8]> {
+        if self.ended.is_some() {
+            return None;
+        }
+        let rest = std::mem::take(&mut self.rest);
+        let room = self.left.room().index().min(rest.len());
+        if room == 0 {
+            self.ended = Some(Ended::Spent);
+            return None;
+        }
+        match (self.read)(&mut rest[..room]) {
+            Batch::Bytes(n) if !n.is_zero() => {
+                let (got, tail) = rest.split_at_mut(n.index().min(room));
+                self.rest = tail;
+                if self.left.spend(n) == Left::Spent {
+                    self.ended = Some(Ended::Spent);
                 }
-                reads += 1;
+                Some(got)
             }
-            Got::Nothing => {
-                buf.truncate(at);
-                return Batch::Bytes(reads);
-            }
-            Got::Closed => {
-                buf.truncate(at);
-                return match reads {
-                    0 => Batch::Closed,
-                    _ => Batch::Bytes(reads),
-                };
+            end => {
+                self.rest = rest;
+                self.ended = Some(match end {
+                    Batch::Closed => Ended::Closed,
+                    Batch::Bytes(_) => Ended::Again,
+                });
+                None
             }
         }
+    }
+}
+
+/// **The master as a turn reads it** ([`Pty::reader`]): a copy that borrows
+/// nothing of the window, so a turn's reads go on while its feed has the
+/// driver.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MasterReader {
+    /// The live pty's master.
+    Live(crate::sys::Fd),
+    /// A refused terminal, which has no master: its reads find nothing,
+    /// and never an end, so its window stays until it is closed.
+    Refused,
+}
+
+#[cfg(target_os = "linux")]
+impl MasterReader {
+    /// One read into `buf` ([`read_one`]); nothing, and never an end, for
+    /// a refused terminal.
+    pub fn read(self, buf: &mut [u8], stamp: &mut Stamp) -> Batch {
+        match self {
+            MasterReader::Live(fd) => read_one(fd, buf, stamp),
+            MasterReader::Refused => Batch::Bytes(ReadLen::ZERO),
+        }
+    }
+}
+
+/// **One read of the master into `buf`**, as much as it holds. Nothing
+/// writes `buf` before `read(2)` does.
+#[cfg(target_os = "linux")]
+pub fn read_one(fd: crate::sys::Fd, buf: &mut [u8], stamp: &mut Stamp) -> Batch {
+    match read_master(fd, buf) {
+        Got::Bytes(b) => {
+            if *stamp == Stamp::Asked {
+                *stamp = Stamp::At(host_now());
+            }
+            Batch::Bytes(ReadLen::of(b))
+        }
+        Got::Nothing => Batch::Bytes(ReadLen::ZERO),
+        Got::Closed => Batch::Closed,
     }
 }
 
@@ -2730,8 +2860,8 @@ impl Pty {
     }
 
     /// The pty with no thread: the caller waits on `as_fd` beside whatever
-    /// else it waits on and drains the reads with `drain_into`, which is
-    /// the Linux loop's shape -- one wait over the compositor's socket and
+    /// else it waits on and reads the master through [`Pty::reader`], which
+    /// is the Linux loop's shape -- one wait over the compositor's socket and
     /// the master, and nothing crossing a channel.
     #[cfg(target_os = "linux")]
     pub fn spawn_polled(size: &WinSize, cell_w: Px, cell_h: Px, shell: &ShellStart) -> Option<Pty> {
@@ -3880,91 +4010,168 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// **A master with bytes waiting is drained in one turn, allocating
-    /// nothing**: 40,000 bytes come in one batch of ten reads of
-    /// `READ_CHUNK`, into a buffer kept at `READ_BATCH`; 70,000 take the
-    /// batch's sixteen reads, 65,536 bytes, and the rest the next; an empty
-    /// master gives an empty batch, and a closed one with nothing waiting
-    /// `Closed`, after the bytes it held, even while a copy of the
-    /// writer's fd is held elsewhere. Perturbation: one read a drain
-    /// gives a batch of one read and 4,096 bytes; a fresh buffer a drain
-    /// allocates.
+    /// **A read takes one chunk and leaves the rest waiting**: 10,000 bytes
+    /// waiting come as reads of 4,096, 4,096 and 1,808 into a chunk; an
+    /// empty master gives no bytes, and a closed one with nothing waiting
+    /// `Closed`, after the bytes it held, even while a copy of the writer's
+    /// fd is held elsewhere. A read takes no more than its buffer holds.
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_master_with_bytes_waiting_is_drained_in_one_batch_allocating_nothing() {
+    fn a_read_takes_one_chunk_and_leaves_the_rest_waiting() {
         use std::io::Write;
         use std::os::fd::AsRawFd;
         let (mut w, r) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
         r.set_nonblocking(true).expect("non-blocking");
-        let bytes = |n: usize| -> Vec<u8> {
-            (0..n)
-                .map(|i| u8::try_from(i % 251).expect("below 251"))
-                .collect()
-        };
-        let mut buf = Vec::with_capacity(READ_BATCH);
-        let sent = bytes(40_000);
+        let sent: Vec<u8> = (0..10_000)
+            .map(|i| u8::try_from(i % 251).expect("below 251"))
+            .collect();
         w.write_all(&sent).expect("written");
-        // The one allocation a drain could make is its buffer growing: the
-        // same block, as large, says it made none.
-        let (at, room) = (buf.as_ptr(), buf.capacity());
-        let got = drain_master(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked);
-        assert_eq!(got, Batch::Bytes(10), "ten reads");
-        assert_eq!(buf, sent, "every byte, in order");
-        assert_eq!((buf.as_ptr(), buf.capacity()), (at, room), "no allocation");
+        let mut buf = vec![0u8; READ_CHUNK];
+        let mut got = Vec::new();
+        loop {
+            match read_one(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked) {
+                Batch::Bytes(n) if n.is_zero() => break,
+                Batch::Bytes(n) => got.push(n.index()),
+                Batch::Closed => panic!("closed while open"),
+            }
+        }
+        assert_eq!(got, [4096, 4096, 1808], "one chunk a read");
+        w.write_all(b"tight").expect("written");
         assert_eq!(
-            drain_master(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked),
-            Batch::Bytes(0)
+            read_one(r.as_raw_fd(), &mut buf[..2], &mut Stamp::Unasked),
+            Batch::Bytes(ReadLen::from_index(2)),
+            "no more than its buffer"
         );
-        assert!(buf.is_empty(), "an empty master, an empty batch");
-        let sent = bytes(70_000);
-        w.write_all(&sent).expect("written");
-        assert_eq!(
-            drain_master(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked),
-            Batch::Bytes(16)
-        );
-        assert_eq!(buf, sent[..READ_BATCH], "a batch's worth");
-        assert_eq!(
-            drain_master(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked),
-            Batch::Bytes(2)
-        );
-        assert_eq!(buf, sent[READ_BATCH..], "the rest");
-        w.write_all(b"last").expect("written");
-        // The writer's end closed by shutdown, not by dropping its fd: a
-        // copy of the fd held elsewhere -- a child another test forked in
-        // the same process -- keeps a dropped socket open and the master
-        // reads nothing instead of its end. `held` is that copy.
+        assert_eq!(&buf[..2], b"ti");
         let held = w.try_clone().expect("a copy of the writer's fd");
         w.shutdown(std::net::Shutdown::Write)
             .expect("the writer's end closed");
         assert_eq!(
-            drain_master(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked),
-            Batch::Bytes(1)
+            read_one(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked),
+            Batch::Bytes(ReadLen::from_index(3))
         );
-        assert_eq!(buf, b"last", "what it held before it closed");
+        assert_eq!(&buf[..3], b"ght", "what it held before it closed");
         assert_eq!(
-            drain_master(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked),
+            read_one(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked),
             Batch::Closed,
             "closed while a copy of the writer's fd is still held"
         );
         drop((w, held));
-        // A keystroke waiting has its echo stamped at the first read, and
-        // none waiting reads no clock.
+        // A keystroke waiting has its echo stamped at the read, and none
+        // waiting reads no clock.
         let (mut w, r) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
         r.set_nonblocking(true).expect("non-blocking");
         w.write_all(b"echo").expect("written");
         let mut stamp = Stamp::Asked;
-        assert_eq!(
-            drain_master(r.as_raw_fd(), &mut buf, &mut stamp),
-            Batch::Bytes(1)
-        );
+        let _ = read_one(r.as_raw_fd(), &mut buf, &mut stamp);
         assert!(matches!(stamp, Stamp::At(_)), "stamped: {stamp:?}");
         w.write_all(b"more").expect("written");
         let mut stamp = Stamp::Unasked;
-        assert_eq!(
-            drain_master(r.as_raw_fd(), &mut buf, &mut stamp),
-            Batch::Bytes(1)
-        );
+        let _ = read_one(r.as_raw_fd(), &mut buf, &mut stamp);
         assert_eq!(stamp, Stamp::Unasked, "no clock read");
+    }
+
+    /// **A read writes nothing before `read(2)` does**: after 4,096 bytes
+    /// of `a`, a read of 10 bytes of `b` into the same chunk leaves the `a`s
+    /// behind them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_read_leaves_the_last_reads_bytes_behind_its_own() {
+        use std::io::Write;
+        use std::os::fd::AsRawFd;
+        let (mut w, r) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        r.set_nonblocking(true).expect("non-blocking");
+        let mut buf = vec![0u8; READ_CHUNK];
+        w.write_all(&[b'a'; READ_CHUNK]).expect("written");
+        let _ = read_one(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked);
+        w.write_all(&[b'b'; 10]).expect("written");
+        assert_eq!(
+            read_one(r.as_raw_fd(), &mut buf, &mut Stamp::Unasked),
+            Batch::Bytes(ReadLen::from_index(10))
+        );
+        assert_eq!(&buf[..10], [b'b'; 10]);
+        assert!(
+            buf[10..].iter().all(|&b| b == b'a'),
+            "the last read's bytes stay"
+        );
+    }
+
+    /// A read for [`TurnReads`] that gives `sizes`, then nothing, logging
+    /// each read as `r` into `log` and filling each read with its number.
+    #[cfg(target_os = "linux")]
+    fn fake_reads<'l>(
+        sizes: &'l [Batch],
+        log: &'l std::cell::RefCell<String>,
+    ) -> impl FnMut(&mut [u8]) -> Batch + 'l {
+        let mut at = 0;
+        move |buf: &mut [u8]| {
+            log.borrow_mut().push('r');
+            let got = sizes
+                .get(at)
+                .copied()
+                .unwrap_or(Batch::Bytes(ReadLen::ZERO));
+            at += 1;
+            match got {
+                Batch::Bytes(n) => {
+                    let n = n.index().min(buf.len());
+                    buf[..n].fill(u8::try_from(at % 251).expect("below 251"));
+                    Batch::Bytes(ReadLen::from_index(n))
+                }
+                closed => closed,
+            }
+        }
+    }
+
+    /// **A turn reads the next only when it asks for it**: three reads
+    /// then nothing go read, take, read, take, read, take, read, and the turn
+    /// ends drained; every read handed on keeps its bytes after the reads
+    /// that follow it; a close after a read hands that read on first.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_turn_reads_the_next_only_when_it_asks_for_it() {
+        let n = |k: usize| Batch::Bytes(ReadLen::from_index(k));
+        let log = std::cell::RefCell::new(String::new());
+        let mut buf = vec![0u8; TurnBudget::BYTES];
+        let sizes = [n(5), n(7), n(3)];
+        let mut reads = TurnReads::new(&mut buf, fake_reads(&sizes, &log));
+        let mut kept = Vec::new();
+        for r in reads.by_ref() {
+            log.borrow_mut().push('f');
+            kept.push(r);
+        }
+        assert_eq!(*log.borrow(), "rfrfrfr");
+        assert_eq!(reads.ended(), Some(Ended::Again));
+        assert_eq!(
+            kept,
+            [&[1u8; 5][..], &[2u8; 7][..], &[3u8; 3][..]],
+            "each read kept"
+        );
+        let log = std::cell::RefCell::new(String::new());
+        let sizes = [n(5), Batch::Closed];
+        let mut reads = TurnReads::new(&mut buf, fake_reads(&sizes, &log));
+        assert_eq!(reads.by_ref().count(), 1);
+        assert_eq!(reads.ended(), Some(Ended::Closed));
+    }
+
+    /// **A spent budget ends the turn with the master still readable**: a
+    /// master that always has a chunk gives sixteen reads, then `Spent`;
+    /// reads of 1,000 bytes are given only what is left, so the turn ends at
+    /// 65,536 bytes exactly.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_spent_budget_ends_the_turn_with_the_master_readable() {
+        let log = std::cell::RefCell::new(String::new());
+        let mut buf = vec![0u8; 2 * TurnBudget::BYTES];
+        for (each, count) in [(READ_CHUNK, 16), (1000, 66)] {
+            let sizes = vec![Batch::Bytes(ReadLen::from_index(each)); 100];
+            let mut reads = TurnReads::new(&mut buf, fake_reads(&sizes, &log));
+            let lens: Vec<usize> = reads.by_ref().map(<[u8]>::len).collect();
+            assert_eq!(reads.ended(), Some(Ended::Spent));
+            assert_eq!(
+                (lens.len(), lens.iter().sum::<usize>()),
+                (count, TurnBudget::BYTES)
+            );
+        }
     }
 
     /// **`wait` says which of its extra descriptors is ready**, so the
@@ -7420,8 +7627,8 @@ mod tests {
                 "an event before the bound"
             );
             if master == Ready::Readable {
-                let mut buf = Vec::with_capacity(READ_BATCH);
-                if let Batch::Closed = self.pty.drain_into(&mut buf, &mut Stamp::Unasked) {
+                let mut buf = Vec::new();
+                if let Batch::Closed = self.pty.read_cut(&mut buf) {
                     self.pty.hung_up();
                 }
             }
@@ -7450,7 +7657,7 @@ mod tests {
     /// link, run `BAUD_SSH_RACE_N` times (200 by default) as a job of its
     /// own under a monitor-mode bash, a line of the shell's own before
     /// each, as a prompt is. Each read is taken as the Linux loop takes it
-    /// -- the poll, [`Pty::drain_into`], [`crate::probe::Sampler`] and the
+    /// -- the poll, [`Pty::reader`], [`crate::probe::Sampler`] and the
     /// group's `TIOCGPGRP` -- and each sampled group named at once as the
     /// paths worker names it (`probe::front_of`, a group gone naming
     /// nothing, which is not local). It counts the links whose read had
@@ -7514,8 +7721,8 @@ mod tests {
             )
             .expect("the wait");
             assert_eq!(m, Ready::Readable, "output before the bound");
-            let mut bytes = Vec::with_capacity(READ_BATCH);
-            if w.pty.drain_into(&mut bytes, &mut Stamp::Unasked) == Batch::Closed {
+            let mut bytes = Vec::new();
+            if w.pty.read_cut(&mut bytes) == Batch::Closed {
                 break;
             }
             let asks = sampler.read(std::time::Instant::now(), &bytes);
@@ -7561,7 +7768,7 @@ mod tests {
     /// `BAUD_SSH_RACE_INTEGRATION=off`, is typed `ssh localhost cat <file>`
     /// `BAUD_SSH_RACE_N` times (200 by default), the file holding one `OSC
     /// 8` link, each at its prompt. Each read is taken as the Linux loop
-    /// takes it -- the poll, [`Pty::drain_into`], the
+    /// takes it -- the poll, [`Pty::reader`], the
     /// [`crate::probe::Sampler`] and its marks, `TIOCGPGRP` -- and each
     /// sampled group named as the paths worker names it. It counts the
     /// links read with local groups at both samples, and of those the ones
@@ -7655,8 +7862,8 @@ mod tests {
                     "output before the bound: {:?}",
                     String::from_utf8_lossy(&all)
                 );
-                let mut bytes = Vec::with_capacity(READ_BATCH);
-                if w.pty.drain_into(&mut bytes, &mut Stamp::Unasked) == Batch::Closed {
+                let mut bytes = Vec::new();
+                if w.pty.read_cut(&mut bytes) == Batch::Closed {
                     panic!("the shell ended: {:?}", String::from_utf8_lossy(&all));
                 }
                 let asks = sampler.read(std::time::Instant::now(), &bytes);
@@ -8882,11 +9089,9 @@ mod refused_tests {
             pty.give_up();
             assert_eq!(pty.stream(), crate::held::Stream::Open, "the window stays");
             assert_eq!(pty.reap_owed(), None);
-            let mut buf = Vec::with_capacity(READ_BATCH);
-            assert_eq!(
-                pty.drain_into(&mut buf, &mut Stamp::Unasked),
-                Batch::Bytes(0)
-            );
+            assert_eq!(pty.reader(), MasterReader::Refused, "no master to read");
+            let mut buf = Vec::new();
+            assert_eq!(pty.read_cut(&mut buf), Batch::Bytes(ReadLen::ZERO));
             assert!(buf.is_empty());
         }
         assert!(pty.refused().is_some());
