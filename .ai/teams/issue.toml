@@ -1,10 +1,10 @@
 # The issue template that `team issue start`, `park` and `end` read: the first `key = value` line of each key, quotes
 # stripped. A list is one space-separated string. Every path is from the tree's root, with no trailing /.
 #
-# limit: how many issue trees may be open at once. 4: each tree builds its own target/, and heavy builds queue on the
-#   host's shared heavy-job lock.
+# limit: how many issue trees may be open at once. 6: each tree builds its own target/, and `team run` starts each
+#   heavy job only once runs.slice has room for its memory.
 # wip: the work-in-progress cap the live view shows as "in work N of 6", which inbox issues are pulled against.
-limit = "4"
+limit = "6"
 wip = "6"
 # links: the main checkout's records, linked into each tree, so a tree's events land in the main log.
 links = ".ai/teams/events.jsonl .ai/teams/events.lock .ai/teams/protocol-log.tsv"
