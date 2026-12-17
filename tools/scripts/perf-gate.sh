@@ -403,6 +403,7 @@ for p in $paths; do
   # Kept apart, so a later build of `baud` with another feature does not
   # replace it.
   cp "$bin" "$work/$b"
+  echo "perf-gate: $b compiled $(printf '%s\n' "$build" | sed -n 's/.*"target":{[^}]*"name":"\([^"]*\)".*"fresh":false.*/\1/p' | sort -u | tr '\n' ' ')"
   binof[$b]=$work/$b
   nameof[$b]=baud
 done
@@ -429,6 +430,7 @@ for k in ingest2 frame@gate-count $(for p in $paths; do benchkey "$p"; done); do
     exit 1
   }
   cp "$bin" "$tree/bins/$k"
+  echo "perf-gate: $k compiled $(printf '%s\n' "$build" | sed -n 's/^ *Compiling \([^ ]*\) v.*/\1/p' | sort -u | tr '\n' ' ')"
   binof[$k]=$tree/bins/$k
 done
 echo "perf-gate: the builds took $((SECONDS - building)) s"

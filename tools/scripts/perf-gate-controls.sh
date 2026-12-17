@@ -28,10 +28,10 @@
 #     A/A and the control, through a stand-in for valgrind that sleeps a
 #     second, loads nothing, and counts how many run at once: under
 #     `PERF_GATE_JOBS=4`, never more than four, and more than one.
-#   * `fresh`: turn.cat read on a baud-wayland source with a line planted,
-#     then on the base with the clock (`date`) standing in the second the
-#     planted unit's compile began, just after it: baud-wayland, which no
-#     build script reruns, is compiled again.
+#   * `fresh`: turn.cat read with a line planted in a baud-wayland source,
+#     then with the source back as it was, at its own older time: the
+#     second run's build of `baud` compiles baud-wayland again, by the
+#     gate's own log.
 #   * `old <rev>`: the gate as it is at <rev>, baseline set and then run on
 #     the `layout` bench, to show what that gate reads of a layout move.
 #
@@ -82,10 +82,6 @@ want() {
   return 1
 }
 
-# The gate's place in the main checkout, where every tree's gate builds.
-common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
-checkout=${common%/.git}
-shared=$checkout/target/perf-gate
 place=$root/target/perf-gate-controls
 mkdir -p "$place/logs"
 exec 8>"$place/lock"
@@ -329,49 +325,23 @@ fi
 
 if want fresh; then
   unit=crates/baud-wayland/src/lib.rs
-  cp "$src/$unit" "$scratch/unit.base"
+  cp -p "$src/$unit" "$scratch/unit.base"
   printf '\n// planted\n' >>"$src/$unit"
   gate "$src" "$scratch/fresh-plant.log" --only turn.cat >/dev/null
-  cp "$scratch/unit.base" "$src/$unit"
-  # compiled: when the newest of baud-wayland's units in the gate's cargo
-  # target began its compile, as seconds with a fraction, read under the
-  # gate's lock so no run empties the target meanwhile. A run from another
-  # tree between two reads compiles later than the first, as every run does.
-  compiled() { (
-    flock 7
-    find "$shared/cargo" -path '*/build/baud-wayland/*/fingerprint/invoked.timestamp' -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1
-  ) 7>"$shared.lock"; }
-  at=$(compiled)
-  d=$scratch/fresh
-  mkdir -p "$d"
-  if [ -n "$at" ]; then
-    sec=${at%.*}
-    frac=${at#*.}000000000
-    ns=$((10#${frac:0:9} + 1))
-    if [ "$ns" -gt 999999999 ]; then
-      sec=$((sec + 1))
-      ns=0
-    fi
-    real=$(command -v date)
-    # The clock the next run reads: the compile's second, a nanosecond after it.
-    cat >"$d/date" <<WRAP
-#!/bin/sh
-case "\$1" in
-+%s) echo $sec ;;
-+%s.%N) printf '%s.%09d\n' $sec $ns ;;
-*) exec $real "\$@" ;;
-esac
-WRAP
-    chmod +x "$d/date"
-    PATH="$d:$PATH" gate "$src" "$scratch/fresh.log" --only turn.cat >/dev/null
-  fi
-  after=$(compiled)
-  if [ -z "$at" ] || [ -z "$after" ]; then
-    verdict fresh no "no invoked.timestamp of baud-wayland under $shared/cargo after the $([ -z "$at" ] && echo first || echo second) read"
-  elif awk -v a="$after" -v b="$at" 'BEGIN { exit !(a > b) }'; then
-    verdict fresh ok "baud-wayland compiled again ($at, then $after), read with the clock in the second its compile began"
+  # The base back, with its own time, older than the planted unit's compile.
+  cp -p "$scratch/unit.base" "$src/$unit"
+  gate "$src" "$scratch/fresh.log" --only turn.cat >/dev/null
+  # What each run's build of `baud` compiled, from the gate's own log.
+  planted=$(grep -h '^perf-gate: baud+turn-bench compiled ' "$scratch/fresh-plant.log" || true)
+  based=$(grep -h '^perf-gate: baud+turn-bench compiled ' "$scratch/fresh.log" || true)
+  if [ -z "$planted" ] || [ -z "$based" ]; then
+    verdict fresh no "a run's log names no build of baud+turn-bench"
+  elif ! grep -qw baud_wayland <<<"$planted"; then
+    verdict fresh no "the planted run did not compile baud-wayland: $planted"
+  elif grep -qw baud_wayland <<<"$based"; then
+    verdict fresh ok "the run after the planted one compiled baud-wayland again from the base, whose time is older"
   else
-    verdict fresh no "baud-wayland not compiled again ($at, then $after), read with the clock in the second its compile began"
+    verdict fresh no "the run after the planted one did not compile baud-wayland, so it measured the planted unit"
   fi
 fi
 
