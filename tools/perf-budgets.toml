@@ -535,11 +535,11 @@ d1-128.llmw = { value = 7863, set_in = "2026-11-28, x86_64", reason = "first bas
 
 [image-whole.icat.x86_64]
 ir = { value = 1512908840, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
-d1-64.d1mw = { lo = 511296, hi = 511312, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 522228, hi = 522230, set_in = "2026-12-17, x86_64", reason = "first read on development at the gate's path in target/: the band rose at the bench's own commit, before the carry's product code, with Ir equal; the base moved from db01e51c, and no single commit is named" }
 d1-64.d1mr = { value = 14026302, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
 d1-64.llmr = { value = 132, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
 d1-64.llmw = { value = 9494, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
-d1-128.d1mw = { lo = 247124, hi = 247167, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 258067, hi = 258069, set_in = "2026-12-17, x86_64", reason = "first read on development at the gate's path in target/: the band rose at the bench's own commit, before the carry's product code, with Ir equal; the base moved from db01e51c, and no single commit is named" }
 d1-128.d1mr = { value = 7221477, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 7226213" }
 d1-128.llmr = { value = 70, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
 d1-128.llmw = { value = 4770, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
