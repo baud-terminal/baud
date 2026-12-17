@@ -5,8 +5,8 @@
 //! ([[source: git-2-56-1-pretty-formats]] lines 307-315).
 //! With no range it reads [`BASE`]`..HEAD`: in an issue's tree, what its
 //! branch adds; in the merge queue's tree, what the candidate adds, the
-//! queue's own merge commit with it. The pre-push hook's scoped run gives
-//! it the pushed range (`cargo xtask scoped-test`).
+//! queue's own merge commit with it. The pre-push hook gives it the pushed
+//! range, on its scoped path and its full one alike (`tools/scripts/pre-push.sh`).
 //!
 //! [`SIGNED_FROM`] and every commit it holds are never read: development
 //! holds unsigned commits up to it, and a range from an older commit, as a

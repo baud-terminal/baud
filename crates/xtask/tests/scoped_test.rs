@@ -73,23 +73,15 @@ fn passed(names: &[&str]) -> String {
         .collect()
 }
 
-const CHEAP: [&str; 6] = [
+const CHEAP: [&str; 5] = [
     "treefmt --fail-on-change",
     "cargo xtask sources",
     "cargo xtask no-python",
     "cargo xtask paths",
     "cargo xtask changelog",
-    "cargo xtask signatures A B",
 ];
 
-const CHEAP_NAMES: [&str; 6] = [
-    "fmt",
-    "sources",
-    "no-python",
-    "paths",
-    "changelog",
-    "signatures",
-];
+const CHEAP_NAMES: [&str; 5] = ["fmt", "sources", "no-python", "paths", "changelog"];
 
 #[test]
 fn a_wrong_command_line_prints_usage_and_exits_2() {
@@ -172,7 +164,6 @@ fn a_tried_tree_stops_after_the_gates_that_build_nothing() {
         out.ends_with(
             "scoped-test: paths\nscoped-test: paths FAILED (1 s)\n\
              scoped-test: changelog\nscoped-test: changelog passed (1 s)\n\
-             scoped-test: signatures\nscoped-test: signatures passed (1 s)\n\
              scoped-test: FAILED: paths\n"
         ),
         "{out}"
@@ -259,7 +250,6 @@ fn each_step_the_plan_names_runs_its_command_in_order() {
         "no-python",
         "paths",
         "changelog",
-        "signatures",
         "clippy",
         "tests",
         "doctests",
