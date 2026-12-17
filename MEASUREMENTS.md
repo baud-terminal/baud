@@ -6023,9 +6023,12 @@ line can differ between two runs.
 
 **A run built from empty.** Every gate run removes its cargo target and
 builds from empty, so no unit a run measures was built by another run.
-One full run of development e41e2ee19 with this gate, under `team run`,
-took 297 s for its builds from empty, against 269 s for one run with the
-cargo target kept; its scope's `memory.peak` was 1,529,671,680 bytes. The
-two runs both passed. Their frame and cells figures differ from each other
-as A and B above do: cells.yes-1-1-incremental's `Ir` is 136,691,123 warm
-and 136,694,319 from empty.
+What that costs is not measured. Every gate run read here, of development
+e41e2ee19, full or `--only`, built the same four binaries and logged how
+long its builds took, all under `team run`. From empty, eleven builds
+read [255-297] s; with the cargo target kept, three read [269-294] s. The
+ranges overlap, so there is no result. One full run from empty peaked at
+1,529,671,680 bytes (its scope's `memory.peak`). That run and the one full
+run with the target kept both passed. Their frame and cells figures differ
+from each other as A and B above do: cells.yes-1-1-incremental's `Ir` is
+136,691,123 kept and 136,694,319 from empty.

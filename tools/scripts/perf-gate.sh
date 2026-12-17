@@ -330,8 +330,9 @@ fi
 # **Every run builds from empty.** The cargo target, `target/perf-gate/cargo`,
 # is removed with the copy, so no binary a run measures was built by another
 # run, from another tree or from a source since changed. The registry's
-# crates are built again too: MEASUREMENTS.md, "The counter gate's build
-# path", has what that costs a run.
+# crates are built again too, at a cost not measured: builds from empty and
+# with the cargo target kept read times whose ranges overlap
+# (MEASUREMENTS.md, "The counter gate's build path").
 #
 # **One run holds the place at a time.** A run from any tree waits for the
 # one before it to exit, so neither replaces the other's tree or binaries
