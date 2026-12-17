@@ -82,12 +82,12 @@ kills a runaway before the machine has to choose what else to kill, at the size
 [`tools/budgets.toml`](tools/budgets.toml) holds; a harness
 that starts cargo or a test binary itself, such as a mutation run in a copied
 tree the runner cannot reach, calls `tools/scripts/bounded --timeout SECS -- COMMAND...`,
-because a timeout on cargo alone leaves the test binary under it running. On Linux a
-suite runs as one run, `tools/scripts/bounded --run -- COMMAND...`, as the gate's
-tasks do: one systemd scope for the run, and each test binary in it bounded on its
-own; `cargo nextest run` outside a run is refused where the user has a `runs.slice`,
-and with none each test runs under the per-process `ulimit -v` the script falls back
-to.
+because a timeout on cargo alone leaves the test binary under it running. A suite
+runs as one run, `tools/scripts/bounded --run -- COMMAND...`, as the gate's tasks do.
+On Linux where the user has a `runs.slice`, that is one systemd scope for the run,
+with each test binary in it bounded on its own, and `cargo nextest run` outside a run
+is refused. With no `runs.slice` a run is its command as it is, and each test runs
+under the per-process `ulimit -v` the script falls back to.
 
 ## Acknowledgements
 
