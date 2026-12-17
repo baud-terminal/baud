@@ -633,6 +633,66 @@ impl Count {
     }
 }
 
+/// **A count of bytes moved**: made only from the slice a copy read or
+/// wrote, added to once a copy, never lowered. It has no subtraction: a
+/// count only grows.
+///
+/// ```
+/// use baud_domain::ByteCount;
+///
+/// let row = [0u32; 4];
+/// let mut n = ByteCount::ZERO;
+/// n.add(ByteCount::of(&row));
+/// n.add(ByteCount::of(&row[..1]));
+/// assert_eq!(n.bytes(), 20);
+/// ```
+///
+/// Named break: the field made `pub` -- a count is made from a number
+/// rather than from what was moved, and this witness compiles:
+///
+/// ```compile_fail,E0423
+/// let _ = baud_domain::ByteCount(32);
+/// ```
+///
+/// Named break: the field made `pub` -- a count can be read and rewritten
+/// in place, and this witness compiles:
+///
+/// ```compile_fail,E0616
+/// let n = baud_domain::ByteCount::ZERO;
+/// let _ = n.0;
+/// ```
+///
+/// Named break: a `Sub` impl added -- a count can be lowered, and this
+/// witness compiles:
+///
+/// ```compile_fail,E0369
+/// let row = [0u8; 4];
+/// let n = baud_domain::ByteCount::of(&row);
+/// let _ = n - n;
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ByteCount(u64);
+
+impl ByteCount {
+    /// Nothing moved.
+    pub const ZERO: ByteCount = ByteCount(0);
+
+    /// The bytes of `moved`, the slice a copy read or wrote.
+    pub const fn of<T>(moved: &[T]) -> ByteCount {
+        ByteCount(size_of_val(moved) as u64)
+    }
+
+    /// `n` more, held at `u64::MAX` rather than wrapped.
+    pub fn add(&mut self, n: ByteCount) {
+        self.0 = self.0.saturating_add(n.0);
+    }
+
+    /// The count in bytes.
+    pub const fn bytes(self) -> u64 {
+        self.0
+    }
+}
+
 impl Width {
     /// East Asian Width, from the Unicode data pinned in `MANIFEST.toml`. No
     /// font input, ever — see [`DisplayWidth`] for why that is a wire contract
@@ -1179,5 +1239,74 @@ impl RingFull {
     /// One more refusal, held at `u64::MAX` rather than wrapped.
     pub fn add_one(&mut self) {
         self.0 = self.0.saturating_add(1);
+    }
+}
+
+/// **A count of events**: how many times something the code already does
+/// happened, held at `u64::MAX` rather than wrapped. Only a count started
+/// at [`EventCount::ZERO`] exists:
+///
+/// ```compile_fail,E0423
+/// let _ = baud_domain::EventCount(5);
+/// ```
+///
+/// and its number is read, never written, by a caller:
+///
+/// ```compile_fail,E0616
+/// let n = baud_domain::EventCount::ZERO;
+/// let _ = n.0;
+/// ```
+///
+/// The legal path:
+///
+/// ```
+/// let mut n = baud_domain::EventCount::ZERO;
+/// n.bump();
+/// n.add(n);
+/// assert_eq!(n.count(), 2);
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
+pub struct EventCount(u64);
+
+impl EventCount {
+    /// None counted.
+    pub const ZERO: EventCount = EventCount(0);
+
+    /// One more.
+    pub fn bump(&mut self) {
+        self.0 = self.0.saturating_add(1);
+    }
+
+    /// `more`'s events, counted as well.
+    pub fn add(&mut self, more: EventCount) {
+        self.0 = self.0.saturating_add(more.0);
+    }
+
+    /// `n` more at once, as a walk that applied `n` records counts them.
+    pub(crate) fn over(&mut self, n: usize) {
+        self.0 = self.0.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+    }
+
+    /// The number counted.
+    pub const fn count(self) -> u64 {
+        self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ByteCount;
+
+    /// **A byte count is held at the most rather than wrapped**: a copy
+    /// added to a count near `u64::MAX` leaves it at `u64::MAX`. Fails if
+    /// `add` wraps, so a long run's count reads small.
+    #[test]
+    fn a_byte_count_is_held_at_the_most_rather_than_wrapped() {
+        let row = [0u32; 4];
+        let mut n = ByteCount(u64::MAX - 8);
+        n.add(ByteCount::of(&row));
+        assert_eq!(n, ByteCount(u64::MAX));
+        n.add(ByteCount::of(&row));
+        assert_eq!(n.bytes(), u64::MAX);
     }
 }

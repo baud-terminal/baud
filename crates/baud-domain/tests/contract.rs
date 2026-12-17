@@ -47,6 +47,12 @@ const _: baud_domain::BidiDirection = baud_domain::BidiDirection::Rtl;
 // BoxMirror
 const _: baud_domain::BoxMirror = baud_domain::BoxMirror::Off;
 const _: baud_domain::BoxMirror = baud_domain::BoxMirror::On;
+// ByteCount
+const _: baud_domain::ByteCount = baud_domain::ByteCount::ZERO;
+const _: for<'a> fn(&'a [u32]) -> baud_domain::ByteCount = baud_domain::ByteCount::of::<u32>;
+const _: for<'a> fn(&'a mut baud_domain::ByteCount, baud_domain::ByteCount) =
+    baud_domain::ByteCount::add;
+const _: fn(baud_domain::ByteCount) -> u64 = baud_domain::ByteCount::bytes;
 // BytePos
 const _: baud_domain::BytePos = baud_domain::BytePos::ZERO;
 const _: fn(usize) -> baud_domain::BytePos = baud_domain::BytePos::from_index;
@@ -217,6 +223,12 @@ const _: fn(baud_domain::DynamicColor) -> usize = baud_domain::DynamicColor::ind
 const _: fn(u16) -> Option<baud_domain::DynamicColor> = baud_domain::DynamicColor::of_code;
 const _: fn(baud_domain::DynamicColor) -> u16 = baud_domain::DynamicColor::code;
 const _: baud_domain::DynamicColor = baud_domain::DynamicColor::Foreground;
+// EventCount
+const _: baud_domain::EventCount = baud_domain::EventCount::ZERO;
+const _: for<'a> fn(&'a mut baud_domain::EventCount) = baud_domain::EventCount::bump;
+const _: for<'a> fn(&'a mut baud_domain::EventCount, baud_domain::EventCount) =
+    baud_domain::EventCount::add;
+const _: fn(baud_domain::EventCount) -> u64 = baud_domain::EventCount::count;
 // Found
 const _: baud_domain::Found = baud_domain::Found {
     first: baud_domain::Spot {
@@ -382,6 +394,22 @@ const _: fn(
 ) -> bool = baud_domain::ImageStore::is_page;
 const _: fn(&mut baud_domain::ImageStore<'static>, baud_domain::ImageId) =
     baud_domain::ImageStore::free;
+// ImageTraffic
+const _: baud_domain::ImageTraffic = baud_domain::ImageTraffic::ZERO;
+const _: for<'a> fn(&'a baud_domain::ImageTraffic) -> baud_domain::EventCount =
+    baud_domain::ImageTraffic::composed;
+const _: for<'a> fn(&'a baud_domain::ImageTraffic) -> baud_domain::EventCount =
+    baud_domain::ImageTraffic::jumps;
+const _: for<'a> fn(&'a baud_domain::ImageTraffic) -> baud_domain::EventCount =
+    baud_domain::ImageTraffic::jump_records;
+const _: for<'a> fn(&'a baud_domain::ImageTraffic) -> baud_domain::EventCount =
+    baud_domain::ImageTraffic::edit_refusals;
+const _: for<'a> fn(&'a baud_domain::ImageTraffic) -> baud_domain::EventCount =
+    baud_domain::ImageTraffic::evicted_slots;
+const _: for<'a> fn(&'a baud_domain::ImageTraffic) -> baud_domain::EventCount =
+    baud_domain::ImageTraffic::evicted_arena;
+const _: fn(&'static baud_domain::ImageStore<'static>) -> baud_domain::ImageTraffic =
+    baud_domain::ImageStore::traffic;
 // IntervalMap, at LineIdx and u8
 const _: for<'a, 'b> fn(
     &'a mut baud_domain::IntervalMap<baud_domain::LineIdx, u8>,
@@ -2497,6 +2525,9 @@ const WITNESSED: &[(&str, &str)] = &[
     ("WriteOnly", "E0599"),
     ("WriteOnly", "E0608"),
     ("Attrs", "E0369"),
+    ("ByteCount", "E0423"),
+    ("ByteCount", "E0616"),
+    ("ByteCount", "E0369"),
     ("BytePos", "E0369"),
     ("CellFlags", "E0603"),
     ("Chan", "E0603"),
@@ -2530,6 +2561,9 @@ const WITNESSED: &[(&str, &str)] = &[
     ("ImageRead", "E0599"),
     ("ImagePx", "E0369"),
     ("ImageStore", "E0616"),
+    ("ImageTraffic", "E0616"),
+    ("EventCount", "E0423"),
+    ("EventCount", "E0616"),
     ("IntervalMap", "E0616"),
     ("IntervalMap", "E0599"),
     ("IntervalMap", "E0061"),

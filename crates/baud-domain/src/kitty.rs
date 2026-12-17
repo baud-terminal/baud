@@ -1199,7 +1199,7 @@ enum Deferred {
 
 /// **The protocol's state, in caller memory**: the chunk being read, the
 /// transmission in flight, the decode deferred, and the replies owed.
-/// 29216 bytes on a 64-bit target, most of it two inflate states, the
+/// 29984 bytes on a 64-bit target, most of it two inflate states, the
 /// virtual placements' table, the 2 KiB path buffer and the 1.5 KiB buffer
 /// raw pixels' octets are decoded into; an embedder keeps one beside the
 /// Sixel stream.
@@ -1921,7 +1921,7 @@ impl KittyStream {
     fn transmit(&mut self, mut cmd: KittyCommand, store: &mut ImageStore, scratch: &mut [u8]) {
         self.b64 = KittyBase64::NEW;
         self.stage_len = 0;
-        self.z = Inflate::NEW;
+        self.z.restart();
         let query = cmd.act() == KittyAction::Query;
         // An image nothing can name and nothing shows goes when the next
         // transmission begins, as kitty trims it (`add_trim_predicate`). A
@@ -1983,7 +1983,7 @@ impl KittyStream {
     ) {
         self.b64 = KittyBase64::NEW;
         self.stage_len = 0;
-        self.z = Inflate::NEW;
+        self.z.restart();
         self.path_len = 0;
         if cmd.error.is_none()
             && cmd.medium != KittyMedium::Direct
@@ -4192,7 +4192,7 @@ mod tests {
     /// **`KittyStream`'s size**, which its doc states.
     #[test]
     fn a_kitty_stream_is_the_size_its_doc_states() {
-        assert_eq!(core::mem::size_of::<KittyStream>(), 29216);
+        assert_eq!(core::mem::size_of::<KittyStream>(), 29984);
     }
 
     /// **Four places take a decoding image's words as pixels**

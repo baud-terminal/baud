@@ -657,7 +657,8 @@ impl<'b> ImageStore<'b> {
     /// with every kitty image the quota could delete deleted.
     pub(super) fn record_delete(&mut self, i: usize, k: usize) -> FrameDeleted {
         let me = ImageId::from_index(i);
-        if self.rebase_children(i, k, me).is_err() {
+        if let Err(e) = self.rebase_children(i, k, me) {
+            self.edit_refused(e);
             let s = self.slots[i];
             self.refuse(ImageRefusal::Arena(s.width, s.height));
             return FrameDeleted::Nothing;

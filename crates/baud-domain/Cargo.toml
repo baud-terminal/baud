@@ -42,6 +42,10 @@ baud-domain = { path = ".", features = ["alloc"] }
 # its pages are committed only as images write them. For hosts with an
 # allocator; `baud-core`'s `alloc` turns it on.
 alloc = ["zerocopy/alloc"]
+# **`ImageTraffic`'s counts kept**: off, the image path's adds are empty
+# and `ImageStore::traffic` reads zeros, so no shipped or gated build carries
+# them. A per-stage bench turns it on, and so do the tests that read them.
+traffic = []
 probe-double-fold = []
 probe-double-sgr-color = []
 probe-sgr-color-reborrow = []

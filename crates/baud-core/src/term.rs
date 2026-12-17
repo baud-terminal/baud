@@ -6482,6 +6482,12 @@ impl<'b> Term<'b> {
         &self.store.images
     }
 
+    /// **What the image path has done**: the store's
+    /// [`ImageStore::traffic`].
+    pub fn image_traffic(&self) -> ImageTraffic {
+        self.store.images.traffic()
+    }
+
     /// **What ReGIS refused or could not do**, each its own count
     /// ([`RegisCounts`]): macrographs past their store, their nesting or
     /// played into themselves, options past six levels, the position stack

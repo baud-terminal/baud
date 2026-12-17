@@ -115,6 +115,60 @@ kind = "other"
 inputs = "cat cat-cjk less git-log"
 files = ["cat ascii/cat-scroll", "cat-cjk utf8/cat-cjk", "less ascii/less-pager", "git-log ascii/git-log"]
 
+# The kitty image path: the `images` bench's loop, each read fed and the
+# decode it deferred stepped to completion, over `icat` (a logo's raw RGB frames
+# under zlib) and `grad` (one PNG under a Unicode placeholder), at 200x50
+# cells of 10x20 px and the app's image budget. `images::timed` is the whole
+# path; each `image-*` table toggles one stage inside it, so a change to a
+# stage moves its own entry: the kitty graphics payload (`KittyStream::step`, the
+# base64 and the command), inflate (`Inflate::feed`), frame records
+# (`ImageStore::record_frame` and `whole_to_records`) and the PNG decode
+# (`Png::step`). A stage's counts are inclusive of what it calls. Each runs
+# 55 passes, multibench's 32 MiB of `icat`: past the 31 images the store
+# holds, so images are evicted and frames recorded as they are at steady
+# state, where one pass stores one image and records none.
+[gate.image]
+fn = "images::timed"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "icat grad"
+
+[gate.image-kitty]
+fn = "<baud_domain::kitty::KittyStream>::step"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "icat grad"
+
+[gate.image-inflate]
+fn = "<baud_domain::zlib::Inflate>::feed"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "icat grad"
+
+[gate.image-records]
+fn = "<baud_domain::image::ImageStore>::record_frame"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "icat"
+
+[gate.image-whole]
+fn = "<baud_domain::image::ImageStore>::whole_to_records"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "icat"
+
+[gate.image-png]
+fn = "<baud_domain::png::Png>::step"
+kind = "ingest"
+bench = "images"
+args = "{input} 55"
+inputs = "grad"
+
 [ingest.cat.x86_64]
 ir = { value = 7843313, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 7893514; fell through code landed since 11-29" }
 d1-64.d1mw = { lo = 64434, hi = 64488, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [64919,65007]; read at the shared build path on development df9cfa4a3" }
@@ -364,7 +418,7 @@ d1-64.d1mw = { value = 336415, set_in = "2026-11-29, x86_64", reason = "re-pinne
 d1-64.d1mr = { value = 975489, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmr = { value = 13576, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmw = { value = 15963, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
-d1-128.d1mw = { value = 206944, set_in = "2026-11-29, x86_64", reason = "re-pinned at the frame lease: a frame's slices lent through a lease held by a type cost 5k to 6.5k more D1 write misses a run (Ir +0.0075%), accepted for the lease's type" }
+d1-128.d1mw = { value = 212290, set_in = "2026-12-17, x86_64", reason = "baud-domain's image code moved the cells bench's layout: 212290 against 209766 on development 0aaf2c542, both read at the shared build path with each bench in its own cgroup namespace (the base's read: MEASUREMENTS.md, The counter gate's cgroup), Ir within 0.020%" }
 d1-128.d1mr = { value = 777570, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmr = { value = 7177, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmw = { value = 9023, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
@@ -375,7 +429,7 @@ d1-64.d1mw = { value = 338119, set_in = "2026-11-29, x86_64", reason = "re-pinne
 d1-64.d1mr = { value = 976355, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmr = { value = 13611, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-64.llmw = { value = 15963, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
-d1-128.d1mw = { value = 209008, set_in = "2026-11-29, x86_64", reason = "re-pinned at the frame lease: a frame's slices lent through a lease held by a type cost 5k to 6.5k more D1 write misses a run (Ir +0.0075%), accepted for the lease's type" }
+d1-128.d1mw = { value = 213374, set_in = "2026-12-17, x86_64", reason = "baud-domain's image code moved the cells bench's layout: 213374 against 210515 on development 0aaf2c542, both read at the shared build path with each bench in its own cgroup namespace (the base's read: MEASUREMENTS.md, The counter gate's cgroup), Ir within 0.020%" }
 d1-128.d1mr = { value = 778041, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmr = { value = 7197, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmw = { value = 9023, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
@@ -401,3 +455,102 @@ d1-128.d1mw = { value = 32984, set_in = "2026-12-17, x86_64", reason = "lowered 
 d1-128.d1mr = { value = 160076, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmr = { value = 6076, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
 d1-128.llmw = { value = 467, set_in = "2026-11-28, x86_64", reason = "first pin on origin master db01e51c: frame::timed_cells, the cell path's CPU half (CellState::build) with lent heap slices, no device; D1mw is the heap's, not the mapping's" }
+
+[image.icat.x86_64]
+ir = { value = 11274052718, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 13193553598" }
+d1-64.d1mw = { lo = 84777687, hi = 84861586, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [86797877,86886302]" }
+d1-64.d1mr = { value = 101639045, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 102288498" }
+d1-64.llmr = { value = 1819649, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 1830573" }
+d1-64.llmw = { value = 5652200, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 5669019" }
+d1-128.d1mw = { lo = 42647829, hi = 42712428, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [43860997,43924586]" }
+d1-128.d1mr = { value = 52324910, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 52723468" }
+d1-128.llmr = { value = 942732, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 945539" }
+d1-128.llmw = { value = 2856062, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 2862033" }
+
+[image.grad.x86_64]
+ir = { value = 26952461, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 38607071" }
+d1-64.d1mw = { lo = 32283, hi = 32789, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [41740,42150]" }
+d1-64.d1mr = { value = 59683, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 59776" }
+d1-64.llmr = { value = 1266, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 638, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 745" }
+d1-128.d1mw = { lo = 16841, hi = 17007, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [21399,21877]" }
+d1-128.d1mr = { value = 34913, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmr = { value = 738, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 322, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 373" }
+
+[image-kitty.icat.x86_64]
+ir = { value = 7564124768, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 82655479, hi = 82683169, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 99064243, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 99497189" }
+d1-64.llmr = { value = 1727794, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 1740371" }
+d1-64.llmw = { value = 5636299, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 5649397" }
+d1-128.d1mw = { lo = 41354177, hi = 41374140, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 50472232, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 50741188" }
+d1-128.llmr = { value = 893551, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 897459" }
+d1-128.llmw = { value = 2848005, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 2852100" }
+
+[image-kitty.grad.x86_64]
+ir = { value = 21356395, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 32621440" }
+d1-64.d1mw = { lo = 15650, hi = 15756, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [22082,22202]" }
+d1-64.d1mr = { value = 16874, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 20959" }
+d1-64.llmr = { value = 309, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 325" }
+d1-64.llmw = { value = 426, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 533" }
+d1-128.d1mw = { lo = 7866, hi = 8008, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [11122,11411]" }
+d1-128.d1mr = { value = 9751, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 11108" }
+d1-128.llmr = { value = 177, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 182" }
+d1-128.llmw = { value = 213, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 264" }
+
+[image-inflate.icat.x86_64]
+ir = { value = 3239560500, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 5093008580" }
+d1-64.d1mw = { lo = 1318973, hi = 1370475, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [2815667,2867315]" }
+d1-64.d1mr = { value = 223486, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 238846" }
+d1-64.llmr = { value = 6181, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 13291, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 15222" }
+d1-128.d1mw = { lo = 820221, hi = 875783, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [1742679,1768952]" }
+d1-128.d1mr = { value = 187587, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 190189" }
+d1-128.llmr = { value = 3736, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 6695, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 7680" }
+
+[image-inflate.grad.x86_64]
+ir = { value = 15448070, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 26713115" }
+d1-64.d1mw = { lo = 7062, hi = 7150, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [13598,13651]" }
+d1-64.d1mr = { value = 5359, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 5748" }
+d1-64.llmr = { value = 206, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 221" }
+d1-64.llmw = { value = 126, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 233" }
+d1-128.d1mw = { lo = 3577, hi = 3719, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [6875,7087]" }
+d1-128.d1mr = { value = 3177, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 3249" }
+d1-128.llmr = { value = 113, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 119" }
+d1-128.llmw = { value = 63, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 114" }
+
+[image-records.icat.x86_64]
+ir = { value = 4366065472, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 4182088, hi = 4209221, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mr = { value = 4477090, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 4761667" }
+d1-64.llmr = { value = 661, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 15711, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 2121339, hi = 2141516, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mr = { value = 2534831, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 2668906" }
+d1-128.llmr = { value = 342, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 344" }
+d1-128.llmw = { value = 7863, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+
+[image-whole.icat.x86_64]
+ir = { value = 1512908840, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.d1mw = { lo = 522228, hi = 522230, set_in = "2026-12-17, x86_64", reason = "first read on development at the gate's path in target/: the band rose at the bench's own commit, before the carry's product code, with Ir equal; the base moved from db01e51c, and no single commit is named" }
+d1-64.d1mr = { value = 14026302, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmr = { value = 132, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-64.llmw = { value = 9494, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.d1mw = { lo = 258067, hi = 258069, set_in = "2026-12-17, x86_64", reason = "first read on development at the gate's path in target/: the band rose at the bench's own commit, before the carry's product code, with Ir equal; the base moved from db01e51c, and no single commit is named" }
+d1-128.d1mr = { value = 7221477, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 7226213" }
+d1-128.llmr = { value = 70, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+d1-128.llmw = { value = 4770, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
+
+[image-png.grad.x86_64]
+ir = { value = 21217405, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 32482450" }
+d1-64.d1mw = { lo = 15532, hi = 15620, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [21958,22012]" }
+d1-64.d1mr = { value = 5634, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 6078" }
+d1-64.llmr = { value = 261, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 277" }
+d1-64.llmw = { value = 426, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 533" }
+d1-128.d1mw = { lo = 7812, hi = 7954, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [11055,11322]" }
+d1-128.d1mr = { value = 3377, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 3528" }
+d1-128.llmr = { value = 145, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 150" }
+d1-128.llmw = { value = 213, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 264" }
