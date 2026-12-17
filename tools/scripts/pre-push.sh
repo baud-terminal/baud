@@ -13,13 +13,48 @@
 # before either, then `cargo xtask signatures --pushed` over what the push
 # carries: the full gate's own step reads development..HEAD, which is not
 # what a push from development or a new branch carries.
+#
+# **The whole gate is one run, at the lowest priority.** The hook starts
+# itself again, once, as
+#
+#   team run --name push-<pid>-<second> --needs 32G -- nice -n 19 ionice -c 3 \
+#     env CARGO_BUILD_JOBS=16 NEXTEST_TEST_THREADS=16 bash pre-push.sh
+#
+# with BAUD_PUSH_RUN set to the root, so the second start runs the gates.
+# `team run` waits until runs.slice has room for the need: 32G, the whole
+# gate's (MEASUREMENTS.md, "The gate's memory"), the most a push runs. The
+# name is the pid and the second the hook began, as `judge-run`'s in
+# devenv.nix: the suite runs in a scope beside the one team admits, so a
+# need team learned for a repeated name would leave the suite out. Where team
+# is not installed the gates start at once, and macOS has no IO class.
+#
+# **No gate runs until `test:gpu-pause` has passed**, on every path: the
+# loader sees lavapipe's manifest alone and its devices are the CPU's alone.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 1
+root=$(pwd -P)
+if [ "${BAUD_PUSH_RUN:-}" != "$root" ]; then
+  low=(nice -n 19)
+  admit=()
+  if [[ ${OSTYPE-} == linux* ]]; then
+    low+=(ionice -c 3)
+    if type -P team >/dev/null; then
+      admit=(team run --name "push-$$-$EPOCHSECONDS" --needs 32G --)
+    fi
+  fi
+  BAUD_PUSH_RUN=$root exec ${admit[@]+"${admit[@]}"} "${low[@]}" \
+    env CARGO_BUILD_JOBS=16 NEXTEST_TEST_THREADS=16 bash "$root/tools/scripts/pre-push.sh"
+fi
 from=${PRE_COMMIT_FROM_REF:-}
 to=${PRE_COMMIT_TO_REF:-}
 full() {
   echo "pre-push: every gate ($1)"
   exec devenv test
+}
+echo "pre-push: the GPU pause"
+devenv tasks run --mode single test:gpu-pause || {
+  echo "pre-push: the loader sees more than lavapipe and the CPU, so no gate runs"
+  exit 1
 }
 # The fast gates first: each line of tools/scripts/fast-gates.txt, stopping at the
 # first that fails.
