@@ -185,17 +185,20 @@ fn the_gate_runs_the_ir_gate_once_the_cargo_chain_has_ended() {
     );
 }
 
-/// **The Ir gate runs each bench in a pid namespace of its own**, the
-/// off-path control's too. A bench that counts lists the machine's
+/// **The Ir gate runs each bench in pid and cgroup namespaces of its own**,
+/// the off-path control's too. A bench that counts lists the machine's
 /// processes before it measures, and refuses beside a warm build it finds
-/// there. Every issue tree runs one, so a bench run outside the namespace
-/// fails on what else the machine runs. `tools/scripts/perf-gate.sh` writes
-/// the start of a run once, `isolated`, the namespace before the cleared
-/// environment, and starts every bench through it: the callgrind runs and
-/// the off-path control. Perturbation: start a bench with an `env -i` of
-/// its own, or run the off-path control without `isolated` -- this names it.
+/// there. Every issue tree runs one, so a bench run outside the pid
+/// namespace fails on what else the machine runs. The frame bench reads its
+/// cgroup's path and copies it to the heap, so outside a cgroup namespace
+/// its cells counts follow the scope that started the gate.
+/// `tools/scripts/perf-gate.sh` writes the start of a run once, `isolated`,
+/// the namespaces before the cleared environment, and starts every bench
+/// through it: the callgrind runs and the off-path control. Perturbation:
+/// start a bench with an `env -i` of its own, drop `-C`, or run the
+/// off-path control without `isolated` -- this names it.
 #[test]
-fn the_ir_gate_runs_each_bench_in_a_pid_namespace_of_its_own() {
+fn the_ir_gate_runs_each_bench_in_pid_and_cgroup_namespaces_of_its_own() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let gate = fs::read_to_string(root.join("tools/scripts/perf-gate.sh")).expect("perf-gate.sh");
     let code: Vec<&str> = gate
@@ -212,10 +215,10 @@ fn the_ir_gate_runs_each_bench_in_a_pid_namespace_of_its_own() {
         "the environment is cleared once: {cleared:?}"
     );
     let start = cleared[0];
-    let namespace = start.find("\"$ns\" -r -p -f --mount-proc env -i ");
+    let namespace = start.find("\"$ns\" -r -p -f -C --mount-proc env -i ");
     assert!(
         start.starts_with("isolated=(") && namespace.is_some(),
-        "the start of a run is not in its pid namespace: {start}"
+        "the start of a run is not in its pid and cgroup namespaces: {start}"
     );
     let runs: Vec<&&str> = code
         .iter()

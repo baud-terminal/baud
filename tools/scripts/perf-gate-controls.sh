@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # **The counter gate's controls**: `bash tools/scripts/perf-gate-controls.sh
-# [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [old <rev>]`,
+# [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [cgroup] [old <rev>]`,
 # all but `old` when none is
 # named. Each shows one thing the gate (`tools/scripts/perf-gate.sh`) must do,
 # against a baseline it sets itself:
@@ -32,6 +32,13 @@
 #     then with the source back as it was, at its own older time: the
 #     second run's build of `baud` compiles baud-wayland again, by the
 #     gate's own log.
+#   * `cgroup`: cells.yes-1-1-incremental-cells read from two leaves of the
+#     control's own cgroup, one named with 1 byte and one with 200, reads
+#     the same figures. Every renderer the bench makes asks for the
+#     machine's parallelism, which reads the bench's cgroup and copies its
+#     path to the heap, so a path of another length moves where the bench's
+#     buffers fall. The leaves are made in the control's own cgroup, so it
+#     runs under `team run`, whose scope is the run's.
 #   * `old <rev>`: the gate as it is at <rev>, baseline set and then run on
 #     the `layout` bench, to show what that gate reads of a layout move.
 #
@@ -59,23 +66,23 @@ controls=()
 old=""
 while [ $# -gt 0 ]; do
   case "$1" in
-  aa | rise | layout | missing | crash | spread | jobs | fresh) controls+=("$1") ;;
+  aa | rise | layout | missing | crash | spread | jobs | fresh | cgroup) controls+=("$1") ;;
   old)
     [ $# -ge 2 ] || {
-      echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [old <rev>]' >&2
+      echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [cgroup] [old <rev>]' >&2
       exit 2
     }
     old=$2
     shift
     ;;
   *)
-    echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [old <rev>]' >&2
+    echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [cgroup] [old <rev>]' >&2
     exit 2
     ;;
   esac
   shift
 done
-[ "${#controls[@]}" -gt 0 ] || [ -n "$old" ] || controls=(aa rise layout missing crash spread jobs fresh)
+[ "${#controls[@]}" -gt 0 ] || [ -n "$old" ] || controls=(aa rise layout missing crash spread jobs fresh cgroup)
 want() {
   local c
   for c in "${controls[@]}"; do [ "$c" = "$1" ] && return 0; done
@@ -172,10 +179,10 @@ verdict() {
   fi
 }
 
-# The base every control but `fresh` reads against.
+# The base every control but `fresh` and `cgroup` reads against.
 based=0
 for c in "${controls[@]}"; do
-  [ "$c" = fresh ] || based=1
+  [ "$c" = fresh ] || [ "$c" = cgroup ] || based=1
 done
 if [ "$based" -eq 1 ]; then
   s=$(gate "$src" "$scratch/base.log" --update --reason "controls: the base")
@@ -342,6 +349,37 @@ if want fresh; then
     verdict fresh ok "the run after the planted one compiled baud-wayland again from the base, whose time is older"
   else
     verdict fresh no "the run after the planted one did not compile baud-wayland, so it measured the planted unit"
+  fi
+fi
+
+if want cgroup; then
+  # The control's own cgroup, and a leaf of it for each run, which the run
+  # moves itself into before the gate starts.
+  cg=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)
+  short=$cg/c
+  long=$cg/$(printf 'c%.0s' $(seq 200))
+  if ! mkdir "$short" "$long"; then
+    verdict cgroup no "the control's cgroup $cg takes no leaf of its own: run the controls under team run"
+  else
+    for leaf in "$short" "$long"; do
+      tag=short
+      [ "$leaf" = "$short" ] || tag=long
+      (
+        echo "$BASHPID" >"$leaf/cgroup.procs"
+        gate "$src" "$scratch/cgroup-$tag.log" --only cells.yes-1-1-incremental-cells >/dev/null
+      )
+    done
+    rmdir "$short" "$long" || echo "controls: a leaf of $cg could not be removed"
+    a=$(grep -E '^(ok  |WARN|FAIL) cells\.yes-1-1-incremental-cells\.' "$scratch/cgroup-short.log" || true)
+    b=$(grep -E '^(ok  |WARN|FAIL) cells\.yes-1-1-incremental-cells\.' "$scratch/cgroup-long.log" || true)
+    printf '  from 1 byte:    %s\n  from 200 bytes: %s\n' "$a" "$b"
+    if [ -z "$a" ] || [ -z "$b" ]; then
+      verdict cgroup no "a run read no figures for the entry"
+    elif [ "$a" = "$b" ]; then
+      verdict cgroup ok "the entry read the same from a leaf named with 1 byte and one with 200"
+    else
+      verdict cgroup no "the entry read apart from a leaf named with 1 byte and one with 200"
+    fi
   fi
 fi
 

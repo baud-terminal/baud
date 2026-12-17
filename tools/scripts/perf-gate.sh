@@ -80,7 +80,7 @@
 # **Each entry is run twice at the 64-byte line**, an ingest entry at the
 # first plant, and every count must be
 # identical, else the entry fails as not deterministic: an input whose
-# count moves run to run is fixed or left ungated, never given slack. Three
+# count moves run to run is fixed or left ungated, never given slack. Four
 # things the counts would otherwise follow are held fixed for every run:
 #
 #   * the environment (`env -i`): ingest2's timed loop reads a variable each
@@ -95,7 +95,15 @@
 #     listing allocated and freed moves where the loop's own allocations
 #     land. In a namespace of its own the listing holds the bench alone,
 #     and the bench copy runs as `./<bench>` so its path is the same length
-#     wherever the gate runs.
+#     wherever the gate runs;
+#   * the cgroup the bench reads (`unshare -C`): each renderer the frame
+#     bench makes asks for the machine's parallelism, which reads the
+#     bench's cgroup from /proc/self/cgroup and copies its path to the heap,
+#     so the scope of whatever started the gate moves where the bench's
+#     buffers fall: the cells figures read from starters of two classes
+#     differ. In a cgroup namespace of its own the bench's cgroup reads `/`
+#     whoever starts it, and every frame and cells figure read equal from
+#     three starters: MEASUREMENTS.md, "The counter gate's cgroup".
 #
 # Ir is then the same at any build path for the ingest, turn and sniff
 # entries. The frame and cells entries' Ir and miss counts move with the
@@ -158,17 +166,18 @@ if ! ns=$(command -v unshare) || ! sa=$(command -v setarch); then
   echo "perf-gate: FAIL: no unshare or setarch on PATH (util-linux)"
   exit 1
 fi
-"$ns" -r -p -f --mount-proc true || {
-  echo "perf-gate: FAIL: this host refuses an unprivileged pid namespace"
+"$ns" -r -p -f -C --mount-proc true || {
+  echo "perf-gate: FAIL: this host refuses an unprivileged pid or cgroup namespace"
   exit 1
 }
 pin=()
 if [ -n "${PERF_GATE_CPUS:-}" ]; then
   pin=(taskset -c "$PERF_GATE_CPUS")
 fi
-# Every bench run starts with this, once: on the pinned CPUs, in a pid
-# namespace of its own, with these variables alone (the header says why).
-isolated=("${pin[@]}" "$ns" -r -p -f --mount-proc env -i PATH=/usr/bin:/bin LC_ALL=C BAUD_MEASURES=counts)
+# Every bench run starts with this, once: on the pinned CPUs, in pid and
+# cgroup namespaces of its own, with these variables alone (the header says
+# why).
+isolated=("${pin[@]}" "$ns" -r -p -f -C --mount-proc env -i PATH=/usr/bin:/bin LC_ALL=C BAUD_MEASURES=counts)
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/perf-gate.XXXXXX")
 trap 'rm -rf "$work"' EXIT

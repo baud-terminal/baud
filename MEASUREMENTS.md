@@ -6028,9 +6028,13 @@ run`: one built into the cargo target the baselines were built in,
 cargo target moves none. Against A, ingest, sniff and turn read every
 figure equal. frame and cells moved, `Ir` by up to 0.006% and `D1mw` by
 up to 0.911% (cells.btop-1-full at d1-128). Both sets saw 128 CPUs and no
-CPU quota. What moves the figures between A and B, the tree's content or
-how the run was started, is not known, so a `D1mw` verdict near its +2%
-line can differ between two runs.
+CPU quota. A's and B's cells.yes-1-1-incremental and
+cells.yes-3-1-incremental `Ir` are the figures one binary reads from
+starters of two classes, and B's twelve frame and cells `Ir` figures are
+those the gate reads of 0aaf2c542 with each bench in a cgroup namespace of
+its own ("The counter gate's cgroup", below). A's tree also differed from
+B's, and A's binaries were not hashed, so what moved A's figures from B's,
+apart from those two `Ir` figures, is not measured.
 
 | entry | Ir at A | Ir at B | B against A | d1-64 D1mw at A | at B | B against A | d1-128 D1mw at A | at B | B against A |
 |---|---|---|---|---|---|---|---|---|---|
@@ -6057,4 +6061,78 @@ ranges overlap, so there is no result. One full run from empty peaked at
 1,529,671,680 bytes (its scope's `memory.peak`). That run and the one full
 run with the target kept both passed. Their frame and cells figures differ
 from each other as A and B above do: cells.yes-1-1-incremental's `Ir` is
-136,691,123 kept and 136,694,319 from empty.
+136,691,123 kept and 136,694,319 from empty. Those are the two figures one
+binary reads from starters of two classes ("The counter gate's cgroup",
+below), so the pair does not show the cargo target moving a figure; the
+two runs' starters were not recorded.
+
+## The counter gate's cgroup, Linux x86_64, 2026-12-17
+
+Taken on the AMD Ryzen Threadripper 9980X, NixOS, Linux 7.3.7, after the
+host's boot at 2026-12-16 18:00:05Z, rustc 1.101.0-nightly 249c1e4e3. The
+benches are 0aaf2c542's; the payloads are the committed recordings
+(`tools/tests/recordings/`) and the generated `yes` lines. Each figure is
+one callgrind count, which repeats exactly: every run had its A/A, and
+every A/A was identical.
+
+The frame bench makes a renderer for each rep, and each renderer asks for
+the machine's parallelism (`std::thread::available_parallelism`). On Linux
+that reads the process's cgroup from /proc/self/cgroup, copies its path to
+the heap, and builds `/sys/fs/cgroup/<path>/cgroup.controllers` in a
+128-byte buffer, which grows when the path passes 94 bytes. A run outside
+a cgroup namespace reads the scope of whatever started the gate, and under
+`team run --name <n>` that path is 84 bytes and the name. The cells
+figures below, read across starters on one binary, followed the gate's
+starter. The frame entries, whose bench makes renderers the same way, were
+not read across starters without the namespace, so whether they moved is
+not measured.
+
+**One binary, seven starters.** The frame bench with `gate-count` was
+built once (sha256 6c85eb4b19de) at an issue tree's `target/d1mw/src` and
+ran the six cells inputs at both line sizes, as the gate runs them, under
+seven `team run`s. Under names of 13 and 30 characters every figure was
+one set, and under a name of 5 characters another. Each bench run in a
+cgroup namespace of its own (`unshare -C`) read its cgroup as `0::/`, and
+under names of 5, 14 and 29 characters every figure was equal, the same as
+the 5-character set:
+
+| entry | Ir, names of 13 and 30 | Ir, 5 and in its own namespace | d1-64 D1mw, 13 and 30 | 5 and own | d1-128 D1mw, 13 and 30 | 5 and own |
+|---|---|---|---|---|---|---|
+| cells.btop-1-full-cells | 169820867 | 169818328 | 130566 | 130576 | 70847 | 70920 |
+| cells.btop-1-incremental-cells | 90500695 | 90500945 | 129696 | 129712 | 70353 | 70662 |
+| cells.cat-1-full-cells | 267806582 | 267795232 | 338616 | 338795 | 209956 | 210500 |
+| cells.cat-1-incremental-cells | 268077789 | 268096301 | 337457 | 337898 | 209570 | 209643 |
+| cells.yes-1-1-incremental-cells | 136694319 | 136691123 | 170618 | 170010 | 91496 | 90998 |
+| cells.yes-3-1-incremental-cells | 47058876 | 47057808 | 62146 | 61914 | 33183 | 32984 |
+
+**The `cgroup` control.** `tools/scripts/perf-gate-controls.sh cgroup`
+reads cells.yes-1-1-incremental-cells at the shared build path from two
+leaves of its own cgroup, named with 1 byte and with 200, on one binary
+throughout (frame@gate-count sha256 72f97c61b136). Without the namespace
+the 1-byte leaf read `Ir` 136694319, d1-64 `D1mw` 170643 and d1-128
+91496, and the 200-byte leaf 136694610, 171081 and 91290. With it, both
+read 136691123, 170017 and 90998.
+
+**Three starters, the gate's own runs.** 0aaf2c542 with each bench in a
+cgroup namespace of its own, built and read by the gate at the shared
+build path under three `team run`s: the full gate under a name of 5
+characters, and `--only cells --only frame` under names of 13 and 28. The
+three built the same binaries, by sha256: frame@gate-count 72f97c61b136,
+frame 5c95df3548cc, ingest2 c56a36a05076 and baud+turn-bench 2d2ecc4f5976.
+Every frame and cells verdict line was equal across the three, and the
+full gate passed:
+
+| entry | Ir | d1-64 D1mw | d1-128 D1mw |
+|---|---|---|---|
+| cells.btop-1-full-cells | 169814486 | 130508 | 71005 |
+| cells.btop-1-incremental-cells | 90493507 | 129668 | 70507 |
+| cells.cat-1-full-cells | 267788870 | 337637 | 209766 |
+| cells.cat-1-incremental-cells | 268073417 | 339833 | 210515 |
+| cells.yes-1-1-incremental-cells | 136691123 | 170017 | 90998 |
+| cells.yes-3-1-incremental-cells | 47057808 | 61914 | 32984 |
+| frame.btop-1-full | 3541063598 | 10630524 | 5333255 |
+| frame.btop-1-incremental | 730061226 | 2115342 | 1068598 |
+| frame.cat-1-full | 3572723066 | 10833284 | 5577477 |
+| frame.cat-1-incremental | 3527794334 | 10616075 | 5471096 |
+| frame.yes-1-1-incremental | 100820067 | 327198 | 167036 |
+| frame.yes-3-1-incremental | 48396702 | 240381 | 121368 |
