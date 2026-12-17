@@ -29,7 +29,9 @@ const SIGNAL: &str = "BOUNDED_TEST_SIGNAL";
 const INNER_BOUND: &str = "BOUNDED_TEST_INNER_MIB";
 const BOUND: &str = "BAUD_TEST_MEMORY_BOUND_MIB";
 /// What nextest sets for every process it starts.
-const NEXTEST_RUN: &str = "NEXTEST_RUN_ID";
+const NEXTEST_RUN_ID: &str = "NEXTEST_RUN_ID";
+/// The variable a run names its scope in.
+const RUN_SCOPE: &str = "BAUD_TEST_RUN_SCOPE";
 
 /// The exit codes, which `the_exit_codes_are_named_alike` holds to the script's
 /// and the watcher's.
@@ -54,7 +56,6 @@ const PARENT_FAILED: i32 = 101;
 const HANDLED: i32 = 57;
 
 const SIGKILL: i32 = 9;
-#[cfg(target_os = "macos")]
 const SIGTERM: i32 = 15;
 
 unsafe extern "C" {
@@ -103,6 +104,10 @@ fn as_the_role() {
         "says-its-cgroup" => says_its_cgroup(),
         #[cfg(target_os = "linux")]
         "starts-four" => starts_four(),
+        #[cfg(target_os = "linux")]
+        "run-with-hog" => run_with_hog(),
+        #[cfg(target_os = "linux")]
+        "starts-in-turn" => starts_in_turn(),
         other => panic!("no role {other}"),
     };
     std::process::exit(code);
@@ -409,32 +414,55 @@ fn reserves() -> i32 {
     i32::from(at as isize == -1)
 }
 
-/// The cgroup this process runs in, as `/proc/self/cgroup` names it.
+/// How many starts a run's command makes, at once or in turn.
 #[cfg(target_os = "linux")]
-fn says_its_cgroup() -> i32 {
+const STARTS: usize = 4;
+
+/// The cgroup this process runs in, as `/proc/self/cgroup` names it, published
+/// as `cgroup`.
+#[cfg(target_os = "linux")]
+fn publish_own_cgroup() -> String {
     let cgroup = fs::read_to_string("/proc/self/cgroup").expect("the cgroup");
     publish("cgroup", &cgroup);
+    cgroup
+}
+
+/// The cgroup this process runs in, and that cgroup's `memory.max`.
+#[cfg(target_os = "linux")]
+fn says_its_cgroup() -> i32 {
+    let cgroup = publish_own_cgroup();
+    if let Some(path) = cgroup.lines().find_map(|l| l.strip_prefix("0::")) {
+        let max = fs::read_to_string(format!("/sys/fs/cgroup{path}/memory.max"))
+            .expect("the cgroup's memory.max");
+        publish("memory.max", max.trim());
+    }
     0
 }
 
-/// **A run's command:** four starts of the runner at once, each saying its
-/// cgroup in a folder of its own under this one, `0` to `3`.
+/// This binary in `role` under the script as cargo's runner, in this role's
+/// folder unless the command names another.
+#[cfg(target_os = "linux")]
+fn start_under_the_runner(role: &str) -> Command {
+    let mut command = Command::new(the_script());
+    command
+        .arg(std::env::current_exe().expect("this binary"))
+        .args(["--exact", "as_the_role", "--nocapture"])
+        .env(ROLE, role)
+        .stdout(Stdio::null());
+    command
+}
+
+/// **A run's command:** [`STARTS`] starts of the runner at once, each saying
+/// its cgroup in a folder of its own under this one, named by its number.
 #[cfg(target_os = "linux")]
 fn starts_four() -> i32 {
-    publish(
-        "cgroup",
-        &fs::read_to_string("/proc/self/cgroup").expect("the cgroup"),
-    );
-    let children: Vec<Child> = (0..4)
+    publish_own_cgroup();
+    let children: Vec<Child> = (0..STARTS)
         .map(|n| {
             let dir = role_dir().join(n.to_string());
             fs::create_dir_all(&dir).expect("a folder");
-            Command::new(the_script())
-                .arg(std::env::current_exe().expect("this binary"))
-                .args(["--exact", "as_the_role", "--nocapture"])
-                .env(ROLE, "says-its-cgroup")
+            start_under_the_runner("says-its-cgroup")
                 .env(DIR, &dir)
-                .stdout(Stdio::null())
                 .spawn()
                 .expect("a start")
         })
@@ -446,6 +474,47 @@ fn starts_four() -> i32 {
         }
     }
     code
+}
+
+/// **A run's command:** [`STARTS`] starts of the runner one after another, each
+/// ended before the next, then the count of the leaves left in the run's scope,
+/// published as `leaves`.
+#[cfg(target_os = "linux")]
+fn starts_in_turn() -> i32 {
+    for n in 0..STARTS {
+        let dir = role_dir().join(n.to_string());
+        fs::create_dir_all(&dir).expect("a folder");
+        let status = start_under_the_runner("says-its-cgroup")
+            .env(DIR, &dir)
+            .status()
+            .expect("a start");
+        if !status.success() {
+            return 1;
+        }
+    }
+    let scope = std::env::var(RUN_SCOPE).expect("inside a run");
+    let leaves = fs::read_dir(format!("/sys/fs/cgroup{scope}"))
+        .expect("the run's scope")
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("t-"))
+        .count();
+    publish("leaves", &leaves.to_string());
+    0
+}
+
+/// **A run's command:** a hog under the runner, then a mark in the same run
+/// once the hog has ended. `hog.status` says how the hog ended; this ends 0
+/// when the mark ran.
+#[cfg(target_os = "linux")]
+fn run_with_hog() -> i32 {
+    let hog = start_under_the_runner("hog").status().expect("the hog");
+    let said = hog.signal().map_or_else(
+        || format!("code {:?}", hog.code()),
+        |s| format!("signal {s}"),
+    );
+    publish("hog.status", &said);
+    let mark = start_under_the_runner("mark").status().expect("the mark");
+    i32::from(!mark.success())
 }
 
 // ---------------------------------------------------------------------------
@@ -606,14 +675,15 @@ fn with_role(mut command: Command, role: &str, scratch: &Scratch) -> Command {
 }
 
 /// The script at a bound of 1 GiB, as `cargo test`, `cargo run` and `cargo
-/// bench` start it: without the nextest run this suite may itself run under,
-/// whose variable would take the start down nextest's path. A test of nextest's
-/// path names the run itself.
+/// bench` start it outside a run: without the nextest run or the run this suite
+/// may itself run under, whose variables would take the start to a refusal or
+/// into a leaf. A test of those paths names them itself.
 fn runner() -> Command {
     let mut command = Command::new(the_script());
     command
-        .env("BAUD_TEST_MEMORY_BOUND_MIB", "1024")
-        .env_remove(NEXTEST_RUN);
+        .env(BOUND, "1024")
+        .env_remove(NEXTEST_RUN_ID)
+        .env_remove(RUN_SCOPE);
     command
 }
 
@@ -621,12 +691,13 @@ fn helper(seconds: u32, mib: u32) -> Command {
     let mut command = Command::new(the_script());
     command
         .args(["--timeout", &seconds.to_string(), "--"])
-        .env("BAUD_TEST_MEMORY_BOUND_MIB", mib.to_string());
+        .env(BOUND, mib.to_string());
     command
 }
 
-/// A copy of the script and its source in a tree of its own, under `repo/`, with
-/// `budgets` for its `tools/budgets.toml`, or no file at all.
+/// A copy of the script and its sources in a tree of its own, under `repo/`,
+/// with `budgets` for its `tools/budgets.toml`, or no file at all. Linux's
+/// source too, where the script has one, for a copy started inside a run.
 fn a_tree_with(scratch: &Scratch, budgets: Option<&str>) -> PathBuf {
     let dir = scratch.0.join("repo/tools/scripts");
     fs::create_dir_all(&dir).expect("the copy");
@@ -634,6 +705,10 @@ fn a_tree_with(scratch: &Scratch, budgets: Option<&str>) -> PathBuf {
     let script = dir.join("bounded");
     exec::copy(&from, &script);
     fs::copy(from.with_file_name("bounded.rs"), dir.join("bounded.rs")).expect("the source");
+    let linux = from.with_file_name("bounded_linux.rs");
+    if linux.exists() {
+        fs::copy(&linux, dir.join("bounded_linux.rs")).expect("Linux's source");
+    }
     if let Some(budgets) = budgets {
         write_budgets(&script, budgets);
     }
@@ -797,7 +872,7 @@ fn a_bad_bound_is_refused_and_the_program_is_not_run() {
     ] {
         let scratch = Scratch::new();
         let mut command = in_role(Command::new(the_script()), "mark", &scratch);
-        command.env("BAUD_TEST_MEMORY_BOUND_MIB", bad);
+        command.env(BOUND, bad);
         let ended = Running::start(command, &scratch).end(LIMIT);
         assert_eq!(
             ended.status.code(),
@@ -901,12 +976,15 @@ fn a_malformed_value_is_refused_and_the_program_is_not_run() {
 
 #[test]
 fn bad_helper_arguments_are_refused() {
-    let shapes: [&[&str]; 5] = [
+    let shapes: [&[&str]; 8] = [
         &["--timeout"],
         &["--timeout", "x", "--", "true"],
         &["--timeout", "0", "--", "true"],
         &["--timeout", "1", "true"],
         &["--timeout", "1", "--"],
+        &["--run"],
+        &["--run", "true"],
+        &["--run", "--"],
     ];
     for shape in shapes {
         let scratch = Scratch::new();
@@ -936,11 +1014,7 @@ fn the_fallback_limit_counts_reservations_and_the_cgroup_does_not() {
     let scratch = Scratch::new();
     let command = in_role(runner(), "reserves", &scratch);
     let ended = Running::start(command, &scratch).end(LIMIT);
-    let has_slice = Command::new("systemctl")
-        .args(["--user", "cat", "runs.slice"])
-        .output()
-        .is_ok_and(|o| o.status.success());
-    let expected = i32::from(!has_slice);
+    let expected = i32::from(!has_runs_slice());
     assert_eq!(ended.status.code(), Some(expected), "{}", ended.err_text());
 }
 
@@ -959,14 +1033,6 @@ fn over_the_bound_in_a_slice_is_a_kill() {
     assert!(scratch.touched() < HOG_CAP, "the hog reached its cap");
 }
 
-#[cfg(target_os = "linux")]
-fn has_runs_slice() -> bool {
-    Command::new("systemctl")
-        .args(["--user", "cat", "runs.slice"])
-        .output()
-        .is_ok_and(|o| o.status.success())
-}
-
 /// The systemd scope a `/proc/<pid>/cgroup` text lies in: the last component
 /// of its unified path that names a scope, or none.
 #[cfg(target_os = "linux")]
@@ -979,87 +1045,194 @@ fn scope_of(cgroup: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// `words`, then this binary in `role`, in a systemd scope of its own in
-/// `slice`, as a run started there, under nextest. The scope has a name of its
-/// own: systemd-run's default is made from its pid, which a systemd-run the
-/// script execs into would share, and the second scope of a name is refused.
 #[cfg(target_os = "linux")]
-fn under_nextest_in(slice: &str, words: &[&Path], role: &str, scratch: &Scratch) -> Command {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let unit = format!(
-        "bounded-test-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    );
-    let mut command = Command::new("systemd-run");
+fn has_runs_slice() -> bool {
+    Command::new("systemctl")
+        .args(["--user", "cat", "runs.slice"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// `bounded --run --` over this binary in `role`, at a bound of 1 GiB, a run
+/// of its own whether or not this test runs inside one.
+#[cfg(target_os = "linux")]
+fn a_run_of(role: &str, scratch: &Scratch) -> Command {
+    let mut command = Command::new(the_script());
     command
-        .args(["--user", "--scope", "--quiet", "--collect"])
-        .arg(format!("--unit={unit}"))
-        .arg(format!("--slice={slice}"))
-        .arg("--")
-        .args(words)
-        .env(NEXTEST_RUN, "a run of nextest's")
+        .args(["--run", "--"])
+        .env_remove(RUN_SCOPE)
         .env(BOUND, "1024");
     in_role(command, role, scratch)
 }
 
-/// **Under nextest inside runs.slice a test gets no scope of its own.**
-/// nextest starts the runner once for each test, so a scope for each start
-/// would be a systemd unit for each test, thousands in one run of the
-/// workspace. Four starts at once, in a run's scope in runs.slice, stay in
-/// that scope.
+/// **A run holds its starts in one scope, a leaf each.** nextest starts the
+/// runner once for each test, so a scope for each start would be a systemd
+/// unit for each test, thousands in one run of the workspace. Four starts at
+/// once in a run land in four leaves of one scope beside this test's, the
+/// run's, each bounded at the bound the runner read.
 #[cfg(target_os = "linux")]
 #[test]
-fn under_nextest_inside_runs_slice_a_start_makes_no_scope() {
+fn a_run_holds_its_starts_in_one_scope_a_leaf_each() {
     if !has_runs_slice() {
         eprintln!("skipped: no user runs.slice here");
         return;
     }
+    let own = scope_of(&fs::read_to_string("/proc/self/cgroup").expect("this cgroup"));
     let scratch = Scratch::new();
-    let command = under_nextest_in("runs.slice", &[], "starts-four", &scratch);
-    let ended = Running::start(command, &scratch).end(LIMIT);
+    let ended = Running::start(a_run_of("starts-four", &scratch), &scratch).end(LIMIT);
     assert_eq!(ended.status.code(), Some(0), "{}", ended.err_text());
     let run = fs::read_to_string(scratch.0.join("cgroup")).expect("the run's command ran");
-    let run = scope_of(&run);
-    let mut scopes: Vec<String> = (0..4)
+    let starts: Vec<String> = (0..STARTS)
         .map(|n| fs::read_to_string(scratch.0.join(format!("{n}/cgroup"))).expect("a start ran"))
-        .filter_map(|c| scope_of(&c))
-        .filter(|s| Some(s) != run.as_ref())
+        .collect();
+    let mut scopes: Vec<String> = starts
+        .iter()
+        .chain([&run])
+        .filter_map(|c| scope_of(c))
+        .filter(|s| Some(s) != own.as_ref())
         .collect();
     scopes.sort();
     scopes.dedup();
-    assert!(
-        scopes.is_empty(),
-        "{} scopes for four starts beside the run's {run:?}: {scopes:?}",
-        scopes.len()
+    assert_eq!(
+        scopes.len(),
+        1,
+        "scopes for one run of four starts, beside this test's {own:?}: {scopes:?}"
     );
+    let mut leaves = starts.clone();
+    leaves.sort();
+    leaves.dedup();
+    assert_eq!(leaves.len(), STARTS, "a leaf each: {starts:?}");
+    for n in 0..STARTS {
+        let max = fs::read_to_string(scratch.0.join(format!("{n}/memory.max"))).expect("a bound");
+        assert_eq!(max, (1u64 << 30).to_string(), "start {n}'s leaf");
+    }
 }
 
-/// **Under nextest outside runs.slice a test is refused where the user has a
-/// runs.slice**, naming `team run`, and nothing runs: there it would have no
-/// bound at all. With none, each test runs under the fallback's per-process
-/// limit, and this test is skipped. The control: the same start with no
-/// nextest run named runs.
+/// **A leaf's bound ends its test alone.** A hog past its leaf's bound dies of
+/// the kernel's kill, SIGKILL, status 137 to a shell; the run goes on, and a
+/// start after it runs.
 #[cfg(target_os = "linux")]
 #[test]
-fn under_nextest_outside_runs_slice_a_start_is_refused() {
+fn a_leaf_past_its_bound_is_killed_and_the_run_goes_on() {
+    if !has_runs_slice() {
+        eprintln!("skipped: no user runs.slice here");
+        return;
+    }
+    let _one = one_hog_at_a_time();
+    let scratch = Scratch::new();
+    let ended = Running::start(a_run_of("run-with-hog", &scratch), &scratch).end(LIMIT);
+    assert_eq!(
+        ended.status.code(),
+        Some(0),
+        "the run did not go on: {}",
+        ended.err_text()
+    );
+    let hog = fs::read_to_string(scratch.0.join("hog.status")).expect("the hog ran");
+    assert_eq!(hog, format!("signal {SIGKILL}"), "{}", ended.err_text());
+    let touched = scratch.touched();
+    assert!(touched >= 512 * MIB, "only {touched} touched");
+    assert!(touched < HOG_CAP, "the hog reached its cap");
+    assert!(scratch.0.join("ran").exists(), "the start after the kill");
+}
+
+/// **A start sweeps the leaves of tests that have ended.** Each leaf holds
+/// counters for every CPU, so a run of thousands of tests that kept them all
+/// would hold gigabytes to its end. Starts in turn leave the last one's leaf
+/// alone.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_start_sweeps_the_leaves_of_tests_that_ended() {
     if !has_runs_slice() {
         eprintln!("skipped: no user runs.slice here");
         return;
     }
     let scratch = Scratch::new();
-    let script = the_script();
-    let outside = "bounded-test-outside.slice";
-    let command = under_nextest_in(outside, &[script.as_path()], "mark", &scratch);
-    let ended = Running::start(command, &scratch).end(LIMIT);
+    let ended = Running::start(a_run_of("starts-in-turn", &scratch), &scratch).end(LIMIT);
+    assert_eq!(ended.status.code(), Some(0), "{}", ended.err_text());
+    let leaves = fs::read_to_string(scratch.0.join("leaves")).expect("the count");
+    assert_eq!(leaves, "1", "leaves left after {STARTS} starts in turn");
+}
+
+/// A systemd unit name no other start of this binary takes.
+#[cfg(target_os = "linux")]
+fn a_unit_of_its_own() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!(
+        "bounded-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// **A halt of the unit a run was started from stops the run:** `SIGTERM` to
+/// every process in the starter's cgroup, as a harness halts what it started.
+/// The run's scope takes the run out of that cgroup, so the signal would not
+/// reach it otherwise. The starter here execs its way into the run, as `team
+/// run -- devenv shell -- bounded --run --` does.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_halt_of_the_runs_starter_stops_the_run() {
+    if !has_runs_slice() {
+        eprintln!("skipped: no user runs.slice here");
+        return;
+    }
+    let scratch = Scratch::new();
+    let starter = a_unit_of_its_own();
+    let mut command = Command::new("systemd-run");
+    command
+        .args([
+            "--user",
+            "--scope",
+            "--quiet",
+            "--collect",
+            "--slice=runs.slice",
+        ])
+        .arg(format!("--unit={starter}"))
+        .arg("--")
+        .arg(the_script())
+        .args(["--run", "--"])
+        .env_remove(RUN_SCOPE)
+        .env(BOUND, "1024");
+    let running = Running::start(in_role(command, "sleeper", &scratch), &scratch);
+    let sleeper = scratch.pid("sleeper", LIMIT);
+    let cgroup = Command::new("systemctl")
+        .args(["--user", "show", "--property=ControlGroup", "--value"])
+        .arg(format!("{starter}.scope"))
+        .output()
+        .expect("systemctl");
+    let cgroup = String::from_utf8_lossy(&cgroup.stdout).trim().to_owned();
+    let procs =
+        fs::read_to_string(format!("/sys/fs/cgroup{cgroup}/cgroup.procs")).unwrap_or_default();
+    for pid in procs.lines().filter_map(|p| p.parse::<i32>().ok()) {
+        // SAFETY: a signal to a process of the scope this test started.
+        unsafe { kill(pid, SIGTERM) };
+    }
+    assert_gone(sleeper, "the run's command");
+    let ended = running.end(LIMIT);
+    assert!(!ended.status.success(), "{:?}", ended.status);
+}
+
+/// **nextest outside a run is refused where the user has a runs.slice**,
+/// naming the run, and nothing runs: it starts the runner once for each test.
+/// With none, each test runs under the fallback's per-process limit, and this
+/// test is skipped. The control: the same start with no nextest run named runs.
+#[cfg(target_os = "linux")]
+#[test]
+fn nextest_outside_a_run_is_refused() {
+    if !has_runs_slice() {
+        eprintln!("skipped: no user runs.slice here");
+        return;
+    }
+    let scratch = Scratch::new();
+    let mut command = runner();
+    command.env(NEXTEST_RUN_ID, "a run of nextest's");
+    let ended = Running::start(in_role(command, "mark", &scratch), &scratch).end(LIMIT);
     let err = ended.err_text();
     assert_eq!(ended.status.code(), Some(EXIT_REFUSED), "{err}");
-    assert!(err.contains("team run"), "{err}");
+    assert!(err.contains("bounded --run --"), "{err}");
     assert!(!scratch.0.join("ran").exists(), "the program ran");
 
-    let mut control = under_nextest_in(outside, &[script.as_path()], "mark", &scratch);
-    control.env_remove(NEXTEST_RUN);
-    let ended = Running::start(control, &scratch).end(LIMIT);
+    let ended = Running::start(in_role(runner(), "mark", &scratch), &scratch).end(LIMIT);
     assert_eq!(ended.status.code(), Some(0), "{}", ended.err_text());
     assert!(scratch.0.join("ran").exists(), "the control did not run");
 }
@@ -1078,7 +1251,7 @@ mod watcher {
         let err = ended.err_text();
         assert_eq!(ended.status.code(), Some(EXIT_OVER), "{err}");
         assert!(err.contains("1024 MiB"), "{err}");
-        assert!(err.contains("BAUD_TEST_MEMORY_BOUND_MIB"), "{err}");
+        assert!(err.contains(BOUND), "{err}");
         assert!(
             err.contains("as_the_role") || err.contains("bounded-"),
             "{err}"
@@ -1844,7 +2017,7 @@ int main(int argc, char **argv) {
         ] {
             command.env(name, "the harness's");
         }
-        command.env("BAUD_TEST_MEMORY_BOUND_MIB", "1024");
+        command.env(BOUND, "1024");
         if present {
             command
                 .env("_", "/what/the/parent/ran")
@@ -1944,9 +2117,7 @@ int main(int argc, char **argv) {
             "Seen::Alive { start, .. } => self.remember(child, start + 1, false),",
         );
         let mut command = Command::new(&script);
-        command
-            .args(["--timeout", "2", "--"])
-            .env("BAUD_TEST_MEMORY_BOUND_MIB", "1024");
+        command.args(["--timeout", "2", "--"]).env(BOUND, "1024");
         let running = Running::start(in_role(command, "parent-of-sleeper", &scratch), &scratch);
         let parent = scratch.pid("parent", LIMIT);
         let sleeper = scratch.pid("sleeper", LIMIT);

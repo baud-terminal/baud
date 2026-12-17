@@ -29,7 +29,7 @@ done <tools/scripts/fast-gates.txt
 [ -n "$from" ] && [ -n "$to" ] || full "no pushed range"
 git rev-parse -q --verify "$from^{commit}" >/dev/null || full "$from is not a commit here"
 git rev-parse -q --verify "$to^{commit}" >/dev/null || full "$to is not a commit here"
-devenv shell -- cargo xtask scoped-test "$from" "$to"
+devenv shell -- ./tools/scripts/bounded --run -- cargo xtask scoped-test "$from" "$to"
 rc=$?
 [ "$rc" -eq 3 ] && full "the scope names every gate"
 exit "$rc"

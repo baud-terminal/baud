@@ -47,6 +47,11 @@ let
   failed = name: exec: ''
     { ${exec}
     } || { echo "FAILED: ${name}"; exit 1; }'';
+  # **Every command that runs tests runs as one run** (`tools/scripts/bounded
+  # --run`): on Linux one systemd scope, and each test binary in it a leaf
+  # cgroup at the bound. nextest starts a binary for each test, and the runner
+  # refuses it outside a run.
+  inRun = exec: "./tools/scripts/bounded --run -- bash -c ${lib.escapeShellArg exec}";
   # The watcher, for `devenv up` and `warm-run` alike. No no-LTO arm: a
   # re-run after a small fix builds `--cargo-profile fast` in its own slot's
   # target directory, which cargo keys on that path, so a build here would
@@ -245,7 +250,7 @@ in
   # `test:features` checks each arm alone, which is how an arm is used.
   scripts.dev-test.exec = ''
     echo "Running tests..."
-    RUSTFLAGS="-D warnings" cargo nextest run --release --no-fail-fast ${scope}; a=$?
+    "$DEVENV_ROOT/tools/scripts/bounded" --run -- env RUSTFLAGS="-D warnings" cargo nextest run --release --no-fail-fast ${scope}; a=$?
     RUSTFLAGS="-D warnings" cargo test --release --doc ${scope}; b=$?
     [ "$a" -eq 0 ] && [ "$b" -eq 0 ]
   '';
@@ -305,7 +310,7 @@ in
     # caught by the same gap and fixed only for itself.
     cargo check --quiet --all-targets ${scope} || { echo "FAILED: check"; exit 1; }
     echo "=== test ==="
-    RUSTFLAGS="-D warnings" cargo nextest run --release --cargo-quiet --no-fail-fast ${scope}; a=$?
+    "$DEVENV_ROOT/tools/scripts/bounded" --run -- env RUSTFLAGS="-D warnings" cargo nextest run --release --cargo-quiet --no-fail-fast ${scope}; a=$?
     RUSTFLAGS="-D warnings" cargo test --release --quiet --doc ${scope}; b=$?
     [ "$a" -eq 0 ] && [ "$b" -eq 0 ] || { echo "FAILED: test"; exit 1; }
     echo "=== bare metal ==="
@@ -580,7 +585,7 @@ in
       # nextest rather than `cargo test`, since 2026-10-07; why is at
       # `nextest` above. It builds the same test binaries, with
       # the same profile and flags, through `cargo test --no-run`.
-      exec = failed "unit" "${unitBuild} --no-fail-fast; a=$?; RUSTFLAGS='-D warnings' cargo test --release --quiet --doc ${scope}; b=$?;${rigRun} ${pinBuild}; d=$?; [ \"$a\" -eq 0 ] && [ \"$b\" -eq 0 ] && [ \"$c\" -eq 0 ] && [ \"$d\" -eq 0 ]";
+      exec = failed "unit" (inRun "${unitBuild} --no-fail-fast; a=$?; RUSTFLAGS='-D warnings' cargo test --release --quiet --doc ${scope}; b=$?;${rigRun} ${pinBuild}; d=$?; [ \"$a\" -eq 0 ] && [ \"$b\" -eq 0 ] && [ \"$c\" -eq 0 ] && [ \"$d\" -eq 0 ]");
       after = [ "test:check" ];
     };
 
@@ -659,7 +664,7 @@ in
     # `enterTest`: in `devenv test` it would add those five builds to every
     # push.
     "test:feature-suites" = {
-      exec = "cargo xtask feature-suites";
+      exec = inRun "cargo xtask feature-suites";
       after = [ "test:features" ];
     };
 

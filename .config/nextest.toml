@@ -1,8 +1,9 @@
 # **Every test ends at a time bound, for a hang:** nextest terminates the
 # test's process group after 20 periods of 60 s, 20 minutes. It is not a memory
 # bound: at 0.8 GiB/s, 20 minutes is 960 GiB, and `tools/scripts/bounded` is the
-# memory bound (on Linux, inside the user's runs.slice, the slice's for the run as
-# a whole and none for one test). The slowest real test read 363 s, in a suite at load average
+# memory bound (on Linux with a user runs.slice, each test binary's own leaf in
+# its run's scope, and a run is how nextest starts: `tools/scripts/bounded
+# --run --`). The slowest real test read 363 s, in a suite at load average
 # 30-50 (`graph::classes::the_alphabet_reduces_as_the_stride_doubles`), then
 # 341 s and 234 s, so the bound is three times that: a loaded machine must not
 # fail a green test. The 60 s period is nextest's default, so what counts as

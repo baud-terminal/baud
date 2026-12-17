@@ -4751,9 +4751,9 @@ is what cargo says, 113 from `cargo test` and 100 from nextest, and the helper p
 cargo-shaped parent's 101, under a helper at 4 GiB and an inner at 1, comes back as 101. A kill by
 the outer or its clock leaves no inner watcher or sentinel. On Linux not run, read only, and on code
 that has changed since: under `cargo test` the inner `systemd-run --scope` moves the test binary out of
-the outer's scope, so the outer's cgroup does not sum it; under `cargo nextest run` inside runs.slice
-the test binary now gets no scope, stays in the outer's, and is summed; on the fallback an inner
-`ulimit -v` above the outer's is refused.
+the outer's scope, so the outer's cgroup does not sum it; `cargo nextest run` now starts as a run,
+`bounded --run --`, whose scope and the test binaries' leaves in it lie outside the outer's, which does
+not sum them either; on the fallback an inner `ulimit -v` above the outer's is refused.
 
 **Copies of the tree.** A published crate carries neither `scripts/` nor `.cargo/`, and `cargo xtask
 publish --size --verify` stays green: 13 crates. The flake's `src = ./.` holds the file once it is
@@ -4777,9 +4777,10 @@ the sizes, read through a stand-in for the watcher, are macOS's tests of shell c
 ## The gate's memory, Linux x86_64, 2026-12-17
 
 **Taken on code that has changed since.** Every figure here was read while `tools/scripts/bounded` started each
-test binary in a scope of its own. Now a test binary nextest starts inside runs.slice gets no scope and runs in the
-judge's, so the judge's scope holds the test binaries too. The judge's scope peaks below are the
-judge's alone, and the test scopes' are the binaries' as they ran apart. The need, their sum, is what 32G holds.
+test binary in a scope of its own. Now the suite runs as one run, a scope beside the judge's, and each test binary
+in a leaf of it, so the run's scope holds what the test scopes held, with `cargo nextest run` and its builds. The
+judge's scope peaks below are the judge's alone, and the test scopes' are the binaries' as they ran apart. The need,
+their sum, is what 32G holds.
 
 AMD Ryzen Threadripper 9980X, 188 GiB, Linux 7.3.7, NixOS. The merge queue's judge, `devenv test` at 16 jobs and
 nice 19, starts through `team run --needs 32G` (`.ai/teams/issue.toml`). runs.slice is the user cgroup every heavy
@@ -4805,6 +4806,29 @@ same way with page cache, peaked at 22.98G, and the scope's own `memory.peak` re
 
 **Not measured.** A peak shorter than half a second. The test scopes over more than one run. The merge tree's own
 counted peak: the sampled run built in an issue tree, whose target/ that tree's watcher had warmed.
+
+## One scope per run, Linux x86_64, 2026-12-17
+
+AMD Ryzen Threadripper 9980X, 188 GiB, 128 threads, Linux 7.3.7, NixOS. Taken on de4da107d with this section's
+change applied. One whole-workspace `cargo nextest run --release --workspace`, started as one run,
+`tools/scripts/bounded --run --`, through `team run --needs 27G`, the release build already in `target/`. Each test
+binary ran in a leaf cgroup of the run's scope. `/proc/meminfo` was read before the run, at its end inside the run,
+and 5 s after its scope ended; the leaves were counted in the scope's folder at the end.
+
+**Each start sweeping the leaves of tests that ended**, as committed: 9,852 tests passed and 115 were skipped, and 2
+leaves were left at the end. Percpu read 588,800 kB before, 419,328 kB at the end and 400,384 kB after: no growth.
+Slab read 12,969,060, 12,949,080 and 13,650,840 kB. The run scope's `memory.peak`, page cache included: 9.01 GiB.
+
+**No sweep, the leaves kept to the scope's end**, an earlier build of the same change: 9,850 tests and 11,173 leaves
+at the end, one for each start, two list starts for each test binary and one for each test. Percpu rose from 413,696
+kB to 3,873,792 kB, 3.30 GiB, about 310 kB a leaf on 128 threads, and was back at 470,528 kB 5 s after the scope
+ended. Slab rose 287 MiB.
+
+**systemd units.** 11 started in the swept run's window and named this tree: the scopes of the tests that start the
+runner as `cargo test` does. Each test's start no longer makes one.
+
+**Not measured.** The host's other runs moved Percpu and Slab too: 409 systemd-run units started on the host in the
+swept run's window. A run from a cold build. The run scope's peak without the sweep.
 
 ## The observed captures left the repository
 

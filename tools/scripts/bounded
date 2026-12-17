@@ -7,6 +7,18 @@
 #
 #   tools/scripts/bounded PROGRAM ARGS...              the runner
 #   tools/scripts/bounded --timeout SECS -- COMMAND... the helper
+#   tools/scripts/bounded --run -- COMMAND...          a run
+#
+# **A run is how a suite starts on Linux:** COMMAND, and every test binary
+# under it, in one systemd scope under runs.slice. Inside it the runner gives
+# each binary a leaf cgroup of the scope at the bound, with no systemd call
+# (`tools/scripts/bounded_linux.rs`). nextest starts a binary for each test,
+# so outside a run, where the user has a runs.slice, the runner refuses it
+# rather than make a systemd unit for each test; with none, each test has the
+# fallback's per-process limit. `cargo test`, `cargo run` and `cargo bench`
+# outside a run start one binary each, in a scope of its own where there is a
+# runs.slice. A run inside a run, a run on a machine with no runs.slice, and a
+# run on macOS are COMMAND as it is.
 #
 # The helper is for a harness that starts cargo or a test binary itself and
 # would otherwise time out only the process it started. COMMAND gets a new
@@ -21,17 +33,12 @@
 # The outer: its status is 113 and it kills all it has found, the inner watcher
 # and sentinel included. The inner: the test fails, 113 to cargo, and the helper
 # returns what cargo returns, which is 113 from `cargo test` and 100 from
-# `cargo nextest run`. (macOS. On Linux, not run: under `cargo test` the inner
-# `systemd-run --scope` moves the test binary out of the outer's scope, so each
-# scope bounds its own part, and the outer's sum leaves that part out; under
-# `cargo nextest run` inside runs.slice the test binary gets no scope and stays
-# in the outer's, whose bound counts it; on the fallback, an inner `ulimit -v`
-# above the outer's is refused.)
+# `cargo nextest run`. (macOS. On Linux, not run: the inner start moves the
+# test binary out of the outer's cgroup, into a scope or a leaf of its own, so
+# each bounds its own part, and the outer's sum leaves that part out; on the
+# fallback, an inner `ulimit -v` above the outer's is refused.)
 #
-# **What it does not reach.** A test binary nextest starts on Linux inside
-# runs.slice: the slice bounds the run as a whole. Outside it, where the user
-# has a runs.slice, nextest is refused, and with none each test has the
-# fallback's per-process limit (the Linux path below). A binary run by its own path and not through
+# **What it does not reach.** A binary run by its own path and not through
 # cargo. A copied subfolder has no `.cargo/` above it, which is what the helper
 # is for. `CARGO_TARGET_*_RUNNER` or `--config` naming another runner. A
 # process that forks and whose parent exits within one poll, because a process
@@ -149,37 +156,66 @@ if ! [[ $__bounded_mib =~ ^[1-9][0-9]{0,8}$ ]]; then
 fi
 
 __bounded_timeout=0
+__bounded_run=
 if [[ ${1-} == --timeout ]]; then
   if ! [[ ${2-} =~ ^[1-9][0-9]{0,6}$ && ${3-} == -- && -n ${4-} ]]; then
     __bounded_refuse "usage: bounded --timeout SECS -- COMMAND..."
   fi
   __bounded_timeout=$2
   shift 3
+elif [[ ${1-} == --run ]]; then
+  if ! [[ ${2-} == -- && -n ${3-} ]]; then
+    __bounded_refuse "usage: bounded --run -- COMMAND..."
+  fi
+  __bounded_run=yes
+  shift 2
 fi
 if [[ $# -eq 0 ]]; then
   __bounded_refuse "no program named"
 fi
 
-__bounded_darwin() {
-  local __bounded_src=$__bounded_here/bounded.rs
+# The program built from the source `$1` beside this file, at
+# `target/bounded/$2`, built first when it is missing or older than its source;
+# its path in `__bounded_bin`.
+__bounded_build() {
+  local __bounded_src=$__bounded_here/$1
   local __bounded_dir=$__bounded_here/../../target/bounded
-  local __bounded_bin=$__bounded_dir/bounded
+  __bounded_bin=$__bounded_dir/$2
   if [[ ! -x $__bounded_bin || $__bounded_src -nt $__bounded_bin ]]; then
     # A directory of this start's own and a rename, so a parallel start finds
     # the old file or the whole new one. Its own directory because `rustc`
     # writes its objects beside `-o`, named after the crate: in one directory
     # parallel builds delete each other's and the linker fails.
     local __bounded_tmp=$__bounded_dir/build.$$
-    if ! mkdir -p "$__bounded_tmp" || ! rustc -O --edition 2021 -o "$__bounded_tmp/bounded" "$__bounded_src"; then
+    # The linker cargo would use for this machine's own target, which plain
+    # `rustc` does not read: where it is set, the toolchain's own may not link.
+    local -a __bounded_link=()
+    local __bounded_arch __bounded_linker_var
+    if [[ $OSTYPE == linux* ]] && __bounded_arch=$(uname -m); then
+      __bounded_linker_var=CARGO_TARGET_${__bounded_arch^^}_UNKNOWN_LINUX_GNU_LINKER
+      if [[ -n ${!__bounded_linker_var-} ]]; then
+        __bounded_link=(-C "linker=${!__bounded_linker_var}")
+      fi
+    fi
+    if ! mkdir -p "$__bounded_tmp" || ! rustc -O --edition 2021 "${__bounded_link[@]}" -o "$__bounded_tmp/$2" "$__bounded_src"; then
       rm -rf "$__bounded_tmp" 2>/dev/null
       __bounded_refuse "the watcher could not be built from $__bounded_src"
     fi
-    if ! mv -f "$__bounded_tmp/bounded" "$__bounded_bin"; then
+    if ! mv -f "$__bounded_tmp/$2" "$__bounded_bin"; then
       rm -rf "$__bounded_tmp" 2>/dev/null
       __bounded_refuse "the watcher could not be put at $__bounded_bin"
     fi
     rm -rf "$__bounded_tmp" 2>/dev/null
   fi
+}
+
+__bounded_darwin() {
+  if [[ -n $__bounded_run ]]; then
+    __bounded_restore_env
+    exec "$@"
+    exit 126
+  fi
+  __bounded_build bounded.rs bounded
   exec "$__bounded_bin" "$__bounded_mib" "$__bounded_timeout" "$@"
   __bounded_refuse "the watcher at $__bounded_bin could not be started"
 }
@@ -229,13 +265,19 @@ __bounded_check_program() {
   fi
 }
 
-# Whether this process's cgroup lies under runs.slice. Builtins alone, so that a
-# test costs no fork for it.
-__bounded_in_runs_slice() {
-  local __bounded_line
+# **Inside a run:** `BAUD_TEST_RUN_SCOPE` names a cgroup, and this process's
+# cgroup is that one or lies below it. A program a test moved out of the run,
+# into a scope of its own, is outside it. Builtins alone, so that a test costs
+# no fork for it.
+__bounded_in_run() {
+  local __bounded_scope=${BAUD_TEST_RUN_SCOPE-} __bounded_line
+  if [[ $__bounded_scope != /* ]]; then
+    return 1
+  fi
   while IFS= read -r __bounded_line; do
     if [[ $__bounded_line == 0::* ]]; then
-      [[ $__bounded_line == */runs.slice/* ]]
+      __bounded_line=${__bounded_line#0::}
+      [[ $__bounded_line == "$__bounded_scope" || $__bounded_line == "$__bounded_scope"/* ]]
       return
     fi
   done </proc/self/cgroup
@@ -246,27 +288,28 @@ __bounded_linux() {
   __bounded_linux_check_ram
   __bounded_restore_env
   __bounded_check_program "$1"
-  # **Under nextest a test gets no scope of its own.** nextest starts this once
-  # for each test, and a systemd unit for each test is more than the user's
-  # systemd keeps up with. Inside runs.slice the slice's line and its oomd hold
-  # the run as a whole, and a single test is not bounded apart from it. Outside
-  # it, where the user has a runs.slice, a test with no bound would press on the
-  # sessions in the other slices, so it is refused; with none, it falls through
-  # to the per-process limit below.
-  if ((__bounded_timeout == 0)) && [[ -n ${NEXTEST_RUN_ID-} ]]; then
-    if __bounded_in_runs_slice; then
+  if [[ -n $__bounded_run ]]; then
+    if __bounded_in_run || ! systemctl --user cat runs.slice >/dev/null 2>&1; then
       exec "$@"
       exit 126
     fi
-    if systemctl --user cat runs.slice >/dev/null 2>&1; then
-      __bounded_refuse "nextest outside runs.slice would run each test with no bound: start it through team run, which runs it there"
-    fi
+    __bounded_build bounded_linux.rs bounded-linux
+    exec "$__bounded_bin" run -- "$@"
+    __bounded_refuse "the run's maker at $__bounded_bin could not be started"
+  fi
+  if ((__bounded_timeout == 0)) && __bounded_in_run; then
+    __bounded_build bounded_linux.rs bounded-linux
+    exec "$__bounded_bin" leaf "$__bounded_mib" -- "$@"
+    __bounded_refuse "the leaf's maker at $__bounded_bin could not be started"
   fi
   # A cgroup sums the tree and does not count an untouched reservation, and
   # with no swap a limit ends a runaway instead of slowing it down. The kernel's
   # kill reads as SIGKILL, status 137, so this path has no distinct code for the
   # bound; `systemctl --user status` holds the cause.
   if systemctl --user cat runs.slice >/dev/null 2>&1; then
+    if ((__bounded_timeout == 0)) && [[ -n ${NEXTEST_RUN_ID-} ]]; then
+      __bounded_refuse "nextest starts a binary for each test, and outside a run each would be a systemd unit of its own: start it as tools/scripts/bounded --run -- cargo nextest run ..."
+    fi
     local -a __bounded_scope=(--user --scope --quiet --slice=runs.slice
       -p "MemoryMax=${__bounded_mib}M" -p MemorySwapMax=0 -p OOMPolicy=kill)
     # systemd-run expands `$VAR` in the command line and writes `$$` as `$`,
