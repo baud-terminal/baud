@@ -116,23 +116,8 @@ fn run(args: &[&str]) -> Result<ExitCode, String> {
             print!("{report}");
             Ok(ExitCode::from(u8::from(!ok)))
         }
-        ["signatures", rest @ ..] if matches!(rest.len(), 0 | 2 | 3) => {
-            let commits = |base, tip| signatures::Range {
-                base: signatures::Base::Commit(base),
-                tip,
-                boundary: signatures::SIGNED_FROM,
-            };
-            let range = match rest {
-                ["--pushed", to, remote] => signatures::Range::pushed(to, remote),
-                [base, tip] => commits(base, tip),
-                [] => commits(signatures::BASE, xtask::repo::HEAD),
-                _ => {
-                    return Err(
-                        "usage: cargo xtask signatures [<base> <tip> | --pushed <to> <remote>]"
-                            .to_string(),
-                    );
-                }
-            };
+        ["signatures", rest @ ..] => {
+            let range = signatures::range_of(rest)?;
             let o = signatures::run(
                 &repo()?,
                 signatures::GPG,

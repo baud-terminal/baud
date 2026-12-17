@@ -266,6 +266,29 @@ impl<'a> Range<'a> {
     }
 }
 
+/// The usage `cargo xtask signatures` is refused with.
+pub const USAGE: &str = "usage: cargo xtask signatures [<base> <tip> | --pushed <to> <remote>]";
+
+/// The range the command line's words after `signatures` name: none,
+/// [`BASE`]`..HEAD`; `<base> <tip>`; `--pushed <to> <remote>`, as
+/// [`Range::pushed`] reads them. Any other is refused with [`USAGE`].
+pub fn range_of<'a>(words: &[&'a str]) -> Result<Range<'a>, String> {
+    match words {
+        [] => Ok(Range {
+            base: Base::Commit(BASE),
+            tip: HEAD,
+            boundary: SIGNED_FROM,
+        }),
+        ["--pushed", to, remote] => Ok(Range::pushed(to, remote)),
+        [base, tip] if !base.starts_with('-') => Ok(Range {
+            base: Base::Commit(base),
+            tip,
+            boundary: SIGNED_FROM,
+        }),
+        _ => Err(USAGE.to_string()),
+    }
+}
+
 /// `cargo xtask signatures`: `range` in `repo`, each signature read by
 /// `gpg`; the report on `out`, and a name that is not a commit, or a git
 /// that fails, on `err`, each a failure.

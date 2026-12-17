@@ -7,7 +7,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xtask::repo::{Commits, Fixture, Repo as Git};
-use xtask::signatures::{Base, Carried, Range, SIGNED_FROM, Signature, Why, check, run};
+use xtask::signatures::{
+    Base, Carried, Range, SIGNED_FROM, Signature, USAGE, Why, check, range_of, run,
+};
 use xtask::third_party::Outcome;
 
 mod exec;
@@ -489,5 +491,84 @@ fn a_push_reads_each_commit_the_remote_does_not_hold() {
             Outcome::Passed,
             "signatures: HEAD --not --remotes: 1 commits, 0 not signed good\n".to_string()
         )
+    );
+}
+
+/// **The command line names its range**: no words, development to `HEAD`;
+/// a base and a tip, in that order; `--pushed`, the tip and then the
+/// remote; any other refused with the usage, so a word missing or a flag
+/// taken for a base never reads a range.
+#[test]
+fn the_command_line_names_its_range() {
+    let commits = |base, tip| Range {
+        base: Base::Commit(base),
+        tip,
+        boundary: SIGNED_FROM,
+    };
+    assert_eq!(range_of(&[]), Ok(commits("development", "HEAD")));
+    assert_eq!(range_of(&["a", "b"]), Ok(commits("a", "b")));
+    assert_eq!(
+        range_of(&["--pushed", "abc", "origin"]),
+        Ok(Range {
+            base: Base::Remote("origin"),
+            tip: "abc",
+            boundary: SIGNED_FROM
+        })
+    );
+    assert_eq!(
+        range_of(&["--pushed", "", ""]),
+        Ok(Range {
+            base: Base::EveryRemote,
+            tip: "HEAD",
+            boundary: SIGNED_FROM
+        })
+    );
+    for words in [
+        &["a"][..],
+        &["--pushed"],
+        &["--pushed", "abc"],
+        &["--pushed", "abc", "origin", "x"],
+        &["--x", "b"],
+        &["a", "b", "c"],
+    ] {
+        assert_eq!(range_of(words), Err(USAGE.to_string()), "{words:?}");
+    }
+}
+
+/// **The binary reads `--pushed`'s words in their order**: the first is the
+/// tip, so a tip the repository lacks is named; a tip it holds goes on to
+/// the boundary, which a scratch repository lacks; a word missing is the
+/// usage.
+#[test]
+fn the_binary_takes_the_pushed_tip_first() {
+    let s = Scratch::new();
+    let head = s.commit("feat: one", Signed::Yes);
+    let xtask = |words: &[&str]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_xtask"));
+        c.args(words).current_dir(s.repo());
+        Fixture::at(&s.repo()).env(&mut c);
+        let o = c.output().expect("xtask");
+        (
+            o.status.code(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        )
+    };
+    assert_eq!(
+        xtask(&["signatures", "--pushed", "no-such-tip", "origin"]),
+        (
+            Some(1),
+            "signatures: no-such-tip is not a commit here\n".to_string()
+        )
+    );
+    assert_eq!(
+        xtask(&["signatures", "--pushed", &head, "origin"]),
+        (
+            Some(1),
+            format!("signatures: {SIGNED_FROM} is not a commit here\n")
+        )
+    );
+    assert_eq!(
+        xtask(&["signatures", "--pushed", "no-such-tip"]),
+        (Some(1), format!("xtask: {USAGE}\n"))
     );
 }
