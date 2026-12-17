@@ -43,13 +43,17 @@ ll = "33554432,16"
 plants = "00000 00200 00512 00768 01536 02112 03072 04112 08208"
 rustc = "rustc 1.101.0-nightly (249c1e4e3 2026-11-05)"
 
-# Ingest: `ingest2`'s timed loop, `Term::feed` and everything it calls, a
-# `READ_CHUNK` at a time. `Term::feed` is inlined into it in a release
-# build, so the loop is the function a toggle can name.
+# Ingest: each read `ingest2` hands the core, `ingest2::one_read`, summed
+# over one rep's reads: the bytes written where a read lands, then
+# `Term::feed` and everything it calls, a `READ_CHUNK` at a time. The
+# function is out of line and its arguments opaque to the optimiser, so
+# the timed loop around it is neither counted nor compiled into it: a
+# change to the harness alone moves no `Ir` here, as the `harness` control
+# of `tools/scripts/perf-gate-controls.sh` shows.
 [gate.ingest]
 bench = "ingest2"
 args = "{input} 1"
-fn = "ingest2::timed"
+fn = "ingest2::one_read"
 kind = "ingest"
 inputs = "cat cat-cjk less git-log vim btop"
 
@@ -116,70 +120,70 @@ inputs = "cat cat-cjk less git-log"
 files = ["cat ascii/cat-scroll", "cat-cjk utf8/cat-cjk", "less ascii/less-pager", "git-log ascii/git-log"]
 
 [ingest.cat.x86_64]
-ir = { value = 7843313, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 7893514; fell through code landed since 11-29" }
-d1-64.d1mw = { lo = 64434, hi = 64488, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [64919,65007]; read at the shared build path on development df9cfa4a3" }
-d1-64.d1mr = { value = 31554, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 31633" }
-d1-64.llmr = { value = 7243, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
+ir = { value = 7784110, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it: harness -18728 Ir, the read's own codegen -40475 Ir (write_at and feed, source unchanged, compiled in a function of their own); 7843313 -> 7784110, -0.755%" }
+d1-64.d1mw = { lo = 64228, hi = 64271, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [64434,64488]" }
+d1-64.d1mr = { value = 31249, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 31554" }
+d1-64.llmr = { value = 7224, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 7243" }
 d1-64.llmw = { value = 64, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 70; read at the shared build path on development df9cfa4a3" }
-d1-128.d1mw = { lo = 30477, hi = 30502, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [30623,30686]; read at the shared build path on development df9cfa4a3" }
-d1-128.d1mr = { value = 26009, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-128.llmr = { value = 3611, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3616" }
+d1-128.d1mw = { lo = 30347, hi = 30378, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [30477,30502]" }
+d1-128.d1mr = { value = 25354, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 26009" }
+d1-128.llmr = { value = 3595, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 3611" }
 d1-128.llmw = { value = 32, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 35; read at the shared build path on development df9cfa4a3" }
 
 [ingest.cat-cjk.x86_64]
-ir = { value = 20991199, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
-d1-64.d1mw = { lo = 23054, hi = 23115, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [23679,23772]; read at the shared build path on development df9cfa4a3" }
-d1-64.d1mr = { value = 17769, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 18171; read at the shared build path on development df9cfa4a3" }
-d1-64.llmr = { value = 5762, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
+ir = { value = 21149625, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it: harness -13688 Ir, the read's own codegen +179285 Ir (write_at and feed, source unchanged, compiled in a function of their own); development read 20984028 (pinned 20991199) -> 21149625, +0.789%" }
+d1-64.d1mw = { lo = 23012, hi = 23092, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [23054,23115]" }
+d1-64.d1mr = { value = 17547, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 17769" }
+d1-64.llmr = { value = 5751, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 5762" }
 d1-64.llmw = { value = 64, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 70; read at the shared build path on development df9cfa4a3" }
-d1-128.d1mw = { lo = 12146, hi = 12197, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [12378,12480]; read at the shared build path on development df9cfa4a3" }
-d1-128.d1mr = { value = 14675, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 15189; read at the shared build path on development df9cfa4a3" }
-d1-128.llmr = { value = 2927, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 2928" }
+d1-128.d1mw = { lo = 12182, hi = 12238, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-128.d1mr = { value = 13945, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 14675" }
+d1-128.llmr = { value = 2909, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 2927" }
 d1-128.llmw = { value = 32, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 35; read at the shared build path on development df9cfa4a3" }
 
 [ingest.less.x86_64]
-ir = { value = 770044, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 777642; fell through code landed since 11-29" }
-d1-64.d1mw = { lo = 665, hi = 807, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
-d1-64.d1mr = { value = 850, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 877" }
-d1-64.llmr = { value = 971, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-64.llmw = { value = 71, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 79; read at the shared build path on development df9cfa4a3" }
-d1-128.d1mw = { lo = 593, hi = 722, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
-d1-128.d1mr = { value = 764, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-128.llmr = { value = 556, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 557" }
-d1-128.llmw = { value = 36, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 40; read at the shared build path on development df9cfa4a3" }
+ir = { value = 767949, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it: harness -1592 Ir, the read's own codegen -503 Ir (write_at and feed, source unchanged, compiled in a function of their own); 770044 -> 767949, -0.272%" }
+d1-64.d1mw = { lo = 696, hi = 821, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-64.d1mr = { value = 876, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-64.llmr = { value = 940, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 971" }
+d1-64.llmw = { value = 72, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-128.d1mw = { lo = 527, hi = 739, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-128.d1mr = { value = 796, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-128.llmr = { value = 543, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 556" }
+d1-128.llmw = { value = 37, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
 
 [ingest.git-log.x86_64]
-ir = { value = 7799054, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 7854743; fell through code landed since 11-29" }
-d1-64.d1mw = { lo = 67425, hi = 67498, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [67891,68010]; read at the shared build path on development df9cfa4a3" }
-d1-64.d1mr = { value = 28040, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-64.llmr = { value = 8138, set_in = "2026-11-15, x86_64", reason = "first baseline, master 27ca2d5d" }
+ir = { value = 7745031, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it: harness -20912 Ir, the read's own codegen -33111 Ir (write_at and feed, source unchanged, compiled in a function of their own); 7799054 -> 7745031, -0.693%" }
+d1-64.d1mw = { lo = 67348, hi = 67413, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [67425,67498]" }
+d1-64.d1mr = { value = 27224, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 28040" }
+d1-64.llmr = { value = 8128, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 8138" }
 d1-64.llmw = { value = 64, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 70; read at the shared build path on development df9cfa4a3" }
-d1-128.d1mw = { lo = 32619, hi = 32711, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
-d1-128.d1mr = { value = 22606, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 22818; read at the shared build path on development df9cfa4a3" }
-d1-128.llmr = { value = 4068, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 4072" }
+d1-128.d1mw = { lo = 32446, hi = 32570, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [32619,32711]" }
+d1-128.d1mr = { value = 21519, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 22606" }
+d1-128.llmr = { value = 4053, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 4068" }
 d1-128.llmw = { value = 32, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 35; read at the shared build path on development df9cfa4a3" }
 
 [ingest.vim.x86_64]
-ir = { value = 8645455, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 8715618; fell through code landed since 11-29" }
-d1-64.d1mw = { lo = 6550, hi = 8060, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [7225,8495]; read at the shared build path on development df9cfa4a3" }
-d1-64.d1mr = { value = 7099, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 7225" }
-d1-64.llmr = { value = 3154, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3160" }
-d1-64.llmw = { value = 83, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 87; read at the shared build path on development df9cfa4a3" }
-d1-128.d1mw = { lo = 4305, hi = 4975, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [4355,5001]; read at the shared build path on development df9cfa4a3" }
-d1-128.d1mr = { value = 6202, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-128.llmr = { value = 1711, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-128.llmw = { value = 44, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 47; read at the shared build path on development df9cfa4a3" }
+ir = { value = 8705803, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it: harness -5960 Ir, the read's own codegen +66308 Ir (write_at and feed, source unchanged, compiled in a function of their own); 8645455 -> 8705803, +0.698%" }
+d1-64.d1mw = { lo = 6350, hi = 7994, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [6550,8060]" }
+d1-64.d1mr = { value = 7284, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-64.llmr = { value = 3163, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-64.llmw = { value = 84, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-128.d1mw = { lo = 4277, hi = 5121, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-128.d1mr = { value = 5936, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 6202" }
+d1-128.llmr = { value = 1715, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-128.llmw = { value = 45, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
 
 [ingest.btop.x86_64]
-ir = { value = 17965735, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 18113280; fell through code landed since 11-29" }
-d1-64.d1mw = { lo = 10150, hi = 10706, set_in = "2026-11-17, x86_64", reason = "the band over the nine heap plants, measured on tier D's build path at ed493c98 (measure, baud-private/measure/d1mw-layout-spreads.md, sha256 35a0f880)" }
-d1-64.d1mr = { value = 15982, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 16303; read at the shared build path on development df9cfa4a3" }
-d1-64.llmr = { value = 7710, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-64.llmw = { value = 72, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 79; read at the shared build path on development df9cfa4a3" }
-d1-128.d1mw = { lo = 4493, hi = 4732, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [4528,4907]; read at the shared build path on development df9cfa4a3" }
-d1-128.d1mr = { value = 11551, set_in = "2026-11-15, x86_64", reason = "rebuilt at the gate's fixed build path: the benches compile in their recordings' path, so a tree at another path laid the binary out differently" }
-d1-128.llmr = { value = 3888, set_in = "2026-11-15, x86_64", reason = "ratchet: lowered from 3898" }
-d1-128.llmw = { value = 36, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 40; read at the shared build path on development df9cfa4a3" }
+ir = { value = 18174491, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it: harness -19232 Ir, the read's own codegen +227988 Ir (write_at and feed, source unchanged, compiled in a function of their own); 17965735 -> 18174491, +1.162%" }
+d1-64.d1mw = { lo = 10155, hi = 11067, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-64.d1mr = { value = 15974, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 15982" }
+d1-64.llmr = { value = 7715, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-64.llmw = { value = 73, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-128.d1mw = { lo = 4462, hi = 4648, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from [4493,4732]" }
+d1-128.d1mr = { value = 11285, set_in = "2026-12-17, x86_64", reason = "ratchet: lowered from 11551" }
+d1-128.llmr = { value = 3893, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
+d1-128.llmw = { value = 37, set_in = "2026-12-17, x86_64", reason = "the gated region is one_read; the harness's code is outside it" }
 
 [frame.btop-1-full.x86_64]
 ir = { value = 3541556481, set_in = "2026-12-16, x86_64", reason = "ratchet: lowered from 3563372818; fell through code landed since 11-29" }

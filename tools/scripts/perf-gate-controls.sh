@@ -8,7 +8,8 @@
 #   * `aa`: the same binary measured twice gives identical D1mw bands on
 #     every ingest entry, and the gate passes.
 #   * `rise`: a bench that stores one extra 64-byte line per input byte,
-#     into a buffer the size of L1, lifts every plant: each ingest entry's
+#     into a static buffer the size of L1, inside the read the gate counts
+#     (`ingest2::one_read`), lifts every plant: each ingest entry's
 #     band clears the baseline's by more than 2%, and the gate fails with
 #     "the band rose".
 #   * `layout`: more static data in the bench, `PERF_GATE_CONTROLS_PAD`
@@ -128,22 +129,20 @@ gate() {
   bash "$tree/tools/scripts/perf-gate.sh" "$@" >"$log" 2>&1 || s=$?
   echo "$s"
 }
+# figures <log> <pattern>: one `<entry> <figure>` line for each figure of
+# an ingest entry's verdict that matches <pattern>, an awk pattern.
+figures() {
+  awk -v p="$2" '/^(ok  |WARN|FAIL) ingest\./ {
+    e = $2; sub(/:$/, "", e)
+    for (i = 3; i <= NF; i++) if ($i ~ p) print e, $i
+  }' "$1"
+}
 # bands <log>: one `<entry> <counter>=[lo,hi]` line for each band a run
 # measured.
-bands() {
-  awk '/^(ok  |WARN|FAIL) ingest\./ {
-    e = $2; sub(/:$/, "", e)
-    for (i = 3; i <= NF; i++) if ($i ~ /^d1-[0-9]+\.d1mw=\[/) print e, $i
-  }' "$1"
-}
+bands() { figures "$1" '^d1-[0-9]+\\.d1mw=\\['; }
 # irs <log>: one `<entry> ir=<count>` line for each ingest entry a run
 # counted.
-irs() {
-  awk '/^(ok  |WARN|FAIL) ingest\./ {
-    e = $2; sub(/:$/, "", e)
-    for (i = 3; i <= NF; i++) if ($i ~ /^ir=[0-9]+$/) print e, $i
-  }' "$1"
-}
+irs() { figures "$1" '^ir=[0-9]+$'; }
 # ingest2_hash <log>: the sha256 of the ingest2 binary a run measured.
 ingest2_hash() { sed -n 's/^perf-gate: binary ingest2 sha256 //p' "$1"; }
 # edit <file> <anchor> <text>: puts <text> after the one line that is
@@ -159,18 +158,18 @@ edit() {
   mv "$1.edited" "$1"
 }
 plant_rise() {
-  edit "$src/$bench" '    let mut per_rep = Vec::with_capacity(reps);' \
-    '    let mut l1 = vec![0u8; 49152];
-    let mut line = 0usize;'
-  edit "$src/$bench" '            t.write_at(BytePos::ZERO, &data[at..at + n]);' \
-    '            for &byte in &data[at..at + n] {
-                l1[line] = byte;
-                line += 64;
-                if line == 49152 {
-                    line = 0;
-                }
-            }
-            std::hint::black_box(&mut l1);'
+  edit "$src/$bench" '    t.write_at(BytePos::ZERO, bytes);' \
+    '    static L1: [std::sync::atomic::AtomicU8; 49152] =
+        [const { std::sync::atomic::AtomicU8::new(0) }; 49152];
+    let mut line = 0usize;
+    for &byte in bytes {
+        L1[line].store(byte, std::sync::atomic::Ordering::Relaxed);
+        line += 64;
+        if line == 49152 {
+            line = 0;
+        }
+    }
+    std::hint::black_box(&L1);'
 }
 plant_harness() {
   edit "$src/$bench" '    let mut per_rep = Vec::with_capacity(reps);' \

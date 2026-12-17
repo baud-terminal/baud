@@ -83,10 +83,11 @@
 # count moves run to run is fixed or left ungated, never given slack. Four
 # things the counts would otherwise follow are held fixed for every run:
 #
-#   * the environment (`env -i`): ingest2's timed loop reads a variable each
-#     chunk, and the lookup's cost grows with the environment it scans.
-#     It holds `BAUD_MEASURES=counts`: counts do not move with load, so the
-#     bench's guard reads none, and the bench prints no figure on the clock;
+#   * the environment (`env -i`): ingest2 reads its arms from variables
+#     (`CHUNK`, `BAUD_HIST`, `BAUD_FROZEN`, `BAUD_AMBIGUOUS`), so one the
+#     caller's shell carries would change what is counted. It holds
+#     `BAUD_MEASURES=counts`: counts do not move with load, so the bench's
+#     guard reads none, and the bench prints no figure on the clock;
 #   * the addresses (`setarch -R`): a randomised stack moves where the
 #     loop's locals fall in a page, which changes which branch `memcmp`
 #     takes and which D1 set a line maps to;

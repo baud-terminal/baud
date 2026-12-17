@@ -587,7 +587,8 @@ fn main() {
     }
 }
 
-/// The timed loop: `reps` passes over `data`, `READ_CHUNK` at a time.
+/// The timed loop: `reps` passes over `data`, `READ_CHUNK` at a time, each
+/// chunk handed to [`one_read`].
 ///
 /// **Out of line, so that the setup cannot move it.** Inlined into `main`,
 /// this loop shared one register allocation with everything `main` builds
@@ -599,17 +600,6 @@ fn main() {
 /// and the base moved too (`btop` +5.95% a rep, `cat` -0.04%), so per-rep
 /// figures from before this function are not comparable with those after.
 /// `cargo xtask loop-head` compares this function between two binaries.
-///
-/// **The chunk is written into the arena and then parsed, which is what a
-/// `read(2)` does.** Parsing the recording in place instead -- placed once,
-/// never re-copied -- was tried and is *slower*: 509-518 against 517-525,
-/// because 327 KB exceeds a 128 KB L1 and every block takes misses, where a
-/// real read leaves its 4096 bytes hot. The copy is not a cost baud pays in
-/// production, but it reproduces the cache state baud parses in, and the
-/// faster number is the one that models nothing.
-///
-/// The parse itself is zero-copy either way: `feed` borrows the arena and
-/// `put_ascii_run` blits straight out of it.
 #[inline(never)]
 fn timed(t: &mut Term<'_>, data: &[u8], reps: usize) -> (usize, Vec<(f64, usize)>) {
     let mut fed = 0usize;
@@ -626,15 +616,43 @@ fn timed(t: &mut Term<'_>, data: &[u8], reps: usize) -> (usize, Vec<(f64, usize)
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(READ_CHUNK);
             let n = chunk.min(data.len() - at);
-            t.write_at(BytePos::ZERO, &data[at..at + n]);
-            #[cfg(not(feature = "harness-only"))]
-            t.feed(BytePos::ZERO, ReadLen::from_index(n));
+            one_read(
+                std::hint::black_box(&mut *t),
+                std::hint::black_box(&data[at..at + n]),
+            );
             at += n;
             fed += n;
         }
         per_rep.push((t0.elapsed().as_secs_f64(), at));
     }
     (fed, per_rep)
+}
+
+/// One read handed to the core, as the app's read path hands it: the bytes
+/// written where a read lands, then parsed.
+///
+/// **The function the counter gate counts** (`[gate.ingest]` in
+/// `tools/perf-budgets.toml`), summed over a rep's reads. Out of line, and
+/// `timed` passes both arguments through `black_box`, so nothing of the
+/// harness around it -- the loop, the clock, the chunk size's lookup, any
+/// value it keeps -- is counted or compiled into it. What the harness hands
+/// it, the bytes and where each read ends, is still what it parses.
+///
+/// **The chunk is written into the arena and then parsed, which is what a
+/// `read(2)` does.** Parsing the recording in place instead -- placed once,
+/// never re-copied -- was tried and is *slower*: 509-518 against 517-525,
+/// because 327 KB exceeds a 128 KB L1 and every block takes misses, where a
+/// real read leaves its 4096 bytes hot. The copy is not a cost baud pays in
+/// production, but it reproduces the cache state baud parses in, and the
+/// faster number is the one that models nothing.
+///
+/// The parse itself is zero-copy either way: `feed` borrows the arena and
+/// `put_ascii_run` blits straight out of it.
+#[inline(never)]
+fn one_read(t: &mut Term<'_>, bytes: &[u8]) {
+    t.write_at(BytePos::ZERO, bytes);
+    #[cfg(not(feature = "harness-only"))]
+    t.feed(BytePos::ZERO, ReadLen::from_index(bytes.len()));
 }
 
 /// **The arm this binary is built as is the scan `baud-core` runs, or it
