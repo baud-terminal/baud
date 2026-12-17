@@ -24,7 +24,7 @@ Ranges are quoted as `[min-max]`. **If two ranges overlap there is no result.**
 Apple M5 Max, macOS 27.0. Each section names its own commit and date, and its
 power state where its source states one. A section headed "Linux x86_64" was
 taken on an AMD Ryzen Threadripper 9980X, NixOS, and names that host and its
-kernel in its first line.
+kernel at its start, after any notice.
 
 The compiler moved to rustc 1.96.0-nightly 02c7f9bec, the nightly of
 2026-04-11, when devenv.lock moved to it, and no figure here was
@@ -4777,7 +4777,7 @@ the sizes, read through a stand-in for the watcher, are macOS's tests of shell c
 AMD Ryzen Threadripper 9980X, 188 GiB, Linux 7.3.7, NixOS. The merge queue's judge, `devenv test` at 16 jobs and
 nice 19, starts through `team run --needs 32G` (`.ai/teams/issue.toml`). runs.slice is the user cgroup every heavy
 run shares. `team run` starts the judge once 32G is free there: the slice's `memory.max`, less what the slice holds
-by `memory.stat`'s anon, shmem and kernel (which no reclaim frees with no swap), less what runs admitted before it
+by `memory.stat`'s anon, shmem and kernel, less what runs admitted before it
 have reserved and their scopes do not hold yet. Its own words name the line: "runs.slice holds 65.9G of its
 100.0G line, 2.0G free for new runs" on one wait here, the rest reserved. 32G holds the judge's highest scope peak
 and the test binaries' highest together, though no run sampled had them at once.
