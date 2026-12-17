@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # **The counter gate's controls**: `bash tools/scripts/perf-gate-controls.sh
-# [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [cgroup] [old <rev>]`,
+# [aa] [rise] [layout] [harness] [missing] [crash] [spread] [jobs] [fresh] [cgroup] [old <rev>]`,
 # all but `old` when none is
 # named. Each shows one thing the gate (`tools/scripts/perf-gate.sh`) must do,
 # against a baseline it sets itself:
@@ -8,13 +8,18 @@
 #   * `aa`: the same binary measured twice gives identical D1mw bands on
 #     every ingest entry, and the gate passes.
 #   * `rise`: a bench that stores one extra 64-byte line per input byte,
-#     into a buffer the size of L1, lifts every plant: each ingest entry's
+#     into a static buffer the size of L1, inside the read the gate counts
+#     (`ingest2::one_read`), lifts every plant: each ingest entry's
 #     band clears the baseline's by more than 2%, and the gate fails with
 #     "the band rose".
 #   * `layout`: more static data in the bench, `PERF_GATE_CONTROLS_PAD`
 #     bytes (256 when unset), moves where the binary's data falls in the
 #     sets and nothing else: no band rises, at least one reads "no result
 #     (bands overlap)", and the gate passes.
+#   * `harness`: a change to `ingest2`'s harness alone, a value its timed
+#     loop updates each chunk outside the read it hands the core and keeps
+#     live across the loop, builds another binary and moves no ingest
+#     entry's `Ir`: each equals the baseline's.
 #   * `missing`: a plant run whose counts lack D1mw (`PERF_GATE_DROP`) fails
 #     every ingest entry with "MISSING D1mw at plant 00200".
 #   * `crash`: a bench that aborts at plant 00200 fails every ingest entry
@@ -66,23 +71,23 @@ controls=()
 old=""
 while [ $# -gt 0 ]; do
   case "$1" in
-  aa | rise | layout | missing | crash | spread | jobs | fresh | cgroup) controls+=("$1") ;;
+  aa | rise | layout | harness | missing | crash | spread | jobs | fresh | cgroup) controls+=("$1") ;;
   old)
     [ $# -ge 2 ] || {
-      echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [cgroup] [old <rev>]' >&2
+      echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [harness] [missing] [crash] [spread] [jobs] [fresh] [cgroup] [old <rev>]' >&2
       exit 2
     }
     old=$2
     shift
     ;;
   *)
-    echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [missing] [crash] [spread] [jobs] [fresh] [cgroup] [old <rev>]' >&2
+    echo 'usage: tools/scripts/perf-gate-controls.sh [aa] [rise] [layout] [harness] [missing] [crash] [spread] [jobs] [fresh] [cgroup] [old <rev>]' >&2
     exit 2
     ;;
   esac
   shift
 done
-[ "${#controls[@]}" -gt 0 ] || [ -n "$old" ] || controls=(aa rise layout missing crash spread jobs fresh cgroup)
+[ "${#controls[@]}" -gt 0 ] || [ -n "$old" ] || controls=(aa rise layout harness missing crash spread jobs fresh cgroup)
 want() {
   local c
   for c in "${controls[@]}"; do [ "$c" = "$1" ] && return 0; done
@@ -124,14 +129,22 @@ gate() {
   bash "$tree/tools/scripts/perf-gate.sh" "$@" >"$log" 2>&1 || s=$?
   echo "$s"
 }
-# bands <log>: one `<entry> <counter>=[lo,hi]` line for each band a run
-# measured.
-bands() {
-  awk '/^(ok  |WARN|FAIL) ingest\./ {
+# figures <log> <pattern>: one `<entry> <figure>` line for each figure of
+# an ingest entry's verdict that matches <pattern>, an awk pattern.
+figures() {
+  awk -v p="$2" '/^(ok  |WARN|FAIL) ingest\./ {
     e = $2; sub(/:$/, "", e)
-    for (i = 3; i <= NF; i++) if ($i ~ /^d1-[0-9]+\.d1mw=\[/) print e, $i
+    for (i = 3; i <= NF; i++) if ($i ~ p) print e, $i
   }' "$1"
 }
+# bands <log>: one `<entry> <counter>=[lo,hi]` line for each band a run
+# measured.
+bands() { figures "$1" '^d1-[0-9]+\\.d1mw=\\['; }
+# irs <log>: one `<entry> ir=<count>` line for each ingest entry a run
+# counted.
+irs() { figures "$1" '^ir=[0-9]+$'; }
+# ingest2_hash <log>: the sha256 of the ingest2 binary a run measured.
+ingest2_hash() { sed -n 's/^perf-gate: binary ingest2 sha256 //p' "$1"; }
 # edit <file> <anchor> <text>: puts <text> after the one line that is
 # exactly <anchor>, or stops when the anchor is not there exactly once.
 edit() {
@@ -145,18 +158,26 @@ edit() {
   mv "$1.edited" "$1"
 }
 plant_rise() {
+  edit "$src/$bench" '    t.write_at(BytePos::ZERO, bytes);' \
+    '    static L1: [std::sync::atomic::AtomicU8; 49152] =
+        [const { std::sync::atomic::AtomicU8::new(0) }; 49152];
+    let mut line = 0usize;
+    for &byte in bytes {
+        L1[line].store(byte, std::sync::atomic::Ordering::Relaxed);
+        line += 64;
+        if line == 49152 {
+            line = 0;
+        }
+    }
+    std::hint::black_box(&L1);'
+}
+plant_harness() {
   edit "$src/$bench" '    let mut per_rep = Vec::with_capacity(reps);' \
-    '    let mut l1 = vec![0u8; 49152];
-    let mut line = 0usize;'
-  edit "$src/$bench" '            t.write_at(BytePos::ZERO, &data[at..at + n]);' \
-    '            for &byte in &data[at..at + n] {
-                l1[line] = byte;
-                line += 64;
-                if line == 49152 {
-                    line = 0;
-                }
-            }
-            std::hint::black_box(&mut l1);'
+    '    let mut planted = 0usize;'
+  edit "$src/$bench" '            at += n;' \
+    '            planted = planted.rotate_left(5) ^ n;'
+  edit "$src/$bench" '        per_rep.push((t0.elapsed().as_secs_f64(), at));' \
+    '        std::hint::black_box(planted);'
 }
 plant_layout() {
   printf '\n#[used]\nstatic PLANTED_RODATA: [u8; %d] = [0x5a; %d];\n' "$pad" "$pad" >>"$1/$bench"
@@ -233,6 +254,29 @@ if want layout; then
     verdict layout ok "the gate passed; $moved bands moved, none rose, $overlap read no result (bands overlap)"
   else
     verdict layout no "exit $s; $rose bands rose, $overlap overlapped, $moved moved"
+  fi
+fi
+
+if want harness; then
+  plant_harness
+  s=$(gate "$src" "$scratch/harness.log" --only ingest)
+  restore
+  grep -E '^(ok  |WARN|FAIL) ingest\.|^perf-gate:' "$scratch/harness.log" | sed 's/^/  /'
+  a=$(ingest2_hash "$scratch/base.log")
+  b=$(ingest2_hash "$scratch/harness.log")
+  join <(irs "$scratch/base.log" | sort) <(irs "$scratch/harness.log" | sort) >"$scratch/harness-irs.log"
+  all=$(irs "$scratch/base.log" | awk 'END { print NR }')
+  same=$(awk 'NF == 3 && $2 == $3' "$scratch/harness-irs.log" | awk 'END { print NR }')
+  moved=$(awk 'NF == 3 && $2 != $3 {
+    a = $2; b = $3; sub(/^ir=/, "", a); sub(/^ir=/, "", b)
+    printf " %s %d -> %d (%+d);", $1, a, b, b - a
+  }' "$scratch/harness-irs.log")
+  if [ -z "$a" ] || [ -z "$b" ] || [ "$a" = "$b" ]; then
+    verdict harness no "the planted harness built no other ingest2 (base ${a:-none}, planted ${b:-none})"
+  elif [ "$all" -gt 0 ] && [ "$same" -eq "$all" ]; then
+    verdict harness ok "exit $s; the planted harness built another ingest2, and Ir equals the base's on $same of $all ingest entries"
+  else
+    verdict harness no "exit $s; Ir equals the base's on $same of $all ingest entries;$moved"
   fi
 fi
 

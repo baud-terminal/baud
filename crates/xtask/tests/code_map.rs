@@ -178,7 +178,7 @@ fn two_runs_over_the_tree_write_the_same_bytes() {
     );
     let gates = fs::read_to_string(a.join("gates.tsv")).expect("gates.tsv");
     for row in [
-        "perf-gate\tingest\tfn=ingest2::timed",
+        "perf-gate\tingest\tfn=ingest2::one_read",
         "audit:CORE\tbaud-core\ttotal=",
         "audit:TREES\tcrates/xtask/tests\tlimit=0\t",
         "witnessed\tSafeText\tE0308\tcrates/baud-domain/tests/contract.rs:",

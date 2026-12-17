@@ -1085,7 +1085,9 @@ arms, run at least four rounds, and quote the settled ones.
 
 Per-rep figures and rates taken before `481613f` are not comparable with those
 after it: ingest2's setup moved its timed loop (btop +5.95%
-in instructions, +3.0% in cycles).
+in instructions, +3.0% in cycles). Nor are those across the change that hands
+each read to `ingest2::one_read`, compiled on its own ("The ingest gate counts
+one read").
 
 ## Keystroke to pixel
 
@@ -6136,3 +6138,57 @@ full gate passed:
 | frame.cat-1-incremental | 3527794334 | 10616075 | 5471096 |
 | frame.yes-1-1-incremental | 100820067 | 327198 | 167036 |
 | frame.yes-3-1-incremental | 48396702 | 240381 | 121368 |
+
+## The ingest gate counts one read, Linux x86_64, 2026-12-17
+
+Taken on the AMD Ryzen Threadripper 9980X, NixOS, Linux 7.3.7, rustc
+1.101.0-nightly 249c1e4e3, through the counter gate's own runs at the shared
+build path, each ingest figure at plant `00000` and a 64-byte line. The
+figures that count `timed` alone are of 0aaf2c542's ingest2; every other
+figure is the commit that carries this section's.
+
+The ingest gate counts `ingest2::one_read`: the bytes written where a read
+lands, then `Term::feed`, out of line, called with both arguments through
+`black_box`. It counted `ingest2::timed` before, where the parse was inlined
+beside the harness: the loop, the clock, the chunk size's lookup each chunk.
+Only the bench and the gate's files changed; baud's own code did not.
+
+**A change to the harness alone.** `tools/scripts/perf-gate-controls.sh
+harness` plants a value the timed loop updates each chunk, outside the read,
+and kept live across the loop. Against the harness's own base, on the bench
+that counted `timed` it moved every ingest entry, and on the one that counts
+`one_read` it moved none, from a binary of another sha256:
+
+| entry | `timed`: base | planted | move | `one_read`: planted against base |
+|---|---|---|---|---|
+| cat | 7843313 | 7843758 | +445 | equal |
+| cat-cjk | 20984028 | 20984337 | +309 | equal |
+| less | 770044 | 770081 | +37 | equal |
+| git-log | 7799054 | 7799551 | +497 | equal |
+| vim | 8645455 | 8645596 | +141 | equal |
+| btop | 17965735 | 17966192 | +457 | equal |
+
+**What moved each entry's figure.** The bench that counts `one_read`, counted
+again toggled on `timed`, splits each move in two: the harness's instructions,
+which left the counted region (`timed` less `one_read`), and the read's own
+move, the same source compiled in a function of its own rather than inlined
+into the loop (`timed` on this bench less `timed` before it). Which
+instructions make up the read's own move was not read.
+
+| entry | `timed` before | `one_read` | move | harness out | the read's own move |
+|---|---|---|---|---|---|
+| cat | 7843313 | 7784110 | -0.755% | 18728 | -40475 |
+| cat-cjk | 20984028 | 21149625 | +0.789% | 13688 | +179285 |
+| less | 770044 | 767949 | -0.272% | 1592 | -503 |
+| git-log | 7799054 | 7745031 | -0.693% | 20912 | -33111 |
+| vim | 8645455 | 8705803 | +0.698% | 5960 | +66308 |
+| btop | 17965735 | 18174491 | +1.162% | 19232 | +227988 |
+
+The turn and sniff entries count the `baud` binary, which did not change:
+each of their eight `Ir` figures is equal on the two benches' runs. No
+ingest `D1mw` band rose past its line.
+
+Per-rep figures and rates taken before this change are not comparable with
+those after it: the parse is compiled in a function of its own, called once
+a read. No timed A/B was taken across it, because baud's own code did not
+change.

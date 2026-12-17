@@ -13,8 +13,8 @@
 //! untouched -- put two stack reloads at the head of the dispatch loop and
 //! moved instructions per rep +0.69% on `cat`. Nothing in the timing said
 //! which; this does. Run it on both arms before attributing a small
-//! `ingest2` delta: if the timed function differs, the delta may be the
-//! allocator's and not the change's.
+//! `ingest2` delta: if the function that parses differs, the delta may be
+//! the allocator's and not the change's.
 //!
 //! **What it prints**, for each binary: the function's instruction count,
 //! its loads from the stack frame (`ldr*`/`ldp`/`ldur*` off `sp` or `x29`),
@@ -37,16 +37,19 @@
 //! is a difference.
 //!
 //! The page-offset rewrite applies to a register function-wide, live or not
-//! (13 registers in `timed`, one of them holding a stack address), so an
+//! (13 registers in `timed` on a build that inlined the parse into it, one
+//! of them holding a stack address), so an
 //! offset-only change through one of them reads IDENTICAL. `--no-pageoff`
 //! keeps every offset. Every IDENTICAL arm checked also compares IDENTICAL
 //! with the rewrite disabled but one: the G cut's outlined-`vec!` arm, where
 //! `ingest2::run` loads one 16-byte constant from 0x80 lower in the same page
 //! (`[x26, #0x820]` for `#0x8a0`, an `adrp` base) at three sites.
 //!
-//! **Default function: `ingest2::timed`**, the harness's out-of-line timed
-//! loop. `--fn ingest2::main` reads a harness from before it was outlined,
-//! where the whole of `main` differs whenever the setup does, so it cannot
+//! **Default function: `ingest2::one_read`**, the read the counter gate
+//! counts: `write_at` and `Term::feed`, which an x86-64 build inlines into
+//! it. `--fn ingest2::timed` reads the harness's timed loop around it, and
+//! `--fn ingest2::main` a harness from before that loop was outlined, where
+//! the whole of `main` differs whenever the setup does, so it cannot
 //! isolate the loop.
 //!
 //! **Controls.** `--self-test` runs the normaliser on synthetic bodies: the
@@ -54,7 +57,8 @@
 //! compare equal, and one changed register, one added stack reload, or an
 //! immediate off a register no `adr` writes must not; the two page offsets
 //! that compare equal must differ under `--no-pageoff`; and a name that two
-//! functions share must exit 2. On real binaries: two byte-identical builds
+//! functions share must exit 2. On real binaries, with `--fn ingest2::timed`
+//! on builds that inlined the parse into it: two byte-identical builds
 //! report IDENTICAL, and so does a setup-only change (the cluster `vec!`
 //! outlined, or `NCLUSTER` raised); a change to `Term`'s layout (32,776
 //! unread bytes added to `ClusterStore`) reports DIFFER: the function's
@@ -448,7 +452,7 @@ fn compare(args: &[&str], objdump: &str, out: &mut impl Write) -> Result<Exit, F
         writeln!(out, "{}", self_test()?)?;
         return Ok(Exit(0));
     }
-    let mut name = "ingest2::timed";
+    let mut name = "ingest2::one_read";
     let mut pageoff = PageOff::Normalised;
     let mut rest = args;
     loop {
