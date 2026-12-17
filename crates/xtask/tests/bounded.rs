@@ -1035,9 +1035,11 @@ fn under_nextest_inside_runs_slice_a_start_makes_no_scope() {
     );
 }
 
-/// **Under nextest outside runs.slice a test is refused**, naming `team run`,
-/// and nothing runs: there it would have no bound at all. The control: the same
-/// start with no nextest run named runs.
+/// **Under nextest outside runs.slice a test is refused where the user has a
+/// runs.slice**, naming `team run`, and nothing runs: there it would have no
+/// bound at all. With none, each test runs under the fallback's per-process
+/// limit, and this test is skipped. The control: the same start with no
+/// nextest run named runs.
 #[cfg(target_os = "linux")]
 #[test]
 fn under_nextest_outside_runs_slice_a_start_is_refused() {
