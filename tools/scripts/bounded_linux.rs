@@ -5,7 +5,7 @@
 //! bound costs no systemd call for each test.
 //!
 //! The script builds this with plain `rustc`, std alone, as it builds
-//! `bounded.rs` on macOS, and calls it with one of three verbs:
+//! `bounded.rs` on macOS, and calls it with one of these verbs:
 //!
 //! ```text
 //! bounded-linux run -- COMMAND...         make the run's scope, `enter` it, and wait
@@ -367,6 +367,8 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        _ => refused("usage: bounded-linux run|enter -- COMMAND... | leaf MIB -- PROGRAM..."),
+        _ => refused(
+            "usage: bounded-linux run|enter -- COMMAND... | leaf MIB -- PROGRAM... | starter-unit CGROUP",
+        ),
     }
 }

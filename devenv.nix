@@ -47,10 +47,10 @@ let
   failed = name: exec: ''
     { ${exec}
     } || { echo "FAILED: ${name}"; exit 1; }'';
-  # **Every command that runs tests runs as one run** (`tools/scripts/bounded
-  # --run`): on Linux one systemd scope, and each test binary in it a leaf
-  # cgroup at the bound. nextest starts a binary for each test, and the runner
-  # refuses it outside a run.
+  # **Every task and script here that runs tests runs as one run**
+  # (`tools/scripts/bounded --run`): on Linux one systemd scope, and each test
+  # binary in it a leaf cgroup at the bound. nextest starts a binary for each
+  # test, and the runner refuses it outside a run.
   inRun = exec: "./tools/scripts/bounded --run -- bash -c ${lib.escapeShellArg exec}";
   # The watcher, for `devenv up` and `warm-run` alike. No no-LTO arm: a
   # re-run after a small fix builds `--cargo-profile fast` in its own slot's
@@ -774,7 +774,7 @@ in
     # `after` edge: run alone, it schedules no other gate and its failure is
     # hard (see the comment above `enterTest`).
     "test:x86-avx2" = {
-      exec = "OBJDUMP=${objdump} bash ./tools/scripts/x86-avx2.sh";
+      exec = inRun "OBJDUMP=${objdump} bash ./tools/scripts/x86-avx2.sh";
     };
 
     # RustSec advisories, which SECURITY.md asks reporters for. Run by hand
