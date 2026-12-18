@@ -1199,7 +1199,7 @@ enum Deferred {
 
 /// **The protocol's state, in caller memory**: the chunk being read, the
 /// transmission in flight, the decode deferred, and the replies owed.
-/// 29984 bytes on a 64-bit target, most of it two inflate states, the
+/// 30016 bytes on a 64-bit target, most of it two inflate states, the
 /// virtual placements' table, the 2 KiB path buffer and the 1.5 KiB buffer
 /// raw pixels' octets are decoded into; an embedder keeps one beside the
 /// Sixel stream.
@@ -4192,7 +4192,7 @@ mod tests {
     /// **`KittyStream`'s size**, which its doc states.
     #[test]
     fn a_kitty_stream_is_the_size_its_doc_states() {
-        assert_eq!(core::mem::size_of::<KittyStream>(), 29984);
+        assert_eq!(core::mem::size_of::<KittyStream>(), 30016);
     }
 
     /// **Four places take a decoding image's words as pixels**

@@ -611,7 +611,7 @@ std::thread_local! {
 }
 
 /// A zlib stream part-way through: what [`Inflate::feed`] resumes from.
-/// 4,120 bytes on a 64-bit target, almost all of it the current dynamic
+/// 4,136 bytes on a 64-bit target, almost all of it the current dynamic
 /// block's tables; `Copy`, so a caller keeps it in whatever state outlives
 /// its reads.
 #[derive(Clone, Copy)]
@@ -621,6 +621,8 @@ pub struct Inflate {
     len: usize,
     /// Bytes fed after the trailer.
     excess: usize,
+    /// Adler-32 over the whole blocks of the caller's buffer summed so far.
+    adler: Adler,
     phase: Phase,
     last: Last,
     codes: Codes,
@@ -635,6 +637,7 @@ impl Inflate {
         bits: Bits { acc: 0, count: 0 },
         len: 0,
         excess: 0,
+        adler: Adler::NEW,
         phase: Phase::Zlib,
         last: Last::No,
         codes: Codes::Fixed,
@@ -656,6 +659,7 @@ impl Inflate {
         self.bits = Bits { acc: 0, count: 0 };
         self.len = 0;
         self.excess = 0;
+        self.adler = Adler::NEW;
         self.phase = Phase::Zlib;
         self.last = Last::No;
         self.codes = Codes::Fixed;
@@ -667,7 +671,11 @@ impl Inflate {
     /// Returns [`Inflated::More`] when every byte was taken and the stream
     /// continues, [`Inflated::Done`] once the trailer is read; a refusal is
     /// returned again by every later feed.
+    ///
+    /// Each feed first carries Adler-32 over the whole blocks the earlier
+    /// feeds wrote, so the trailer's feed sums less than a block of them.
     pub fn feed(&mut self, input: &[u8], out: &mut [u8]) -> Result<Inflated, ZlibError> {
+        self.adler.carry(&out[..self.len]);
         let mut input = Input {
             bytes: input,
             at: 0,
@@ -684,6 +692,7 @@ impl Inflate {
     /// [`Self::feed`] with the step machine alone: the fast loop's oracle.
     #[cfg(test)]
     fn feed_steps(&mut self, input: &[u8], out: &mut [u8]) -> Result<Inflated, ZlibError> {
+        self.adler.carry(&out[..self.len]);
         let mut input = Input {
             bytes: input,
             at: 0,
@@ -891,7 +900,7 @@ impl Inflate {
                         };
                         adler = (adler << 8) | byte;
                     }
-                    if adler32(&out[..self.len]) != adler {
+                    if self.adler.over(&out[..self.len]) != adler {
                         return Err(ZlibError::Adler);
                     }
                     self.phase = Phase::Done;
@@ -1268,7 +1277,47 @@ const BASE: u32 = 65521;
 /// sixteen.
 const NMAX: usize = 5552;
 
+/// **Adler-32 carried over the output a whole block at a time** (RFC 1950
+/// 8.2): the two sums, each below [`BASE`], over the first `summed` bytes,
+/// which are always whole [`NMAX`] blocks. Those are the blocks
+/// [`adler_update`] splits one whole buffer into, so the sums and the work
+/// are the whole buffer's, done a block at a time.
+#[derive(Clone, Copy)]
+struct Adler {
+    s1: u32,
+    s2: u32,
+    /// Bytes of the output the sums are over.
+    summed: usize,
+}
+
+impl Adler {
+    /// Over no bytes: the sums start at 1 and 0.
+    const NEW: Adler = Adler {
+        s1: 1,
+        s2: 0,
+        summed: 0,
+    };
+
+    /// The sums carried over the whole blocks of `written` not yet summed;
+    /// the bytes past the last whole block wait for more.
+    fn carry(&mut self, written: &[u8]) {
+        let whole = (written.len() - self.summed) / NMAX * NMAX;
+        if whole > 0 {
+            let to = self.summed + whole;
+            (self.s1, self.s2) = adler_update(self.s1, self.s2, &written[self.summed..to]);
+            self.summed = to;
+        }
+    }
+
+    /// The checksum of all of `written`: the carried sums over the rest.
+    fn over(&self, written: &[u8]) -> u32 {
+        let (s1, s2) = adler_update(self.s1, self.s2, &written[self.summed..]);
+        (s2 << 16) | s1
+    }
+}
+
 /// Adler-32 (RFC 1950 8.2), over the inflated bytes.
+#[cfg(test)]
 fn adler32(bytes: &[u8]) -> u32 {
     let (s1, s2) = adler_update(1, 0, bytes);
     (s2 << 16) | s1
@@ -1687,11 +1736,72 @@ mod tests {
         assert_eq!(FIXED_LIT.e[0b1110_0011].value(), 287);
     }
 
+    /// **The trailer's feed sums none of the blocks an earlier feed
+    /// carried**: each feed first carries Adler-32 over the whole blocks
+    /// the feeds before it wrote, so a byte of such a block changed after
+    /// it was carried is not read again at the trailer, and the trailer's
+    /// feed sums less than a block of the earlier bytes. The first feeds
+    /// write a whole block a byte at a time, the next carries it and
+    /// inflates the rest. Fails if the trailer's feed sums the whole
+    /// output: the changed byte is refused as `Adler`.
+    #[test]
+    fn the_trailer_feed_sums_none_of_the_blocks_carried_before_it() {
+        let (z, n) = icat_streams().swap_remove(0);
+        assert!(n > NMAX, "the root frame is past a block: {n} bytes");
+        let (body, trailer) = z.split_at(z.len() - 4);
+        let mut inflate = Inflate::NEW;
+        let mut out = std::vec![0u8; n];
+        let mut at = 0;
+        while inflate.written() < NMAX {
+            assert_eq!(inflate.feed(&body[at..=at], &mut out), Ok(Inflated::More));
+            at += 1;
+        }
+        assert_eq!(inflate.feed(&body[at..], &mut out), Ok(Inflated::More));
+        assert_eq!(inflate.written(), n);
+        out[0] ^= 0xff;
+        assert_eq!(inflate.feed(trailer, &mut out), Ok(Inflated::Done));
+        assert_eq!(inflate.finish(), Ok(()));
+    }
+
+    /// **The carry sums whole blocks and the rest waits**: over a written
+    /// prefix that grows, [`Adler::carry`] leaves its sums over the most
+    /// whole [`NMAX`] blocks it holds, the split [`adler_update`] makes of
+    /// one whole buffer, and [`Adler::over`] finishes them to the prefix's
+    /// Adler-32. Fails if the carry sums past the last whole block.
+    #[test]
+    fn the_carry_sums_whole_blocks_and_the_rest_waits() {
+        let bytes = adler_bytes(7, 3 * NMAX + 100, 0);
+        for len in [
+            0,
+            1,
+            NMAX - 1,
+            NMAX,
+            NMAX + 1,
+            2 * NMAX + 17,
+            3 * NMAX + 100,
+        ] {
+            let mut adler = Adler::NEW;
+            for cut in [len / 3, len / 2, len] {
+                adler.carry(&bytes[..cut]);
+                assert_eq!(
+                    adler.summed,
+                    cut / NMAX * NMAX,
+                    "{len} bytes, carried at {cut}"
+                );
+            }
+            assert_eq!(
+                adler.over(&bytes[..len]),
+                adler32(&bytes[..len]),
+                "{len} bytes"
+            );
+        }
+    }
+
     /// The state is the dynamic tables and a few words: a restart writes
     /// the words alone.
     #[test]
     fn the_state_is_its_tables_and_a_few_words() {
-        assert_eq!(core::mem::size_of::<Inflate>(), 4120);
+        assert_eq!(core::mem::size_of::<Inflate>(), 4136);
     }
 
     /// Complete codes of every alphabet size with codes to fifteen bits,

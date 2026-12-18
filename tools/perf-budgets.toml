@@ -472,7 +472,7 @@ d1-128.llmr = { value = 942732, set_in = "2026-11-28, x86_64", reason = "ratchet
 d1-128.llmw = { value = 2856062, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 2862033" }
 
 [image.grad.x86_64]
-ir = { value = 26952461, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 38607071" }
+ir = { value = 27442651, set_in = "2026-12-18, x86_64", reason = "Adler-32 carried in whole blocks across feeds, the summing work equal: the fast loop inlined into Inflate::feed holds fewer values in registers; feed's stack loads +576,950 Ir on grad, the three-literal pass reloading [rsp+0x30] three times and carrying one value through [rsp+0x40]. 26952461 -> 27442651, +1.819%, equal from three starters at the shared build path; against development read at one path +483,835, inflate's +483,725 and 110 outside inflate, where unread" }
 d1-64.d1mw = { lo = 32283, hi = 32789, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [41740,42150]" }
 d1-64.d1mr = { value = 59683, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 59776" }
 d1-64.llmr = { value = 1266, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
@@ -494,7 +494,7 @@ d1-128.llmr = { value = 893551, set_in = "2026-11-28, x86_64", reason = "ratchet
 d1-128.llmw = { value = 2848005, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 2852100" }
 
 [image-kitty.grad.x86_64]
-ir = { value = 21356395, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 32621440" }
+ir = { value = 21840120, set_in = "2026-12-18, x86_64", reason = "Adler-32 carried in whole blocks across feeds, the summing work equal: the fast loop inlined into Inflate::feed holds fewer values in registers; feed's stack loads +576,950 Ir on grad, the three-literal pass reloading [rsp+0x30] three times and carrying one value through [rsp+0x40]. 21356395 -> 21840120, +2.265%, inflate's +483,725, equal from three starters at the shared build path" }
 d1-64.d1mw = { lo = 15650, hi = 15756, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [22082,22202]" }
 d1-64.d1mr = { value = 16874, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 20959" }
 d1-64.llmr = { value = 309, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 325" }
@@ -516,7 +516,7 @@ d1-128.llmr = { value = 3736, set_in = "2026-11-28, x86_64", reason = "first bas
 d1-128.llmw = { value = 6695, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 7680" }
 
 [image-inflate.grad.x86_64]
-ir = { value = 15448070, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 26713115" }
+ir = { value = 15931795, set_in = "2026-12-18, x86_64", reason = "Adler-32 carried in whole blocks across feeds, the summing work equal: the fast loop inlined into Inflate::feed holds fewer values in registers; feed's stack loads +576,950 Ir on grad, the three-literal pass reloading [rsp+0x30] three times and carrying one value through [rsp+0x40]. 15448070 -> 15931795, +3.131%, equal from three starters at the shared build path" }
 d1-64.d1mw = { lo = 7062, hi = 7150, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [13598,13651]" }
 d1-64.d1mr = { value = 5359, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 5748" }
 d1-64.llmr = { value = 206, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 221" }
@@ -549,7 +549,7 @@ d1-128.llmr = { value = 70, set_in = "2026-11-28, x86_64", reason = "first basel
 d1-128.llmw = { value = 4770, set_in = "2026-11-28, x86_64", reason = "first baseline: the kitty image path and its stages, the images bench on db01e51c" }
 
 [image-png.grad.x86_64]
-ir = { value = 21217405, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 32482450" }
+ir = { value = 21701130, set_in = "2026-12-18, x86_64", reason = "Adler-32 carried in whole blocks across feeds, the summing work equal: the fast loop inlined into Inflate::feed holds fewer values in registers; feed's stack loads +576,950 Ir on grad, the three-literal pass reloading [rsp+0x30] three times and carrying one value through [rsp+0x40]. 21217405 -> 21701130, +2.280%, inflate's +483,725, equal from three starters at the shared build path" }
 d1-64.d1mw = { lo = 15532, hi = 15620, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from [21958,22012]" }
 d1-64.d1mr = { value = 5634, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 6078" }
 d1-64.llmr = { value = 261, set_in = "2026-11-28, x86_64", reason = "ratchet: lowered from 277" }
