@@ -61,6 +61,9 @@ exec "$@"
 /// The stand-in's line for the hook's GPU check.
 const GPU_CHECK: &str = "tasks run --mode single test:gpu-pause";
 
+/// The stand-in's line for the scratch repository's one fast gate.
+const FAST_GATE: &str = "shell -- bash -c fast-gate";
+
 /// What the stand-in's signatures read says.
 #[derive(Clone, Copy)]
 enum Read {
@@ -125,7 +128,7 @@ struct Push<'a> {
     gpu: GpuCheck,
 }
 
-/// A scratch repository holding the hook and no fast gate, `development`
+/// A scratch repository holding the hook and one fast gate, `development`
 /// and a branch two commits past it, and `bin/devenv` and `bin/team`, the
 /// stand-ins; removed on drop.
 struct Scratch(PathBuf);
@@ -146,7 +149,11 @@ impl Scratch {
         fs::create_dir_all(s.0.join("bin")).expect("bin");
         let hook = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/scripts/pre-push.sh");
         exec::copy(&hook, &s.repo().join("tools/scripts/pre-push.sh"));
-        fs::write(s.repo().join("tools/scripts/fast-gates.txt"), "# none\n").expect("fast gates");
+        fs::write(
+            s.repo().join("tools/scripts/fast-gates.txt"),
+            "# one gate\nfast-gate\n",
+        )
+        .expect("fast gates");
         exec::script(&s.0.join("bin/devenv"), DEVENV);
         exec::script(&s.0.join("bin/team"), TEAM);
         s.git(&["init", "-q", "-b", "development"]);
@@ -272,6 +279,7 @@ fn a_push_reads_what_it_carries_before_its_scope() {
             Outcome::Passed,
             vec![
                 GPU_CHECK.to_string(),
+                FAST_GATE.to_string(),
                 read(&to, "origin"),
                 format!(
                     "shell -- ./tools/scripts/bounded --run -- cargo xtask scoped-test {from} {to}"
@@ -302,6 +310,7 @@ fn a_full_push_reads_what_it_carries_first() {
             Outcome::Passed,
             vec![
                 GPU_CHECK.to_string(),
+                FAST_GATE.to_string(),
                 read(&to, "origin"),
                 "test".to_string()
             ]
@@ -329,6 +338,7 @@ fn a_push_from_a_root_reads_what_it_carries_first() {
             Outcome::Passed,
             vec![
                 GPU_CHECK.to_string(),
+                FAST_GATE.to_string(),
                 read(&to, "origin"),
                 "test".to_string()
             ]
@@ -353,7 +363,12 @@ fn the_hook_by_hand_reads_what_no_remote_holds() {
         s.push(&push),
         (
             Outcome::Passed,
-            vec![GPU_CHECK.to_string(), read("", ""), "test".to_string()]
+            vec![
+                GPU_CHECK.to_string(),
+                FAST_GATE.to_string(),
+                read("", ""),
+                "test".to_string()
+            ]
         )
     );
 }
@@ -379,7 +394,11 @@ fn a_refused_read_ends_the_push() {
             s.push(&push),
             (
                 Outcome::Failed,
-                vec![GPU_CHECK.to_string(), read(&to, "origin")]
+                vec![
+                    GPU_CHECK.to_string(),
+                    FAST_GATE.to_string(),
+                    read(&to, "origin")
+                ]
             )
         );
     }
